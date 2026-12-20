@@ -3,7 +3,7 @@
 LLM-controlled campaign (and later battle) play for Total War: ROME II (Emperor Edition),
 ported from the ATTILA project in `total_war_smart_ai`.
 
-Status: Phase 1 (survey) done, Phase 2 (hello-world in game) in progress.
+Status: Phases 1-2 done (pack mod loads, Lua file IO and 1 s poll loop proven in game). Phase 3 next.
 See `docs/agents/rome2_port_plan.md` for the full plan and `docs/agents/experiment-log.md`
 for what has actually been verified.
 

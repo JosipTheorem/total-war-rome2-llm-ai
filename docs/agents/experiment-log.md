@@ -32,3 +32,19 @@ Results (real, from files written by the game):
   `llm_test_Rome_Cesar_in_Gaul.save`). No Windows Application log entry. Plain `Rome2.exe` with no
   arguments stays up at the menu (60 s observed). Likely cause (unverified): the saves are from an older
   build or a modded setup (both Nov 2025; game build 2026-04-02). Needs a fresh vanilla save.
+
+## 2026-12-20 20:37 - Phase 2 passed with a fresh vanilla save (in-game)
+
+- User made a new vanilla Grand Campaign save `Arverni_test.save` on the current build.
+- `python game_controler/launch_rome2.py --save "Arverni_test.save"` -> disposable
+  `llm_test_Arverni_test.save`, backup `backups/20261220_203742/`. Loaded, no crash.
+- `llm_bridge/hello.txt` (written by the game), in order:
+  `events table=table via data.lua_scripts.events` (fix confirmed), `event NewSession`,
+  `event WorldCreated` (+2 s), `event UICreated string=Campaign UI` (+9 s),
+  `event FirstTickAfterWorldCreated game_interface=userdata via lua_scripts.EpisodicScripting` (+11 s),
+  `probe game_interface:model() ok=true type=userdata`.
+- Heartbeat via `game_interface:add_time_trigger("llm_bridge_heartbeat", 1.0)` + `TimeTrigger`
+  re-arm: 4 -> 18 over ~16 s wall time. Game still running afterwards.
+- Conclusion: the older Nov 2025 saves were the problem, not `campaign_load` or our pack.
+  Phase 2 exit criteria met (scripted launch of a disposable save, Lua-written proof file, log
+  locations: `%APPDATA%\The Creative Assembly\Rome2\logs\mods.log.txt`, `llm_bridge/hello.txt`).
