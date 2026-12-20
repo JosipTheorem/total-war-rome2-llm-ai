@@ -55,6 +55,15 @@ function M.dispatch(B, req_id, op, args)
         if not ok then return respond(req_id, { ok = false, command = name, error = tostring(result) }) end
         return respond(req_id, { command = name, returned = json.array(result) })
     end
+    if op == "ui_dump" then
+        local ui = dofile(DIR .. "/lua/ui.lua")
+        local tree = ui.dump(opts.path or "", tonumber(opts.depth) or 2, tonumber(opts.max) or 60)
+        return respond(req_id, { tree = tree })
+    end
+    if op == "ui_click" then
+        local ui = dofile(DIR .. "/lua/ui.lua")
+        return respond(req_id, { clicked = opts.path, returned = tostring(ui.click(opts.path)) })
+    end
     if op == "state" then
         local state = reader.dump_state(gi, opts, B)
         return respond(req_id, state)

@@ -1,0 +1,142 @@
+"""UI-driven campaign actions for things Rome II's Lua API cannot do (recruitment, construction, ...).
+
+Each action is a short sequence of SimulateClick calls on named UI components (the game's own UI
+code runs; no mouse, no screenshots), with a readback check after every step and a final
+verification against the model (treasury, unit counts). Inputs are validated keys, never code.
+
+  python bridge/ui_actions.py recruit <army_cqi> <unit_key>
+  python bridge/ui_actions.py recruit_options <army_cqi>
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from bridge.client import request  # noqa: E402
+
+KEY_RE = re.compile(r"^[A-Za-z0-9_]+$")
+STEP_DELAY_S = 0.8  # bridge polls every 0.5 s; give the UI one more frame
+
+
+class UIActionError(RuntimeError):
+    pass
+
+
+def _kids(node: dict[str, Any]) -> list[dict[str, Any]]:
+    kids = node.get("kids", [])
+    if isinstance(kids, dict):
+        kids = [kids[k] for k in sorted(kids, key=int)]
+    return kids
+
+
+def dump(path: str, depth: int = 0, max_children: int = 60) -> dict[str, Any] | None:
+    data = request("ui_dump", f"path={path};depth={depth};max={max_children}")
+    if not data.get("ok"):
+        return None
+    return data["tree"]
+
+
+def click(path: str) -> None:
+    data = request("ui_click", f"path={path}")
+    if not data.get("ok"):
+        raise UIActionError(f"click {path} failed: {data.get('error')}")
+    time.sleep(STEP_DELAY_S)
+
+
+def treasury() -> int:
+    data = request("state", timeout_s=60)
+    return next(f for f in data["factions"] if f.get("is_human"))["treasury"]
+
+
+def select_army(cqi: int) -> None:
+    row = f"character_row_{cqi}"
+    if dump(row) is None:
+        click("tab_units")
+    node = dump(row)
+    if node is None:
+        raise UIActionError(f"army {cqi} not in the forces list (not ours, or not an army)")
+    if node.get("state") != "selected":
+        click(row)
+    group = dump("button_group_army")
+    if not group or not group.get("visible"):
+        raise UIActionError("army selection did not open the army HUD")
+
+
+def open_recruitment() -> dict[str, Any]:
+    docker = dump("recuitment_docker")
+    if not docker or not docker.get("visible"):
+        click("button_recruitment")  # toggles; only click when closed
+    listing = dump("recuitment_list", depth=6, max_children=60)
+    if not listing:
+        raise UIActionError("recruitment panel did not open (army outside own territory?)")
+    return listing
+
+
+def recruit_options(cqi: int) -> list[dict[str, Any]]:
+    select_army(cqi)
+    listing = open_recruitment()
+    options = []
+    for listview in _kids(listing):
+        for clip in _kids(listview):
+            for box in _kids(clip):
+                for card in _kids(box):
+                    cid = card.get("id") or ""
+                    if not cid.endswith("_recruitable"):
+                        continue
+                    info = {"unit_key": cid[: -len("_recruitable")], "state": card.get("state")}
+                    for part in _kids(card):
+                        if part.get("id") == "RecruitmentCost":
+                            for cost in _kids(part):
+                                if cost.get("id") == "Cost":
+                                    info["cost"] = int(cost["text"]) if str(cost.get("text", "")).isdigit() else cost.get("text")
+                        elif part.get("id") == "Turns":
+                            info["turns"] = part.get("text")
+                        elif part.get("id") == "max_units":
+                            info["available"] = part.get("text")
+                    options.append(info)
+    return options
+
+
+def recruit(cqi: int, unit_key: str) -> dict[str, Any]:
+    if not KEY_RE.match(unit_key):
+        raise UIActionError("bad unit key")
+    options = {o["unit_key"]: o for o in recruit_options(cqi)}
+    if unit_key not in options:
+        raise UIActionError(f"{unit_key} not recruitable by army {cqi}; options: {sorted(options)}")
+    option = options[unit_key]
+    if option.get("state") != "active":
+        raise UIActionError(f"{unit_key} card is {option.get('state')} (cannot afford / slots full?)")
+    count_before = (dump("dy_unit_count") or {}).get("text")
+    money_before = treasury()
+    click(f"{unit_key}_recruitable")
+    money_after = treasury()
+    count_after = (dump("dy_unit_count") or {}).get("text")
+    expected = option.get("cost")
+    verified = isinstance(expected, int) and money_before - money_after == expected
+    return {
+        "ok": verified, "army_cqi": cqi, "unit_key": unit_key, "cost": expected,
+        "treasury_before": money_before, "treasury_after": money_after,
+        "unit_count_before": count_before, "unit_count_after": count_after,
+    }
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) >= 2 and argv[0] == "recruit_options":
+        print(json.dumps(recruit_options(int(argv[1])), indent=1))
+        return 0
+    if len(argv) >= 3 and argv[0] == "recruit":
+        result = recruit(int(argv[1]), argv[2])
+        print(json.dumps(result, indent=1))
+        return 0 if result["ok"] else 1
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

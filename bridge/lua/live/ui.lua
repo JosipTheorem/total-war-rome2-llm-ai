@@ -67,4 +67,66 @@ function M.settlement_keys()
     return map
 end
 
+-- Resolve "a/b/c" (ids, searched recursively for each segment) from the root.
+local function find_desc(node, UIC, id, depth)
+    if depth > 12 then return nil end
+    local ok, n = pcall(function() return node:ChildCount() end)
+    if not ok then return nil end
+    for i = 0, n - 1 do
+        local c = UIC(node:Find(i))
+        local ok2, cid = pcall(function() return c:Id() end)
+        if ok2 and cid == id then return c end
+    end
+    for i = 0, n - 1 do
+        local found = find_desc(UIC(node:Find(i)), UIC, id, depth + 1)
+        if found then return found end
+    end
+    return nil
+end
+
+function M.resolve(path)
+    local root, UIC = M.root()
+    if not root then return nil, "no UI root" end
+    local node = root
+    if path == nil or path == "" then return node, nil, UIC end
+    for seg in string.gmatch(path, "[^/]+") do
+        if not seg:match("^[%w_:%.%- ]+$") then return nil, "bad path segment " .. seg end
+        node = find_desc(node, UIC, seg, 0)
+        if not node then return nil, "not found: " .. seg end
+    end
+    return node, nil, UIC
+end
+
+local function describe(c)
+    local function g(m) local ok, v = pcall(function() return c[m](c) end); if ok then return v end end
+    return {
+        id = g("Id"), visible = g("Visible"), state = g("CurrentState"), children = g("ChildCount"),
+        text = g("GetStateText"), tooltip = g("GetTooltipText"), interactive = g("IsInteractive"),
+    }
+end
+
+function M.dump(path, depth, max_children)
+    local node, err, UIC = M.resolve(path)
+    if not node then error(err) end
+    local function walk(c, d)
+        local rec = describe(c)
+        if d < depth then
+            local kids = {}
+            local n = rec.children or 0
+            for i = 0, math.min(n, max_children) - 1 do kids[#kids + 1] = walk(UIC(c:Find(i)), d + 1) end
+            if #kids > 0 then rec.kids = kids end
+        end
+        return rec
+    end
+    return walk(node, 0)
+end
+
+function M.click(path)
+    local node, err = M.resolve(path)
+    if not node then error(err) end
+    local ok, res = pcall(function() return node:SimulateClick() end)
+    if not ok then error("SimulateClick failed: " .. tostring(res)) end
+    return res
+end
+
 return M
