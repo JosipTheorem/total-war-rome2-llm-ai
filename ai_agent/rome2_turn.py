@@ -42,6 +42,7 @@ Allowed orders (use only cqi/region/unit/tech keys that appear in the briefing):
   {"type": "recruit", "cqi": <own army cqi>, "unit_key": "<key from that army's recruit_options>"}  (max 3 recruits per turn)
   {"type": "research", "tech_key": "<key from research_options with state active>"}
   {"type": "tax", "band": 0-4}   (0=70% very low ... 2=110% normal ... 4=150% very high)
+  {"type": "event_choice", "option": "<option id from pending_event.choices>"}  (answer the open decision first)
 Keep treasury above 500 after recruiting. Armies outside own territory cannot recruit.
 Orders execute in the given order. An empty orders list is allowed."""
 
@@ -131,7 +132,13 @@ def build_briefing(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def enrich_options(briefing: dict[str, Any], log: list[str]) -> None:
-    """Add recruit and research options read from the live UI (only where they exist)."""
+    """Add pending event, recruit and research options read from the live UI (only where they exist)."""
+    accepted = ui_actions.dismiss_info_events()
+    if accepted:
+        briefing["events_this_turn"] = accepted
+    event = ui_actions.read_event()
+    if event and event["choices"]:
+        briefing["pending_event"] = event
     for army in briefing["armies"]:
         if not army["in_own_territory"]:
             continue
@@ -230,6 +237,8 @@ def execute(order: dict[str, Any], briefing: dict[str, Any], recruits_done: list
             except ui_actions.UIActionError:
                 continue
         raise ValueError(f"could not start research {tech}")
+    if kind == "event_choice":
+        return ui_actions.choose_event(str(order.get("option")))
     if kind == "tax":
         band = order.get("band")
         if band not in (0, 1, 2, 3, 4):
@@ -238,16 +247,47 @@ def execute(order: dict[str, Any], briefing: dict[str, Any], recruits_done: list
     raise ValueError(f"unknown order type {kind!r}")
 
 
-def end_turn_and_wait(turn: int, timeout_s: float = 600.0) -> dict[str, Any]:
+def answer_offer(offer: dict[str, Any], faction: str, treasury: int, model: str | None) -> bool:
+    """Ask the model to accept or decline an AI proposal. Output is data: {"accept": true|false}."""
+    prompt = (
+        f"You lead {faction} in Total War: ROME II (treasury {treasury}). Another faction proposes a deal.\n"
+        f"OFFER: {json.dumps(offer)}\n"
+        'Reply with ONLY {"accept": true} or {"accept": false}, plus an optional "reason" field.'
+    )
+    reply = send_message(prompt, model=model, timeout=300)
+    data = parse_orders_like(reply if isinstance(reply, str) else json.dumps(reply))
+    return data.get("accept") is True
+
+
+def parse_orders_like(text: str) -> dict[str, Any]:
+    start, end = text.find("{"), text.rfind("}")
+    return json.loads(text[start:end + 1]) if 0 <= start < end else {}
+
+
+def end_turn_and_wait(turn: int, timeout_s: float = 900.0, model: str | None = None,
+                      faction: str = "", treasury: int = 0, log: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     res = cmd("end_turn")
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         time.sleep(3.0)
         try:
+            offer = ui_actions.read_diplomacy_offer()
+            if offer:
+                accept = answer_offer(offer, faction, treasury, model)
+                outcome = ui_actions.respond_diplomacy_offer(accept)
+                if log is not None:
+                    log.append(outcome)
+                continue
+            ui_actions.dismiss_diplomacy_reply()
+            ui_actions.dismiss_info_events()
+        except (TimeoutError, ui_actions.UIActionError, ValueError) as exc:
+            if log is not None:
+                log.append({"error": str(exc)})
+        try:
             s = get_state()
         except (TimeoutError, RuntimeError):
             continue  # bridge busy during AI turns
-        if s.get("turn") == turn + 1 and s.get("is_player_turn"):
+        if (s.get("turn") or 0) > turn and s.get("is_player_turn"):
             return {"ended": True, "response": res, "turn": s["turn"]}
     return {"ended": False, "response": res}
 
@@ -287,9 +327,19 @@ def play_turn(run_dir: Path, model: str | None, dry_run: bool) -> dict[str, Any]
                        "research_queue_idle": after.get("research_queue_idle"),
                        "armies": [(f["general_cqi"], f.get("x"), f.get("y"), len(f["units"])) for f in after["forces"]]}
     record["closed_before_end_turn"] = ui_actions.close_blocking_panels()
+    record["events_accepted_before_end_turn"] = ui_actions.dismiss_info_events()
+    leftover = ui_actions.read_event()
+    if leftover and leftover["choices"]:
+        default = "decline_button" if any(c["option"] == "decline_button" for c in leftover["choices"]) \
+            else leftover["choices"][-1]["option"]
+        record["event_default_choice"] = {"event": leftover["titles"], "chosen": default}
+        ui_actions.choose_event(default)
+        ui_actions.dismiss_info_events()
     out = run_dir / f"turn_{state['turn']:03d}.json"
     out.write_text(json.dumps(record, indent=1), encoding="utf-8")  # keep the log even if end turn hangs
-    record["end_turn"] = end_turn_and_wait(state["turn"])
+    record["ai_turn_diplomacy"] = []
+    record["end_turn"] = end_turn_and_wait(state["turn"], model=model, faction=briefing["faction"],
+                                           treasury=record["after"]["treasury"], log=record["ai_turn_diplomacy"])
     out.write_text(json.dumps(record, indent=1), encoding="utf-8")
     return record
 

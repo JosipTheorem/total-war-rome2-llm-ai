@@ -75,7 +75,14 @@ def open_recruitment() -> dict[str, Any]:
     if not docker or not docker.get("visible"):
         click("button_recruitment")  # toggles; only click when closed
     listing = dump("recuitment_list", depth=6, max_children=60)
-    if not listing:
+    if not listing or not listing.get("visible"):
+        # docker can report visible with no list (seen at turn start): toggle until the list shows
+        for _ in range(2):
+            click("button_recruitment")
+            listing = dump("recuitment_list", depth=6, max_children=60)
+            if listing and listing.get("visible"):
+                break
+    if not listing or not listing.get("visible"):
         raise UIActionError("recruitment panel did not open (army outside own territory?)")
     return listing
 
@@ -143,6 +150,140 @@ def close_blocking_panels() -> list[str]:
             click(button)
             closed.append(panel)
     return closed
+
+
+EVENT_CHOICE_IDS = ("assist_button1", "assist_button2", "decline_button",
+                    "choice_button_1", "choice_button_2", "choice_button_3", "choice_button_4")
+
+
+def read_event() -> dict[str, Any] | None:
+    """The open event message window, if any: title and the visible choice buttons."""
+    top = dump("", 1, 80) or {}
+    if "events" not in {k.get("id") for k in _kids(top) if k.get("visible")}:
+        return None
+    tree = dump("events", depth=8, max_children=40) or {}
+    titles: list[str] = []
+    choices: list[dict[str, Any]] = []
+    has_accept = False
+
+    def walk(node: dict[str, Any]) -> None:
+        nonlocal has_accept
+        if not node.get("visible"):
+            return
+        nid = node.get("id")
+        if nid in ("dy_title", "tx_title") and node.get("text"):
+            titles.append(node["text"])
+        if nid == "button_accept" and node.get("state") == "active":
+            has_accept = True
+        if nid in EVENT_CHOICE_IDS and node.get("state") == "active":
+            texts = []
+
+            def collect(n: dict[str, Any]) -> None:
+                if n.get("visible") and n.get("text"):
+                    texts.append(n["text"])
+                for k in _kids(n):
+                    collect(k)
+
+            collect(node)
+            choices.append({"option": nid, "text": " ".join(texts)})
+        for kid in _kids(node):
+            walk(kid)
+
+    walk(tree)
+    return {"titles": titles, "choices": choices, "has_accept": has_accept}
+
+
+def dismiss_info_events(limit: int = 10) -> list[str]:
+    """Accept plain information events (no choices). Stops at the first event that needs a decision."""
+    seen = []
+    for _ in range(limit):
+        ev = read_event()
+        if not ev or ev["choices"] or not ev["has_accept"]:
+            break
+        click("events/button_accept")
+        seen.append(" / ".join(ev["titles"]))
+    return seen
+
+
+def choose_event(option: str) -> dict[str, Any]:
+    if option not in EVENT_CHOICE_IDS:
+        raise UIActionError(f"unknown event option {option}")
+    ev = read_event()
+    if not ev or option not in {c["option"] for c in ev["choices"]}:
+        raise UIActionError(f"option {option} not offered by the open event")
+    click(f"events/{option}")
+    after = read_event()
+    return {"ok": after is None or after != ev, "chosen": option, "event": ev["titles"]}
+
+
+def _list_items(node: dict[str, Any] | None) -> list[str]:
+    """Visible diplomacy list entries as 'Label amount' strings."""
+    out: list[str] = []
+
+    def walk(n: dict[str, Any]) -> None:
+        if not n.get("visible"):
+            return
+        if (n.get("id") or "").startswith("diplomatic_list_button_"):
+            texts: list[str] = []
+
+            def collect(m: dict[str, Any]) -> None:
+                if m.get("visible") and m.get("text"):
+                    texts.append(str(m["text"]))
+                for k in _kids(m):
+                    collect(k)
+
+            collect(n)
+            out.append(" ".join(texts))
+            return
+        for k in _kids(n):
+            walk(k)
+
+    if node:
+        walk(node)
+    return out
+
+
+def read_diplomacy_offer() -> dict[str, Any] | None:
+    """An AI diplomacy proposal waiting for our answer (blocks the AI turn), or None."""
+    top = dump("", 1, 80) or {}
+    if "diplomacy_dropdown" not in {k.get("id") for k in _kids(top) if k.get("visible")}:
+        return None
+    buttons = dump("offers_list_panel/button_set2", depth=1) or {}
+    if not buttons.get("visible") or not any(
+        k.get("id") == "button_accept" and k.get("visible") for k in _kids(buttons)
+    ):
+        return None
+    title = dump("faction_right_status_panel/faction_title") or {}
+    speech = dump("faction_right_status_panel/speech_bubble/dy_text") or {}
+    return {
+        "from_faction_name": title.get("text"),
+        "they_demand": _list_items(dump("your_offers", depth=8, max_children=30)),
+        "they_offer": _list_items(dump("their_offers", depth=8, max_children=30)),
+        "speech": speech.get("text"),
+    }
+
+
+def dismiss_diplomacy_reply() -> str | None:
+    """Close the AI's reply screen (button_set3 'OK') shown after we answer a proposal."""
+    top = dump("", 1, 80) or {}
+    if "diplomacy_dropdown" not in {k.get("id") for k in _kids(top) if k.get("visible")}:
+        return None
+    buttons = dump("offers_list_panel/button_set3", depth=1) or {}
+    if not buttons.get("visible"):
+        return None
+    speech = (dump("faction_right_status_panel/speech_bubble/dy_text") or {}).get("text")
+    click("offers_list_panel/button_set3/button_accept")
+    return speech
+
+
+def respond_diplomacy_offer(accept: bool) -> dict[str, Any]:
+    offer = read_diplomacy_offer()
+    if offer is None:
+        raise UIActionError("no diplomacy offer open")
+    click("offers_list_panel/button_set2/" + ("button_accept" if accept else "button_cancel"))
+    time.sleep(STEP_DELAY_S)
+    reply = dismiss_diplomacy_reply()
+    return {"ok": read_diplomacy_offer() != offer, "accepted": accept, "offer": offer, "their_reply": reply}
 
 
 TECH_CATEGORIES = ("military", "civil", "cavalry", "siege", "infantry", "economy", "philosophy", "naval")
