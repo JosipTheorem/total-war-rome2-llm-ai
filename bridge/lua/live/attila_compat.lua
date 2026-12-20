@@ -119,6 +119,30 @@ local cm_instance = setmetatable({ name = "rome2_compat" }, { __index = CM })
 
 -- Polyfills: add ATTILA methods that ROME II interfaces lack, directly into the interface method tables
 -- (getmetatable(obj).__index is a plain Lua table shared by every object of that interface type).
+local function find_character_by_cqi(model, cqi)
+    local list = model:world():faction_list()
+    for i = 0, list:num_items() - 1 do
+        local chars = list:item_at(i):character_list()
+        for j = 0, chars:num_items() - 1 do
+            local ch = chars:item_at(j)
+            if ch:cqi() == cqi then return ch end
+        end
+    end
+    return nil
+end
+
+local function has_treaty(f, other, wanted)
+    local ok, details = pcall(function() return f:treaty_details() end)
+    if not ok or type(details) ~= "table" then return false end
+    local ok2, okey = pcall(function() return other:name() end)
+    local list = ok2 and details[okey]
+    if type(list) ~= "table" then return false end
+    for _, t in ipairs(list) do
+        if t == wanted then return true end
+    end
+    return false
+end
+
 local POLYFILLS = {
     military_force = {
         -- ROME II forces have no cqi; use the general's cqi (unique, and what commands address anyway).
@@ -130,6 +154,26 @@ local POLYFILLS = {
             end
             return -1
         end,
+    },
+    model = {
+        character_for_command_queue_index = function(model, cqi) return find_character_by_cqi(model, cqi) end,
+        -- force id == its general's cqi (see military_force.command_queue_index)
+        military_force_for_command_queue_index = function(model, id)
+            local ch = find_character_by_cqi(model, id)
+            if ch and ch:has_military_force() then return ch:military_force() end
+            return nil
+        end,
+    },
+    faction = {
+        at_war_with = function(f, other) return has_treaty(f, other, "current_treaty_at_war") end,
+        is_trading_with = function(f, other) return has_treaty(f, other, "current_treaty_trade_agreement") end,
+        allied_with = function(f, other)
+            return has_treaty(f, other, "current_treaty_military_alliance") or has_treaty(f, other, "current_treaty_defensive_alliance")
+        end,
+        is_horde = function() return false end,  -- no hordes in ROME II
+    },
+    character = {
+        is_politician = function(ch) return ch:is_polititian() end,  -- ROME II spelling
     },
 }
 
@@ -144,12 +188,17 @@ local applied = {}
 function M.apply_polyfills()
     local gi = B.game_interface
     local world = gi:model():world()
-    local samples = {}
+    local samples = { model = gi:model() }
     local flist = world:faction_list()
+    samples.faction = flist:item_at(0)
     for i = 0, flist:num_items() - 1 do
         local f = flist:item_at(i)
         local ml = f:military_force_list()
-        if ml:num_items() > 0 then samples.military_force = ml:item_at(0) break end
+        if ml:num_items() > 0 then
+            samples.military_force = ml:item_at(0)
+            samples.character = ml:item_at(0):general_character()
+            break
+        end
     end
     for kind, methods in pairs(POLYFILLS) do
         local tbl, why = nil, "no sample"
@@ -182,6 +231,8 @@ function M.install(reader_dir, writer_dir)
     install_print()
     local ok, res = pcall(M.apply_polyfills)
     M.polyfill_result = ok and res or ("error: " .. tostring(res))
+    -- ATTILA scripts attach to the global `events` table; in ROME II it only exists in all_scripted's env.
+    if rawget(_G, "events") == nil then _G.events = events_table() end
     _G.get_cm = function() return cm_instance end
     _G.cm = cm_instance
     _G.STATE_READER_DIR = reader_dir

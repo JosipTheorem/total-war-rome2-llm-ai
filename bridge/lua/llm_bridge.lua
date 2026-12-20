@@ -144,9 +144,27 @@ local function handle_request()
     write_atomic("response.json", payload)
 end
 
+-- ROME II keeps duplicate pending triggers with the same name; arm only when none is pending.
+local tick_pending = false
 local function arm_tick()
+    if tick_pending then return end
     local gi = B.game_interface or find_game_interface()
-    if gi then pcall(gi.add_time_trigger, gi, TICK_TRIGGER, TICK_SECONDS) end
+    if gi and pcall(gi.add_time_trigger, gi, TICK_TRIGGER, TICK_SECONDS) then tick_pending = true end
+end
+
+-- Boot the ATTILA state_reader/state_writer through attila_compat once per session, using the
+-- absolute IPC folders written by bridge/install.py into llm_bridge/config.lua.
+local function autoboot_attila()
+    local ok_cfg, cfg = pcall(dofile, DIR .. "/config.lua")
+    if not ok_cfg or type(cfg) ~= "table" or not cfg.autoboot_attila then
+        log("autoboot skipped: " .. tostring(ok_cfg and "disabled" or cfg))
+        return
+    end
+    local ok, handlers = pcall(dofile, DIR .. "/lua/handlers.lua")
+    if not ok then log("autoboot: handlers load failed " .. tostring(handlers)) return end
+    local args = "reader=" .. cfg.state_reader_dir .. ";writer=" .. cfg.state_writer_dir .. ";which=" .. (cfg.which or "both")
+    local ok2, res = pcall(handlers.dispatch, B, "autoboot", "boot_attila", args)
+    log("autoboot attila: " .. tostring(ok2) .. " " .. tostring(res):sub(1, 300))
 end
 
 add_callback("NewSession", function(context) record_event("NewSession", context) end)
@@ -159,12 +177,14 @@ add_callback("FirstTickAfterWorldCreated", function(context)
     B.game_interface = find_game_interface()
     log("event FirstTickAfterWorldCreated game_interface=" .. type(B.game_interface))
     arm_tick()
+    autoboot_attila()
 end)
 add_callback("TimeTrigger", function(context)
     if not context or context.string ~= TICK_TRIGGER then
         record_event("TimeTrigger", context)
         return
     end
+    tick_pending = false
     B.ticks = B.ticks + 1
     local ok, err = pcall(handle_request)
     if not ok then log("tick error: " .. tostring(err)) end

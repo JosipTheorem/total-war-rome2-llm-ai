@@ -156,3 +156,19 @@ ATTILA's watcher, verified live on `rom_aedui` (save `llm_test_Arverni_test`):
   846 (217,467)->(215,466) pass; 251 (had fought this turn) and 560 (inside Bibracte) did not move.
 - Release (`enable_movement_for_faction`, `disable_end_turn(false)`, `end_turn(true)`) -> turn continued to the
   player's turn 15 / 16.
+
+## 2026-12-20 22:29-22:39 - ATTILA state_reader + state_writer running unmodified on ROME II (in-game)
+
+`bridge/lua/live/attila_compat.lua` gives the ATTILA Lua a `cm` backed by ROME II's game_interface
+(unknown methods forward by name), routes `print` to `llm_bridge/attila_log.txt`, exposes `_G.events`,
+dedupes pending time triggers (ROME II keeps duplicates of a re-armed name -> poll floods), and polyfills
+missing engine methods directly in the interface metatables:
+`model.character_for_command_queue_index`, `model.military_force_for_command_queue_index` (force id =
+general cqi), `military_force.command_queue_index`, `faction.at_war_with/is_trading_with` (from
+`treaty_details`), `faction.is_horde` (false), `character.is_politician` (ROME II: `is_polititian`).
+The pack core autoboots both scripts once at FirstTickAfterWorldCreated (`llm_bridge/config.lua`).
+- `python state_reader/read.py` (ATTILA's) -> 782 KB `state_reader/state.json`, 77 ms in game.
+- `python state_writer/write.py --action-json '{"type":"move_to","character_cqi":71,"x":196,"y":448}'`
+  -> `status: executed`; readback army 71 (198,450) -> (196,448).
+- In a campaign, WM_CLOSE (taskkill without /F) opens a quit dialog; the launcher now tracks whether
+  the last session closed cleanly and runs the no-mod recovery start otherwise.

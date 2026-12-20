@@ -115,8 +115,17 @@ def archive_crash_dumps() -> list[str]:
     return moved
 
 
+def mark_clean_exit(game_root: Path) -> None:
+    path = game_root / IPC_DIR_NAME / LAST_LAUNCH_FILE
+    if path.is_file():
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["clean_exit"] = True
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+
 def close_gracefully(pid: int, timeout_s: float = 60.0) -> bool:
-    """taskkill without /F sends WM_CLOSE: Rome II then records a clean exit."""
+    """taskkill without /F sends WM_CLOSE: Rome II then records a clean exit.
+    Works from the main menu; in a campaign it opens a quit dialog instead (seen 2026-12-20)."""
     subprocess.run(["taskkill", "/PID", str(pid)], capture_output=True,
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     deadline = time.monotonic() + timeout_s
@@ -216,7 +225,12 @@ def main(argv: list[str] | None = None) -> int:
     if last_launch_path.is_file():
         last_launch = float(json.loads(last_launch_path.read_text(encoding="utf-8")).get("time", 0.0))
     recovery = None
-    if recent_crash_dumps(last_launch):
+    previous_clean = True
+    if last_launch_path.is_file():
+        previous_clean = bool(json.loads(last_launch_path.read_text(encoding="utf-8")).get("clean_exit", False))
+    # A crash dump OR a session we did not close cleanly (taskkill /F leaves no dump) both make the next
+    # modded start block on mod_question_dlg.
+    if recent_crash_dumps(last_launch) or not previous_clean:
         recovery = {"crash_dumps_archived": archive_crash_dumps(), **restore_clean_exit_flag(game_root)}
     for name in STALE_IPC_FILES:
         stale = ipc / name
@@ -238,8 +252,8 @@ def main(argv: list[str] | None = None) -> int:
         argv_cmd, cwd=str(game_root), creationflags=flags if os.name == "nt" else 0,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
-    last_launch_path.write_text(json.dumps({"time": time.time(), "pid": proc.pid, "save": disposable}),
-                                encoding="utf-8")
+    last_launch_path.write_text(json.dumps({"time": time.time(), "pid": proc.pid, "save": disposable,
+                                            "clean_exit": False}), encoding="utf-8")
     result = {
         "recovery": recovery,
         "backup": str(backup),

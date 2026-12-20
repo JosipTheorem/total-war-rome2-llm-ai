@@ -110,6 +110,11 @@ function M.dispatch(B, req_id, op, args)
             if opts.which == nil or opts.which == "both" or opts.which == which then
                 local ok, err = pcall(dofile, DIR .. "/lua/attila/state_" .. which .. ".lua")
                 loaded[#loaded + 1] = which .. "=" .. (ok and "ok" or tostring(err))
+                -- FirstTickAfterWorldCreated already fired: run the writer's first-tick init (arms its poll).
+                if ok and which == "writer" and type(rawget(_G, "state_writer")) == "table" then
+                    local ok2, err2 = pcall(_G.state_writer.on_first_tick)
+                    if not ok2 then loaded[#loaded + 1] = "writer_first_tick=" .. tostring(err2) end
+                end
             end
         end
         B.attila_booted = true
