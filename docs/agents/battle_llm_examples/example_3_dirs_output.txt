@@ -1,0 +1,7 @@
+B attack c
+D attack b
+A attack d
+C move S 60
+E move S 60
+F halt
+G halt

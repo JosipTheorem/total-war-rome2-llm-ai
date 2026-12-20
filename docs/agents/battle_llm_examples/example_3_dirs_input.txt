@@ -1,0 +1,45 @@
+TIME 518s | your men 719/1120 | enemy visible 819 men in 8 of 8 units
+
+MAP (north up, 1 cell = 40 m, 640 x 680 m shown)
++--------------------------------+
+|. . . . . . . . . . . . . . . . |
+|. . . . . . . . . . . . . . . . |
+|. . g . . . . . . . . . . . . . |
+|. . . . . . . . . . . . . . . . |
+|. . . . . . . . . . . . . . . . |
+|. . . . . . . . . . . . . . . . |
+|. . . . . . . . . . . . . . . . |
+|. . . . . . . . . . . . . . . . |
+|. . . . . . . . . . . . . . . . |
+|. . . . . . . . . . . . . a . . |
+|. . . . . . . . . . . . f e . . |
+|. . . . . . . . . . . . b . . . |
+|. . . . . . . . . . . d E . . . |
+|. . . . . . . . . . h c D . . . |
+|. . . . . . . . . . A B F C . . |
+|. . . . . . . . . . . . G . . . |
+|. . . . . . . . . . . . . . . . |
++--------------------------------+
+
+YOUR UNITS
+A  palatina guards          melee inf       82/160  facing NE fighting nearest enemy d 28m E
+B  comitatensis spears      spears          85/160  facing NE moving   nearest enemy d 18m NE
+C  comitatensis spears      spears          39/160  facing SE ROUTING  nearest enemy c 63m NW
+D  legio comitatenses       melee inf      131/160  facing W  fighting nearest enemy b 14m NW
+E  legio comitatenses       melee inf       75/160  facing E  ROUTING  nearest enemy b 12m NW
+F  sagittarii               missile        148/160  facing N  shooting ammo 1791 nearest enemy d 55m NW
+G  sagittarii               missile        159/160  facing W  shooting ammo 1850 nearest enemy d 68m NW
+
+ENEMY UNITS (visible)
+a  vandal warlord           cavalry         80/80   facing S  idle     ammo 160
+b  germanic spearmen        spears         145/160  facing SE moving
+c  germanic spearmen        spears         123/160  facing E  fighting
+d  vandal berserkers        melee inf      146/160  facing SW fighting
+e  germanic archers         missile        157/160  facing S  shooting ammo 1287
+f  germanic archers         missile        157/160  facing S  shooting ammo 1333
+g  vandal raiders           cavalry          8/80   facing NW ROUTING
+h  light moorish cavalry    cavalry          3/80   facing NW ROUTING
+
+LAST ORDERS: 4 order lines done
+
+Your orders:

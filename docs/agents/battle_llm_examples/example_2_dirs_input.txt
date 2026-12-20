@@ -1,0 +1,47 @@
+TIME 229s | your men 1195/1200 | enemy visible 1040 men in 8 of 8 units
+
+MAP (north up, 1 cell = 30 m, 300 x 540 m shown)
++--------------------+
+|. . . . . . . . . . |
+|. . . . f e . . . . |
+|. . . . a d . . . . |
+|. . . . b c . . . . |
+|. . . . . g h . . . |
+|. . . . . H . . . . |
+|. . . . . . . . . . |
+|. . . . . . . . . . |
+|. . . . . . . . . . |
+|. . . . . . . . . . |
+|. . . . . . . . . . |
+|. . . . . . . . . . |
+|. . . . . . . . . . |
+|. . . . . . . . . . |
+|. . . . . . G . . . |
+|. . A B C F D E . . |
+|. . . . . . . . . . |
+|. . . . . . . . . . |
++--------------------+
+
+YOUR UNITS
+A  palatina guards          melee inf      160/160  facing W  moving   nearest enemy g 344m N
+B  comitatensis spears      spears         160/160  facing W  moving   nearest enemy g 330m N
+C  comitatensis spears      spears         160/160  facing W  moving   nearest enemy g 323m N
+D  legio comitatenses       melee inf      160/160  facing W  moving   nearest enemy g 322m N
+E  legio comitatenses       melee inf      160/160  facing N  moving   nearest enemy g 324m N
+F  sagittarii               missile        160/160  facing N  moving   ammo 2240 nearest enemy g 338m N
+G  sagittarii               missile        160/160  facing N  moving   ammo 2240 nearest enemy g 349m N
+H  equites promoti          cavalry         75/80   facing S  fighting ammo 150 nearest enemy g 29m N
+
+ENEMY UNITS (visible)
+a  vandal warlord           cavalry         80/80   facing NE moving   ammo 160
+b  germanic spearmen        spears         160/160  facing SE moving
+c  germanic spearmen        spears         160/160  facing S  moving
+d  vandal berserkers        melee inf      160/160  facing E  moving
+e  germanic archers         missile        160/160  facing S  shooting ammo 2250
+f  germanic archers         missile        160/160  facing SE shooting ammo 2384
+g  vandal raiders           cavalry         80/80   facing N  fighting ammo 79
+h  light moorish cavalry    cavalry         80/80   facing S  moving
+
+LAST ORDERS: 5 order lines done
+
+Your orders:

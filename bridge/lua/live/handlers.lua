@@ -69,6 +69,47 @@ function M.dispatch(B, req_id, op, args)
         local res = ui.call(opts.path, opts.method, opts.a1, opts.a2)
         return respond(req_id, { path = opts.path, method = opts.method, returned = tostring(res) })
     end
+    if op == "watch" then
+        -- factions=key1,key2 : LLM-controlled AI factions to hold at their FactionTurnStart.
+        local th = dofile(DIR .. "/lua/turn_hold.lua")
+        B.turn_hold = th
+        B.hold = B.hold or { factions = {}, log = {} }
+        B.hold.factions = {}
+        for key in string.gmatch(opts.factions or "", "[%w_]+") do B.hold.factions[key] = true end
+        B.on_event = function(name, context, entry) B.turn_hold.on_event(B, name, context, entry) end
+        if not B.extra_events_registered then
+            -- the pack core only records a fixed event list; add the turn phases the hold needs
+            local events = package.loaded["data.lua_scripts.events"] or package.loaded["lua_scripts.events"]
+            for _, name in ipairs({"FactionBeginTurnPhaseNormal", "FactionAboutToEndTurn"}) do
+                if type(events) == "table" and type(events[name]) == "table" then
+                    events[name][#events[name] + 1] = function(context)
+                        local ok = pcall(function()
+                            B.event_seq = B.event_seq + 1
+                            local entry = { seq = B.event_seq, name = name, time = os.time() }
+                            B.event_log[#B.event_log + 1] = entry
+                            if #B.event_log > 200 then table.remove(B.event_log, 1) end
+                            if type(B.on_event) == "function" then B.on_event(name, context, entry) end
+                        end)
+                    end
+                end
+            end
+            B.extra_events_registered = true
+        end
+        local list = json.array({})
+        for k in pairs(B.hold.factions) do list[#list + 1] = k end
+        return respond(req_id, { watching = list })
+    end
+    if op == "hold_status" then
+        local h = B.hold or {}
+        local log = json.array({})
+        for i = math.max(1, #(h.log or {}) - 20), #(h.log or {}) do log[#log + 1] = h.log[i] end
+        return respond(req_id, { active = h.active, last = h.last, log = log })
+    end
+    if op == "release" then
+        if not B.turn_hold then return respond(req_id, { ok = false, error = "not watching" }) end
+        local ok, key = B.turn_hold.release(B)
+        return respond(req_id, { ok = ok, released = key })
+    end
     if op == "state" then
         local state = reader.dump_state(gi, opts, B)
         return respond(req_id, state)

@@ -142,3 +142,17 @@ Blocks:
   69 destroyed, army 71 at 81% average strength; Aedui 251 still 20 units. The AI turn then completed (turn 12).
 - Path lookups now prefer visible components (popups hold hidden duplicate ids).
 - The runner asks the model autoresolve(+stance)/retreat with the on-screen strength numbers.
+
+## 2026-12-20 22:20-22:28 - Correction: LLM controls AI factions (ATTILA design), turn hold verified
+
+The Phase 6 runner above wrongly played the *human* faction. The project design (ATTILA README) is: the
+human plays their faction; LLMs play selected rival AI factions during their turns. Whole ATTILA project
+copied into this repo (204 files; ATTILA README/AGENTS/experiment log kept under `docs/agents/attila/`).
+Rome II turn hold (`bridge/lua/live/turn_hold.lua`, ops `watch`/`hold_status`/`release`), same pattern as
+ATTILA's watcher, verified live on `rom_aedui` (save `llm_test_Arverni_test`):
+- `FactionTurnStart` -> `disable_movement_for_faction` + `disable_end_turn(true)` -> native
+  `FactionBeginTurnPhaseNormal` -> held at `FactionAboutToEndTurn` (2 turns, turn 14 and 15).
+- While held, `move_to` for Aedui armies (after `enable_movement_for_character`): 622 (208,451)->(206,449),
+  846 (217,467)->(215,466) pass; 251 (had fought this turn) and 560 (inside Bibracte) did not move.
+- Release (`enable_movement_for_faction`, `disable_end_turn(false)`, `end_turn(true)`) -> turn continued to the
+  player's turn 15 / 16.

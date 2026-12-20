@@ -1,0 +1,29 @@
+{
+  "map": "terrain/battles/catalaunian_plains/",
+  "type": "land_normal",
+  "time_of_day": "day",
+  "season": "Summer",
+  "duration": 1800,
+  "skip_deployment": true,
+  "weather": "Weather\\ROME_Med\\default\\Land\\day\\dry\\morn_med_1.environment",
+  "alliances": [
+    {
+      "faction": "att_fact_eastern_roman_empire",
+      "deployment": {"x": 0, "z": -100, "width": 900, "height": 200},
+      "units": [
+        {"type": "att_rom_legio_comitatenses", "x": -300, "z": -60, "angle": 0.0},
+        {"type": "att_rom_legio_comitatenses", "x": 0, "z": -60, "angle": 0.0},
+        {"type": "att_rom_legio_comitatenses", "x": 300, "z": -60, "angle": 0.0}
+      ]
+    },
+    {
+      "faction": "att_fact_western_roman_empire",
+      "deployment": {"x": 0, "z": 100, "width": 900, "height": 200},
+      "units": [
+        {"type": "att_rom_legio_comitatenses", "x": -300, "z": 60, "angle": 3.14},
+        {"type": "att_rom_legio_comitatenses", "x": 0, "z": 60, "angle": 3.14},
+        {"type": "att_rom_legio_comitatenses", "x": 300, "z": 60, "angle": 3.14}
+      ]
+    }
+  ]
+}

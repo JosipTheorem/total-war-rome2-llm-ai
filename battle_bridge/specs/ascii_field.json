@@ -1,0 +1,37 @@
+{
+  "map": "terrain/battles/catalaunian_plains/",
+  "type": "land_normal",
+  "time_of_day": "day",
+  "season": "Summer",
+  "duration": 1800,
+  "skip_deployment": true,
+  "weather": "Weather\\ROME_Med\\default\\Land\\day\\dry\\morn_med_1.environment",
+  "alliances": [
+    {
+      "faction": "att_fact_eastern_roman_empire",
+      "units": [
+        {"type": "att_rom_palatina_guards", "general": {"stars": 1}},
+        "att_rom_comitatensis_spears",
+        "att_rom_comitatensis_spears",
+        "att_rom_legio_comitatenses",
+        "att_rom_legio_comitatenses",
+        "att_rom_sagittarii",
+        "att_rom_sagittarii",
+        "att_rom_equites_promoti"
+      ]
+    },
+    {
+      "faction": "att_fact_vandali",
+      "units": [
+        {"type": "att_ger_vandal_warlord", "general": {"stars": 1}},
+        "att_ger_germanic_spearmen",
+        "att_ger_germanic_spearmen",
+        "att_ger_vandal_berserkers",
+        "att_ger_germanic_archers",
+        "att_ger_germanic_archers",
+        "att_ger_vandal_raiders",
+        "att_ger_light_moorish_cavalry"
+      ]
+    }
+  ]
+}

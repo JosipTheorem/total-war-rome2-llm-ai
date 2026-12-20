@@ -1,0 +1,86 @@
+{
+  "map": "terrain/battles/catalaunian_plains/",
+  "type": "land_normal",
+  "time_of_day": "day",
+  "season": "Summer",
+  "duration": 1800,
+  "timeout_winner": 0,
+  "skip_deployment": true,
+  "weather": "Weather\\ROME_Med\\default\\Land\\day\\dry\\morn_med_1.environment",
+  "alliances": [
+    {
+      "faction": "att_fact_eastern_roman_empire",
+      "units": [
+        {
+          "type": "att_rom_palatina_guards",
+          "general": {
+            "stars": 1
+          }
+        },
+        "att_rom_comitatensis_spears",
+        "att_rom_comitatensis_spears",
+        "att_rom_legio_comitatenses",
+        "att_rom_legio_comitatenses",
+        "att_rom_sagittarii",
+        "att_rom_sagittarii",
+        "att_rom_equites_promoti"
+      ]
+    },
+    {
+      "faction": "att_fact_sassanid_empire",
+      "units": [
+        {
+          "type": "att_est_savaran_sardar",
+          "experience": 2,
+          "general": {
+            "stars": 1
+          }
+        },
+        {
+          "type": "att_est_savaran_cataphracts",
+          "experience": 2
+        },
+        {
+          "type": "att_est_savaran_cataphracts",
+          "experience": 2
+        },
+        {
+          "type": "att_est_indian_elephants",
+          "experience": 2
+        },
+        {
+          "type": "att_est_immortals",
+          "experience": 2
+        },
+        {
+          "type": "att_est_immortals",
+          "experience": 2
+        },
+        {
+          "type": "att_est_dailamite_warriors",
+          "experience": 2
+        },
+        {
+          "type": "att_est_dailamite_warriors",
+          "experience": 2
+        },
+        {
+          "type": "att_est_persian_bowmen",
+          "experience": 2
+        },
+        {
+          "type": "att_est_persian_bowmen",
+          "experience": 2
+        },
+        {
+          "type": "att_est_savaran_cavalry",
+          "experience": 2
+        },
+        {
+          "type": "att_est_savaran_cavalry",
+          "experience": 2
+        }
+      ]
+    }
+  ]
+}

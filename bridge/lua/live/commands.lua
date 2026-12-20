@@ -73,14 +73,32 @@ local function need_bool(args, key, default)
     error("argument " .. key .. " must be true/false")
 end
 
--- Own character by cqi: returns lookup string, character, faction.
+-- The acting faction: args.faction (an LLM-controlled AI faction, currently held) or the player.
+local function acting_faction_key(model, args)
+    if args.faction then
+        local B = rawget(_G, "LLM_BRIDGE")
+        local held = B and B.hold and B.hold.active and B.hold.active.faction
+        if held ~= args.faction then error("faction " .. tostring(args.faction) .. " is not the held AI faction") end
+        return args.faction
+    end
+    return try_m(player_faction(model), "name")
+end
+
+-- Character of the acting faction by cqi: returns lookup string, character, faction.
+-- For a held AI faction (movement frozen by the hold) the character's movement is re-enabled first,
+-- as in the ATTILA watcher.
 local function own_character(model, args, key)
     local cqi = need_int(args, key or "cqi")
     local ch, f = find_character(model, cqi)
     if not ch then error("no character with cqi " .. cqi) end
-    local pf = player_faction(model)
-    if args.any_faction ~= "true" and (not pf or try_m(f, "name") ~= try_m(pf, "name")) then
-        error("character " .. cqi .. " belongs to " .. tostring(try_m(f, "name")) .. ", not the player")
+    local acting = acting_faction_key(model, args)
+    if try_m(f, "name") ~= acting then
+        error("character " .. cqi .. " belongs to " .. tostring(try_m(f, "name")) .. ", not " .. tostring(acting))
+    end
+    if args.faction then
+        local B = rawget(_G, "LLM_BRIDGE")
+        local gi = B and B.game_interface
+        if gi then pcall(gi.enable_movement_for_character, gi, "character_cqi:" .. cqi) end
     end
     return "character_cqi:" .. cqi, ch, f
 end
@@ -172,19 +190,19 @@ C.set_tax_rate = { desc = "set faction tax band: band=0..4 (levels 70/90/110/130
         band = need_int(args, "band")
     end
     if band < 0 or band > 4 then error("band must be 0..4") end
-    return gi:set_tax_rate(try_m(player_faction(model), "name"), band)
+    return gi:set_tax_rate(acting_faction_key(model, args), band)
 end }
 
 C.declare_war = { desc = "player declares war: target", fn = function(gi, model, args)
-    return gi:force_declare_war(try_m(player_faction(model), "name"), existing_faction(model, args, "target"))
+    return gi:force_declare_war(acting_faction_key(model, args), existing_faction(model, args, "target"))
 end }
 
 C.make_peace = { desc = "forced peace (no AI consent): target", fn = function(gi, model, args)
-    return gi:force_make_peace(try_m(player_faction(model), "name"), existing_faction(model, args, "target"))
+    return gi:force_make_peace(acting_faction_key(model, args), existing_faction(model, args, "target"))
 end }
 
 C.make_trade_agreement = { desc = "forced trade agreement (no AI consent): target", fn = function(gi, model, args)
-    return gi:force_make_trade_agreement(try_m(player_faction(model), "name"), existing_faction(model, args, "target"))
+    return gi:force_make_trade_agreement(acting_faction_key(model, args), existing_faction(model, args, "target"))
 end }
 
 C.end_turn = { desc = "end the player's turn", fn = function(gi, model, args)

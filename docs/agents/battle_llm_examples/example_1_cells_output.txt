@@ -1,0 +1,4 @@
+H to 22,05 run
+A,B,C,D,E form line 10,04 N
+F,G to 12,03
+A,B,C,D,E to 10,04
