@@ -10,3 +10,25 @@ Only real results. Mark each entry offline / static / in-game.
   `episodicscripting.lua`, `events.lua`, and all campaign `scripting.lua` entry points.
 - Static: Rome II `empire.retail.dll` has the same Lua stdlib and command-line help strings as ATTILA.
 - Survey and recommendation: `docs/agents/rome2/online_survey.md`.
+
+## 2026-12-20 - Phase 2 hello-world (in-game)
+
+Setup: `python bridge/install.py --install` (adds `data/llm_bridge_rome2.pack`, `llm_bridge_mods.txt`,
+`llm_bridge/`); launch `Rome2.exe game_startup_mode campaign_load <save> ; llm_bridge_mods.txt;` from
+the game root via `python game_controler/launch_rome2.py --save ...`. User data backed up to
+`backups/20261220_202850/` (gitignored) before launch.
+
+Results (real, from files written by the game):
+- **Unknown 1 solved (in-game):** a mod-type PFH4 pack listed in a mod list file passed on the
+  command line is loaded. `logs/mods.log.txt`: `llm_bridge_rome2.pack / this is a MOD pack /
+  ... suspicious ... NOT showing the warning window`.
+- **Unknown 2 solved (in-game):** our override of `lua_scripts/all_scripted.lua` ran and our module
+  wrote `llm_bridge/hello.txt` with `io.open` (relative path = game root):
+  `loaded Lua 5.1 io=table os=table loadlib=function debug=table CampaignUI=nil BattleManager=nil GAME=nil events=nil`.
+- Bug found: the global `events` is not visible in `_G` from our module (all_scripted runs in its own
+  environment). Fixed to read `package.loaded["data.lua_scripts.events"]`; **not yet re-tested**.
+- **Blocker:** both existing saves crash the game ~25 s after `campaign_load`, with exit code
+  `0xC0000005`, **also without our mod** (tested `llm_test_auto_save_legendary...save` and
+  `llm_test_Rome_Cesar_in_Gaul.save`). No Windows Application log entry. Plain `Rome2.exe` with no
+  arguments stays up at the menu (60 s observed). Likely cause (unverified): the saves are from an older
+  build or a modded setup (both Nov 2025; game build 2026-04-02). Needs a fresh vanilla save.

@@ -1,0 +1,91 @@
+"""Locate the Total War: ROME II install and user data folders (stdlib only)."""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from pathlib import Path
+
+GAME_FOLDER_NAME = "Total War Rome II"
+GAME_EXE_NAME = "Rome2.exe"
+EXPECTED_STEAM_APPID = "214950"
+_STEAM_VDF_PATH_RE = re.compile(r'"path"\s+"([^"]+)"')
+
+
+def steam_library_roots() -> list[Path]:
+    roots: list[Path] = []
+    if os.name == "nt":
+        try:
+            import winreg
+        except ImportError:
+            winreg = None  # type: ignore[assignment]
+        if winreg is not None:
+            for hive, subkey, value in (
+                (winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath"),
+            ):
+                try:
+                    with winreg.OpenKey(hive, subkey) as key:
+                        raw, _ = winreg.QueryValueEx(key, value)
+                    if isinstance(raw, str) and raw.strip():
+                        roots.append(Path(raw.strip()))
+                except OSError:
+                    continue
+    roots += [Path(r"C:\Program Files (x86)\Steam"), Path(r"C:\Program Files\Steam")]
+
+    expanded: list[Path] = []
+    seen: set[str] = set()
+    for root in roots:
+        for path in [root, *_vdf_libraries(root)]:
+            key = str(path).lower()
+            if key not in seen:
+                seen.add(key)
+                expanded.append(path)
+    return expanded
+
+
+def _vdf_libraries(steam_root: Path) -> list[Path]:
+    vdf = steam_root / "steamapps" / "libraryfolders.vdf"
+    try:
+        text = vdf.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return []
+    return [Path(m.group(1).replace("\\\\", "\\")) for m in _STEAM_VDF_PATH_RE.finditer(text)]
+
+
+def detect_game_root() -> Path | None:
+    """ROME2_GAME_ROOT env var, then every Steam library. None if not found."""
+    env_root = os.environ.get("ROME2_GAME_ROOT", "").strip().strip('"')
+    if env_root:
+        return Path(env_root)
+    for lib in steam_library_roots():
+        candidate = lib / "steamapps" / "common" / GAME_FOLDER_NAME
+        if (candidate / GAME_EXE_NAME).is_file():
+            return candidate
+    return None
+
+
+def user_data_dir() -> Path:
+    appdata = os.environ.get("APPDATA")
+    base = Path(appdata) if appdata else Path.home() / "AppData" / "Roaming"
+    return base / "The Creative Assembly" / "Rome2"
+
+
+def save_dir() -> Path:
+    return user_data_dir() / "save_games"
+
+
+def is_process_running(image_name: str) -> bool:
+    if os.name != "nt":
+        return False
+    out = subprocess.run(
+        ["tasklist", "/FI", f"IMAGENAME eq {image_name}", "/NH"],
+        capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    ).stdout
+    return image_name.lower() in out.lower()
+
+
+def is_rome2_running() -> bool:
+    return is_process_running(GAME_EXE_NAME)

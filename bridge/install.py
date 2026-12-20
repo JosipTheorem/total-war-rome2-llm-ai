@@ -1,0 +1,161 @@
+"""Additive, reversible installer for the ROME II LLM bridge.
+
+Installs (and only ever touches) these paths inside the game root:
+  data/llm_bridge_rome2.pack   our mod pack (mod type; not auto-loaded, only via our mod list)
+  llm_bridge_mods.txt          our mod list, passed on the Rome2.exe command line
+  llm_bridge/                  IPC/proof folder written by the Lua bridge
+
+The pack overrides lua_scripts/all_scripted.lua with the stock file from the game's own
+data_rome2.pack plus a guarded require of lua_scripts/llm_bridge.lua. Stock content is read
+from the user's install at build time and is never committed to this repo.
+
+Usage:
+  python bridge/install.py --status
+  python bridge/install.py --install
+  python bridge/install.py --uninstall
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+
+from game_controler.rome2_paths import detect_game_root, is_rome2_running  # noqa: E402
+from tools.rome2_pack import build_pack_bytes, read_entry_bytes, read_pack_index  # noqa: E402
+
+PACK_NAME = "llm_bridge_rome2.pack"
+MOD_LIST_NAME = "llm_bridge_mods.txt"
+IPC_DIR_NAME = "llm_bridge"
+OWNER_MARKER_PATH = "llm_bridge/installed_by_total_war_rome2_ai.txt"
+OWNER_MARKER_TEXT = b"Installed by total-war-rome2-llm-ai bridge/install.py. Safe to delete with --uninstall.\n"
+STOCK_SOURCE_PACK = "data_rome2.pack"
+ALL_SCRIPTED_PATH = "lua_scripts/all_scripted.lua"
+BRIDGE_LUA_SOURCE = REPO_ROOT / "bridge" / "lua" / "llm_bridge.lua"
+
+HOOK_BEGIN = "-- >>> llm_bridge hook (total-war-rome2-llm-ai) >>>"
+HOOK_LUA = (
+    "\r\n" + HOOK_BEGIN + "\r\n"
+    "do\r\n"
+    "  pcall(function() _G.LLM_BRIDGE_HOOK_ENV = getfenv(1) end)\r\n"
+    "  local ok = pcall(require, \"data.lua_scripts.llm_bridge\")\r\n"
+    "  if not ok then pcall(require, \"lua_scripts.llm_bridge\") end\r\n"
+    "end\r\n"
+    "-- <<< llm_bridge hook <<<\r\n"
+)
+
+
+def mod_list_text() -> str:
+    return f'mod "{PACK_NAME}";\n'
+
+
+def build_bridge_pack(game_root: Path) -> bytes:
+    stock = read_entry_bytes(game_root / "data" / STOCK_SOURCE_PACK, ALL_SCRIPTED_PATH)
+    if HOOK_BEGIN.encode() in stock:
+        raise RuntimeError("stock all_scripted.lua already contains our hook; refusing to double-wrap")
+    files = {
+        ALL_SCRIPTED_PATH: stock + HOOK_LUA.encode("utf-8"),
+        "lua_scripts/llm_bridge.lua": BRIDGE_LUA_SOURCE.read_bytes(),
+        OWNER_MARKER_PATH: OWNER_MARKER_TEXT,
+    }
+    return build_pack_bytes(files)
+
+
+def pack_is_ours(pack_path: Path) -> bool:
+    try:
+        index = read_pack_index(pack_path)
+    except (OSError, ValueError):
+        return False
+    return any(entry.path.lower() == OWNER_MARKER_PATH for entry in index.entries)
+
+
+def conflicting_packs(game_root: Path) -> list[str]:
+    """Other packs in data/ that also override lua_scripts/all_scripted.lua (e.g. ConsulScriptum)."""
+    stock = {"data.pack", "data_rome2.pack", PACK_NAME}
+    found = []
+    for pack in sorted((game_root / "data").glob("*.pack")):
+        if pack.name.lower() in stock:
+            continue
+        try:
+            index = read_pack_index(pack)
+        except (OSError, ValueError):
+            continue
+        if any(entry.path.lower() == ALL_SCRIPTED_PATH for entry in index.entries):
+            found.append(pack.name)
+    return found
+
+
+def status(game_root: Path) -> dict[str, object]:
+    pack = game_root / "data" / PACK_NAME
+    mod_list = game_root / MOD_LIST_NAME
+    return {
+        "game_root": str(game_root),
+        "pack_exists": pack.is_file(),
+        "pack_is_ours": pack.is_file() and pack_is_ours(pack),
+        "pack_up_to_date": pack.is_file() and pack.read_bytes() == build_bridge_pack(game_root),
+        "mod_list_exists": mod_list.is_file(),
+        "mod_list_matches": mod_list.is_file() and mod_list.read_text(encoding="utf-8") == mod_list_text(),
+        "ipc_dir_exists": (game_root / IPC_DIR_NAME).is_dir(),
+        "conflicting_all_scripted_packs": conflicting_packs(game_root),
+        "rome2_running": is_rome2_running(),
+    }
+
+
+def install(game_root: Path) -> dict[str, object]:
+    if is_rome2_running():
+        raise RuntimeError("Rome2.exe is running; close it before installing the pack")
+    pack = game_root / "data" / PACK_NAME
+    if pack.exists() and not pack_is_ours(pack):
+        raise RuntimeError(f"{pack} exists and is not ours; refusing to overwrite")
+    mod_list = game_root / MOD_LIST_NAME
+    if mod_list.exists() and mod_list.read_text(encoding="utf-8", errors="replace") != mod_list_text():
+        raise RuntimeError(f"{mod_list} exists with foreign content; refusing to overwrite")
+    pack.write_bytes(build_bridge_pack(game_root))
+    mod_list.write_text(mod_list_text(), encoding="utf-8")
+    (game_root / IPC_DIR_NAME).mkdir(exist_ok=True)
+    return status(game_root)
+
+
+def uninstall(game_root: Path) -> dict[str, object]:
+    if is_rome2_running():
+        raise RuntimeError("Rome2.exe is running; close it before uninstalling")
+    pack = game_root / "data" / PACK_NAME
+    if pack.exists():
+        if not pack_is_ours(pack):
+            raise RuntimeError(f"{pack} is not ours; leaving it alone")
+        pack.unlink()
+    mod_list = game_root / MOD_LIST_NAME
+    if mod_list.exists() and mod_list.read_text(encoding="utf-8", errors="replace") == mod_list_text():
+        mod_list.unlink()
+    # The IPC folder is left in place: it holds logs the user may want to keep.
+    return status(game_root)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--status", action="store_true")
+    group.add_argument("--install", action="store_true")
+    group.add_argument("--uninstall", action="store_true")
+    parser.add_argument("--game-root", type=Path, default=None)
+    args = parser.parse_args(argv)
+    game_root = args.game_root or detect_game_root()
+    if game_root is None:
+        print("ROME II not found; pass --game-root or set ROME2_GAME_ROOT", file=sys.stderr)
+        return 2
+    if args.install:
+        result = install(game_root)
+    elif args.uninstall:
+        result = uninstall(game_root)
+    else:
+        result = status(game_root)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

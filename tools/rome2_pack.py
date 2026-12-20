@@ -86,6 +86,35 @@ def extract_entries(pack_path: Path, entries: list[PackEntry], out_dir: Path) ->
     return written
 
 
+PACK_TYPE_MOD = 3
+
+
+def read_entry_bytes(pack_path: Path, entry_path: str) -> bytes:
+    """Return the bytes of one file inside a pack (path compared case-insensitively)."""
+    wanted = entry_path.replace("\\", "/").lower()
+    index = read_pack_index(pack_path)
+    for entry in index.entries:
+        if entry.path.lower() == wanted:
+            with open(pack_path, "rb") as handle:
+                handle.seek(entry.offset)
+                return handle.read(entry.size)
+    raise KeyError(f"{entry_path} not found in {pack_path}")
+
+
+def build_pack_bytes(files: dict[str, bytes], pack_type: int = PACK_TYPE_MOD) -> bytes:
+    """Build an uncompressed PFH4 pack (no dependencies, no per-file timestamps).
+
+    Paths are stored with backslashes, like the stock Rome II packs.
+    """
+    names = sorted(files, key=str.lower)
+    index = bytearray()
+    for name in names:
+        stored = name.replace("/", "\\").encode("utf-8")
+        index += struct.pack("<I", len(files[name])) + stored + b"\0"
+    header = PFH4_MAGIC + struct.pack("<6I", pack_type, 0, 0, len(names), len(index), 0)
+    return header + bytes(index) + b"".join(files[name] for name in names)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
