@@ -99,6 +99,25 @@ function M.dispatch(B, req_id, op, args)
         for k in pairs(B.hold.factions) do list[#list + 1] = k end
         return respond(req_id, { watching = list })
     end
+    if op == "boot_attila" then
+        -- Load the unmodified ATTILA state_reader/state_writer on ROME II through attila_compat.
+        -- args: reader=<abs dir>;writer=<abs dir>;which=reader|writer|both
+        if B.attila_booted and not opts.force then return respond(req_id, { ok = true, already = true }) end
+        local compat = dofile(DIR .. "/lua/attila_compat.lua")
+        compat.install(opts.reader, opts.writer)
+        local loaded = json.array({})
+        for _, which in ipairs({"reader", "writer"}) do
+            if opts.which == nil or opts.which == "both" or opts.which == which then
+                local ok, err = pcall(dofile, DIR .. "/lua/attila/state_" .. which .. ".lua")
+                loaded[#loaded + 1] = which .. "=" .. (ok and "ok" or tostring(err))
+            end
+        end
+        B.attila_booted = true
+        B.attila_compat = compat
+        local pf = compat.polyfill_result
+        if type(pf) == "table" then pf = json.array(pf) end
+        return respond(req_id, { loaded = loaded, polyfills = pf, listeners = json.array(compat.listener_names()) })
+    end
     if op == "hold_status" then
         local h = B.hold or {}
         local log = json.array({})

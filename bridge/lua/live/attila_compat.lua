@@ -1,0 +1,206 @@
+-- ATTILA compatibility layer for ROME II (hot-reloaded).
+-- Gives the unmodified ATTILA state_reader / state_writer scripts the `cm` campaign-manager API they
+-- expect, backed by ROME II's EpisodicScripting game_interface. Unknown cm methods forward to the
+-- game_interface method of the same name (ROME II and ATTILA share most of them: move_to, attack,
+-- end_turn, disable_end_turn, force_*, ...).
+
+local B = LLM_BRIDGE
+local M = {}
+
+local function episodic()
+    for _, key in ipairs({"lua_scripts.EpisodicScripting", "lua_scripts.episodicscripting"}) do
+        local mod = package.loaded[key]
+        if type(mod) == "table" then return mod end
+    end
+    return nil
+end
+
+local function events_table()
+    return package.loaded["data.lua_scripts.events"] or package.loaded["lua_scripts.events"]
+end
+
+local listeners = {}          -- name -> { event, cond, cb, persistent, removed }
+local hooked_events = {}      -- event -> true once our dispatcher is attached
+local ALREADY_FIRED = { FirstTickAfterWorldCreated = true, UICreated = true, WorldCreated = true, NewSession = true }
+
+-- Pending time triggers by name: ROME II keeps duplicates, so re-arming the same name multiplies
+-- the poll loop. Shared across reloads through B.
+B.pending_triggers = B.pending_triggers or {}
+
+local function dispatch(event, context)
+    if event == "TimeTrigger" and context then
+        local ok, name = pcall(function() return context.string end)
+        if ok and name then B.pending_triggers[name] = nil end
+    end
+    for name, l in pairs(listeners) do
+        if l.event == event and not l.removed then
+            local pass = l.cond == true
+            if type(l.cond) == "function" then
+                local ok, res = pcall(l.cond, context)
+                pass = ok and res and true or false
+            end
+            if pass then
+                if not l.persistent then l.removed = true end
+                local ok, err = pcall(l.cb, context)
+                if not ok and B and B.log then B.log("compat listener " .. name .. " error: " .. tostring(err)) end
+            end
+        end
+    end
+end
+
+local function hook_event(event)
+    if hooked_events[event] then return true end
+    local ev = events_table()
+    if type(ev) ~= "table" or type(ev[event]) ~= "table" then return false end
+    ev[event][#ev[event] + 1] = function(context) dispatch(event, context) end
+    hooked_events[event] = true
+    return true
+end
+
+local CM = {}
+
+function CM:model() return B.game_interface:model() end
+
+function CM:add_listener(name, event, cond, cb, persistent)
+    listeners[name] = { event = event, cond = cond, cb = cb, persistent = persistent and true or false }
+    local hooked = hook_event(event)
+    -- Loaded mid-session: startup events already happened, run their callbacks now.
+    if ALREADY_FIRED[event] and B.game_interface then
+        local l = listeners[name]
+        if not l.persistent then l.removed = true end
+        pcall(cb, nil)
+    end
+    return hooked
+end
+
+function CM:remove_listener(name) if listeners[name] then listeners[name].removed = true end end
+
+function CM:add_time_trigger(name, seconds)
+    if B.pending_triggers[name] then return end
+    B.pending_triggers[name] = true
+    return B.game_interface:add_time_trigger(name, seconds)
+end
+
+function CM:ui_root()
+    local mod = episodic()
+    return mod and rawget(mod, "m_root") or nil
+end
+
+function CM:get_local_faction()
+    local world = B.game_interface:model():world()
+    local list = world:faction_list()
+    for i = 0, list:num_items() - 1 do
+        local f = list:item_at(i)
+        if f:is_human() then return f:name() end
+    end
+    return ""
+end
+
+local saved = {}
+function CM:get_saved_value(key) return saved[key] end
+function CM:set_saved_value(key, value) saved[key] = value end
+
+-- ATTILA's force_end_turn/end_turn take no argument; ROME II's end_turn takes a bool.
+function CM:end_turn() return B.game_interface:end_turn(true) end
+
+setmetatable(CM, {
+    __index = function(_, key)
+        local gi = B.game_interface
+        if not gi then return nil end
+        local ok, fn = pcall(function() return gi[key] end)
+        if ok and type(fn) == "function" then
+            return function(_, ...) return fn(gi, ...) end
+        end
+        return nil
+    end,
+})
+
+local cm_instance = setmetatable({ name = "rome2_compat" }, { __index = CM })
+
+-- Polyfills: add ATTILA methods that ROME II interfaces lack, directly into the interface method tables
+-- (getmetatable(obj).__index is a plain Lua table shared by every object of that interface type).
+local POLYFILLS = {
+    military_force = {
+        -- ROME II forces have no cqi; use the general's cqi (unique, and what commands address anyway).
+        command_queue_index = function(mf)
+            local ok, gen = pcall(function() return mf:general_character() end)
+            if ok and gen then
+                local ok2, c = pcall(function() return gen:cqi() end)
+                if ok2 then return c end
+            end
+            return -1
+        end,
+    },
+}
+
+local function method_table(obj)
+    local ok, mt = pcall(getmetatable, obj)
+    if not ok or type(mt) ~= "table" then return nil, "metatable " .. type(mt) end
+    if type(mt.__index) == "table" then return mt.__index end
+    return mt, "__index is " .. type(mt.__index)
+end
+
+local applied = {}
+function M.apply_polyfills()
+    local gi = B.game_interface
+    local world = gi:model():world()
+    local samples = {}
+    local flist = world:faction_list()
+    for i = 0, flist:num_items() - 1 do
+        local f = flist:item_at(i)
+        local ml = f:military_force_list()
+        if ml:num_items() > 0 then samples.military_force = ml:item_at(0) break end
+    end
+    for kind, methods in pairs(POLYFILLS) do
+        local tbl, why = nil, "no sample"
+        if samples[kind] then tbl, why = method_table(samples[kind]) end
+        if why then applied[#applied + 1] = kind .. ": " .. tostring(why) end
+        if tbl then
+            for name, fn in pairs(methods) do
+                if tbl[name] == nil then tbl[name] = fn; applied[#applied + 1] = kind .. "." .. name end
+            end
+        end
+    end
+    return applied
+end
+
+-- ROME II discards print(); the ATTILA scripts log through it. Send it to llm_bridge/attila_log.txt.
+local function install_print()
+    if rawget(_G, "LLM_BRIDGE_PRINT_INSTALLED") then return end
+    local original = print
+    _G.print = function(...)
+        local parts = {}
+        for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...))) end
+        local f = io.open(((B and B.dir) or "llm_bridge") .. "/attila_log.txt", "ab")
+        if f then f:write(os.date("%H:%M:%S "), table.concat(parts, " "), "\n"); f:close() end
+        if original then pcall(original, ...) end
+    end
+    _G.LLM_BRIDGE_PRINT_INSTALLED = true
+end
+
+function M.install(reader_dir, writer_dir)
+    install_print()
+    local ok, res = pcall(M.apply_polyfills)
+    M.polyfill_result = ok and res or ("error: " .. tostring(res))
+    _G.get_cm = function() return cm_instance end
+    _G.cm = cm_instance
+    _G.STATE_READER_DIR = reader_dir
+    _G.STATE_WRITER_DIR = writer_dir
+    local mod = episodic()
+    if mod then
+        local ok_ui, cui = pcall(function() return mod.CampaignUI end)
+        if ok_ui and cui and rawget(_G, "CampaignUI") == nil then _G.CampaignUI = cui end
+        local ok_c, uic = pcall(function() return mod.UIComponent end)
+        if ok_c and uic and rawget(_G, "UIComponent") == nil then _G.UIComponent = uic end
+    end
+    return cm_instance
+end
+
+function M.listener_names()
+    local out = {}
+    for name, l in pairs(listeners) do if not l.removed then out[#out + 1] = name .. "@" .. l.event end end
+    table.sort(out)
+    return out
+end
+
+return M

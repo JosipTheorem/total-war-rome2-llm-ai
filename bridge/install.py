@@ -140,6 +140,12 @@ def install_live_lua(game_root: Path) -> list[str]:
     for src in sorted(LIVE_LUA_SOURCE_DIR.glob("*.lua")):
         (target / src.name).write_bytes(src.read_bytes())
         copied.append(src.name)
+    attila_dir = target / "attila"
+    attila_dir.mkdir(exist_ok=True)
+    for which in ("reader", "writer"):
+        src = REPO_ROOT / f"state_{which}" / "scripting.lua"
+        (attila_dir / f"state_{which}.lua").write_bytes(src.read_bytes())
+        copied.append(f"attila/state_{which}.lua")
     (target / "settlement_keys.lua").write_text(settlement_keys_lua(settlement_addresses(game_root)), encoding="utf-8")
     copied.append("settlement_keys.lua (generated)")
     return copied
