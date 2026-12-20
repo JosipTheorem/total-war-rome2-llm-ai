@@ -109,3 +109,25 @@ with readback after each step.
   hover; SimulateClick/ForceEvent/SetVisible did not make it actionable. Left for Phase 5.
 - Province rows are `row_entry_<province_key>`; settlement panel slots are
   `settlement<N>/building_slot_<M>/<building_key><culture>`.
+
+## 2026-12-20 21:19-22:10 - Phase 6 LLM turn runner (in-game, real `claude` CLI, default model)
+
+`python ai_agent/rome2_turn.py --turns 5`: state -> briefing (~4.6k chars) -> `claude -p` -> JSON orders
+(data) -> validated execution via bridge commands / UI actions -> end turn -> wait for next player turn.
+Per-turn logs in `research/rome2/runs/<stamp>/turn_NNN.json` (gitignored).
+
+Blocks:
+- Block 1 (turn 2): orders ok, end turn appeared stuck. Cause: an earlier `join_garrison` into a settlement
+  holding another army opened `unit_exchange` (modal); the end_turn sent while it was open was queued and
+  fired later, so the game advanced two turns (2 -> 4) and the runner's `turn == t+1` check missed it.
+  Fixed: close `unit_exchange` after each order and before end turn; wait for `turn > t`.
+- Block 2 (turn 4): end turn blocked during AI turns by an AI diplomacy proposal (Carnutes: NAP for a 500
+  payment) in `diplomacy_dropdown`. Added `read_diplomacy_offer` / `respond_diplomacy_offer` (model decides
+  accept/decline) and `dismiss_diplomacy_reply` (`button_set3`). Model declined; AI turn resumed; turn 5.
+  Also: info event windows (`events`, e.g. "Research Complete") are accepted automatically; choice events
+  go to the model as `pending_event` (default decline if unanswered).
+- **Block 3 (turns 5-9): 5/5 turns ended cleanly, model 6-11 s per turn.** Recruitment verified by treasury
+  each turn (armies 69 and 71 grew to 15 units). Problem found afterwards: every move/attack order reported
+  "OK" but positions never changed. Live test: `move_to` onto a foreign settlement tile is silently rejected;
+  a point ~4 tiles short is accepted. Fixed in the runner, and move/attack orders now need a position change
+  on readback to count as ok.
