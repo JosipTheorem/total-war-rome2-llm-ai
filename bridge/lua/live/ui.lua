@@ -68,18 +68,27 @@ function M.settlement_keys()
 end
 
 -- Resolve "a/b/c" (ids, searched recursively for each segment) from the root.
-local function find_desc(node, UIC, id, depth)
+-- Visible matches win: popups hold hidden duplicate ids (e.g. several button sets).
+local function is_visible(c)
+    local ok, v = pcall(function() return c:Visible() end)
+    return ok and v
+end
+
+local function find_desc(node, UIC, id, depth, visible_only)
     if depth > 12 then return nil end
     local ok, n = pcall(function() return node:ChildCount() end)
     if not ok then return nil end
     for i = 0, n - 1 do
         local c = UIC(node:Find(i))
         local ok2, cid = pcall(function() return c:Id() end)
-        if ok2 and cid == id then return c end
+        if ok2 and cid == id and (not visible_only or is_visible(c)) then return c end
     end
     for i = 0, n - 1 do
-        local found = find_desc(UIC(node:Find(i)), UIC, id, depth + 1)
-        if found then return found end
+        local c = UIC(node:Find(i))
+        if not visible_only or is_visible(c) then
+            local found = find_desc(c, UIC, id, depth + 1, visible_only)
+            if found then return found end
+        end
     end
     return nil
 end
@@ -91,8 +100,9 @@ function M.resolve(path)
     if path == nil or path == "" then return node, nil, UIC end
     for seg in string.gmatch(path, "[^/]+") do
         if not seg:match("^[%w_:%.%- ]+$") then return nil, "bad path segment " .. seg end
-        node = find_desc(node, UIC, seg, 0)
-        if not node then return nil, "not found: " .. seg end
+        local found = find_desc(node, UIC, seg, 0, true) or find_desc(node, UIC, seg, 0, false)
+        if not found then return nil, "not found: " .. seg end
+        node = found
     end
     return node, nil, UIC
 end

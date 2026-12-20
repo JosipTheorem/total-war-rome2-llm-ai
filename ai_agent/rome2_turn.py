@@ -211,7 +211,18 @@ def execute(order: dict[str, Any], briefing: dict[str, Any], recruits_done: list
         target = order.get("target_cqi")
         if target not in targets:
             raise ValueError(f"target_cqi {target!r} is not a nearby enemy")
-        return cmd("attack", cqi=need_own(), target_cqi=target)
+        cqi = need_own()
+        before = position_of(cqi)
+        res = cmd("attack", cqi=cqi, target_cqi=target)
+        time.sleep(2.0)
+        if position_of(cqi) == before and not ui_actions.read_pre_battle():
+            # Verified 2026-12-20: attack() on a target out of reach this turn is ignored. March toward it.
+            enemy = next(f for f in briefing["nearby_foreign_forces"] if f["general_cqi"] == target)
+            dx, dy = before[0] - enemy["x"], before[1] - enemy["y"]
+            dist = math.hypot(dx, dy) or 1.0
+            tx, ty = round(enemy["x"] + dx / dist * 2), round(enemy["y"] + dy / dist * 2)
+            res = {**cmd("move", cqi=cqi, x=tx, y=ty), "fallback": "attack out of reach; marching toward target"}
+        return res
     if kind == "attack_settlement":
         region = need_region()
         owner = next((r["owner"] for r in briefing["neighbour_regions"] if r["region"] == region), None)
@@ -266,6 +277,38 @@ def answer_offer(offer: dict[str, Any], faction: str, treasury: int, model: str 
     return data.get("accept") is True
 
 
+def handle_battle(model: str | None, faction: str, log: list[dict[str, Any]] | None) -> bool:
+    """If a pre-battle popup is open, let the model choose autoresolve(+stance) or retreat, then
+    read and dismiss the results. Returns True when something was handled."""
+    info = ui_actions.read_pre_battle()
+    handled = False
+    if info:
+        prompt = (
+            f"You lead {faction} in Total War: ROME II. A battle is about to start.\n"
+            f"BATTLE: {json.dumps(info)}\n"
+            "deployed/reinforcing lists are [ours, enemy] soldier counts. Manual battle is not available.\n"
+            'Reply with ONLY {"choice": "autoresolve", "stance": "aggressive|balanced|defensive"} '
+            'or {"choice": "retreat"} (retreat only if it is in the buttons list).'
+        )
+        reply = send_message(prompt, model=model, timeout=300)
+        data = parse_orders_like(reply if isinstance(reply, str) else json.dumps(reply))
+        choice = data.get("choice") if data.get("choice") in ("autoresolve", "retreat") else "autoresolve"
+        if choice == "retreat" and "button_retreat" not in info["buttons"]:
+            choice = "autoresolve"
+        stance = data.get("stance") if data.get("stance") in ("aggressive", "balanced", "defensive") else "balanced"
+        outcome = ui_actions.resolve_pre_battle(choice, stance)
+        outcome.pop("visible_after", None)
+        time.sleep(3.0)
+        outcome["result"] = ui_actions.dismiss_battle_results()
+        if log is not None:
+            log.append({"battle": outcome})
+        handled = True
+    result = ui_actions.dismiss_battle_results()
+    if result and log is not None:
+        log.append({"battle_result": result})
+    return handled or bool(result)
+
+
 def parse_orders_like(text: str) -> dict[str, Any]:
     start, end = text.find("{"), text.rfind("}")
     return json.loads(text[start:end + 1]) if 0 <= start < end else {}
@@ -303,6 +346,8 @@ def end_turn_and_wait(turn: int, timeout_s: float = 900.0, model: str | None = N
     while time.monotonic() < deadline:
         time.sleep(3.0)
         try:
+            if handle_battle(model, faction, log):
+                continue
             offer = ui_actions.read_diplomacy_offer()
             if offer:
                 accept = answer_offer(offer, faction, treasury, model)
@@ -357,6 +402,9 @@ def play_turn(run_dir: Path, model: str | None, dry_run: bool) -> dict[str, Any]
         except (ValueError, ui_actions.UIActionError, TimeoutError) as exc:
             results.append({"order": order, "ok": False, "error": str(exc)})
         time.sleep(0.5)
+        battle_log: list[dict[str, Any]] = []
+        if handle_battle(model, briefing["faction"], battle_log):
+            results[-1]["battle"] = battle_log
         closed = ui_actions.close_blocking_panels()
         if closed:
             results[-1]["closed_panels"] = closed

@@ -286,6 +286,76 @@ def respond_diplomacy_offer(accept: bool) -> dict[str, Any]:
     return {"ok": read_diplomacy_offer() != offer, "accepted": accept, "offer": offer, "their_reply": reply}
 
 
+def _visible_top() -> set[str]:
+    top = dump("", 1, 80) or {}
+    return {k.get("id") for k in _kids(top) if k.get("visible")}
+
+
+def read_pre_battle() -> dict[str, Any] | None:
+    """The pre-battle popup (blocks the turn until answered), or None."""
+    if "popup_pre_battle" not in _visible_top():
+        return None
+    tree = dump("popup_pre_battle", depth=8, max_children=40) or {}
+    info: dict[str, Any] = {"buttons": [], "deployed": [], "reinforcing": [], "armies": []}
+
+    def walk(n: dict[str, Any]) -> None:
+        if not n.get("visible"):
+            return
+        nid, text = n.get("id"), n.get("text")
+        if nid in ("dy_location", "dy_terrain", "dy_description", "tx_battle_type") and text:
+            info[nid] = text
+        if nid in ("button_attack", "button_autoresolve", "button_retreat") and n.get("state") == "active":
+            info["buttons"].append(nid)
+        if nid == "dy_deployed" and text:
+            info["deployed"].append(text)
+        if nid == "dy_reinforcing" and text:
+            info["reinforcing"].append(text)
+        if nid == "dy_army" and text:
+            info["armies"].append(text)
+        for k in _kids(n):
+            walk(k)
+
+    walk(tree)
+    # first value is ours ("Your Forces" panel precedes "Enemy Forces")
+    return info
+
+
+def resolve_pre_battle(choice: str, stance: str = "balanced") -> dict[str, Any]:
+    """choice: autoresolve | retreat (manual battles are Phase 8).
+    Autoresolve opens `autoresolve_panel` asking for aggressive|balanced|defensive."""
+    if stance not in ("aggressive", "balanced", "defensive"):
+        raise UIActionError("stance must be aggressive, balanced or defensive")
+    if choice not in ("autoresolve", "retreat"):
+        raise UIActionError("choice must be autoresolve or retreat")
+    info = read_pre_battle()
+    if not info:
+        raise UIActionError("no pre-battle popup")
+    button = f"button_{choice}"
+    panel = dump("autoresolve_panel")
+    if button not in info["buttons"] and not (panel and panel.get("visible") and choice == "autoresolve"):
+        raise UIActionError(f"{button} not available: {info['buttons']}")
+    if not (panel and panel.get("visible")):
+        click(f"popup_pre_battle/{button}")
+    if choice == "autoresolve":
+        panel = dump("autoresolve_panel")
+        if panel and panel.get("visible"):
+            click(f"autoresolve_panel/button_{stance}")
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline and read_pre_battle() is not None:
+        time.sleep(1.0)
+    return {"ok": read_pre_battle() is None, "choice": choice, "stance": stance, "battle": info,
+            "visible_after": sorted(_visible_top())}
+
+
+def dismiss_battle_results() -> str | None:
+    """Close popup_battle_results; returns the result text (e.g. 'Decisive Defeat')."""
+    if "popup_battle_results" not in _visible_top():
+        return None
+    result = (dump("tx_battle_results") or {}).get("text")
+    click("popup_battle_results/button_dismiss")
+    return result
+
+
 TECH_CATEGORIES = ("military", "civil", "cavalry", "siege", "infantry", "economy", "philosophy", "naval")
 
 

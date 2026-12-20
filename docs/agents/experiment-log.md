@@ -131,3 +131,14 @@ Blocks:
   "OK" but positions never changed. Live test: `move_to` onto a foreign settlement tile is silently rejected;
   a point ~4 tiles short is accepted. Fixed in the runner, and move/attack orders now need a position change
   on readback to count as ok.
+
+## 2026-12-20 22:15-22:25 - Phase 6 block 4 and battles (in-game)
+
+- Block 4 turn 10-11: movement readback now flags `attack` orders that do not move (target 19 tiles away,
+  out of reach this turn) -> fallback added: march toward the target.
+- AI attack during the AI turn opened `popup_pre_battle` (blocks the turn). Flow verified live:
+  `button_autoresolve` -> `autoresolve_panel` (`button_aggressive|balanced|defensive`) -> battle resolves
+  -> `popup_battle_results` (`tx_battle_results` "Decisive Defeat", `button_dismiss`). Readback: our army
+  69 destroyed, army 71 at 81% average strength; Aedui 251 still 20 units. The AI turn then completed (turn 12).
+- Path lookups now prefer visible components (popups hold hidden duplicate ids).
+- The runner asks the model autoresolve(+stance)/retreat with the on-screen strength numbers.
