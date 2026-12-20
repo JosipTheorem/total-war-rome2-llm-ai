@@ -121,6 +121,26 @@ function M.dump(path, depth, max_children)
     return walk(node, 0)
 end
 
+-- Dev probe: call one whitelisted UIComponent method with up to 2 string/number args.
+local CALLABLE = { ForceEvent = true, SimulateClick = true, SimulateKey = true, TriggerShortcut = true,
+                   SetVisible = true, SetState = true }
+function M.call(path, method, a1, a2)
+    if not CALLABLE[method] then error("method not allowed: " .. tostring(method)) end
+    local node, err = M.resolve(path)
+    if not node then error(err) end
+    local args = {}
+    for _, v in ipairs({a1, a2}) do
+        if v ~= nil then
+            if v == "true" then v = true elseif v == "false" then v = false
+            elseif tonumber(v) then v = tonumber(v) end
+            args[#args + 1] = v
+        end
+    end
+    local ok, res = pcall(function() return node[method](node, unpack(args)) end)
+    if not ok then error(method .. " failed: " .. tostring(res)) end
+    return res
+end
+
 function M.click(path)
     local node, err = M.resolve(path)
     if not node then error(err) end

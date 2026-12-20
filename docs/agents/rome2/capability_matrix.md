@@ -27,9 +27,12 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, `rom_arverni`). Raw 
 | Diplomacy | Forced peace | `cmd make_peace` -> `force_make_peace` | pass | volcae `at_war` removed |
 | Diplomacy | Forced trade agreement | `cmd make_trade_agreement` | pass | carnutes -> `trade_agreement` |
 | Diplomacy | Offers to AI that it can refuse | - | n/a in Lua | `force_diplomacy` only toggles options |
-| Recruit | Recruit units / mercenaries | - | n/a in Lua | UI route candidate (`m_root`, `SimulateClick`) |
-| Build | Construct / demolish building | - | n/a in Lua | UI route candidate; `instantly_dismantle_building` exists (cheat) |
-| Tech | Research | - | n/a in Lua | UI route candidate |
+| Recruit | Recruit land units into an army | `python bridge/ui_actions.py recruit <cqi> <unit_key>` (UI: forces list -> recruitment panel -> card) | pass | Slingers 5390->5110 (280), Youths 4900->4580 (320 = card cost), units 9/20 -> 12/20 |
+| Recruit | List recruitable units with cost/turns | `ui_actions.py recruit_options <cqi>` | pass | 4 Celtic options with costs read from the cards |
+| Recruit | Mercenaries | `button_mercenaries` | untested | |
+| Build | Construct / upgrade building | UI popup `popup_upgrades` | fail | popup is mouse-hover driven: SimulateClick on slot, ForceEvent, SetVisible(true) all leave it hidden and option clicks do nothing (treasury unchanged). Phase 5 candidate |
+| Build | Demolish | `instantly_dismantle_building` | untested | instant (cheat-like) |
+| Tech | Start research | `ui_actions.py research <tech_key> [category]` (UI: button_technology -> card) | pass | `research_queue_idle` true -> false, card state `researching` |
 | Agents | Recruit / actions | - | n/a in Lua | `create_agent` exists (free spawn, cheat) |
 | Politics | Senate / party actions, marriage, adoption | - | untested | `faction:politics()` not yet explored |
 

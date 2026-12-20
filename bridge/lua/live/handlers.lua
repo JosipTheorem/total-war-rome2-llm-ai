@@ -64,6 +64,11 @@ function M.dispatch(B, req_id, op, args)
         local ui = dofile(DIR .. "/lua/ui.lua")
         return respond(req_id, { clicked = opts.path, returned = tostring(ui.click(opts.path)) })
     end
+    if op == "ui_call" then
+        local ui = dofile(DIR .. "/lua/ui.lua")
+        local res = ui.call(opts.path, opts.method, opts.a1, opts.a2)
+        return respond(req_id, { path = opts.path, method = opts.method, returned = tostring(res) })
+    end
     if op == "state" then
         local state = reader.dump_state(gi, opts, B)
         return respond(req_id, state)

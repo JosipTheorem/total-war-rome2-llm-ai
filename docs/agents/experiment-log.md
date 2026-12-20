@@ -94,3 +94,18 @@ Results and evidence: `docs/agents/rome2/capability_matrix.md`. Highlights:
 - `leave_garrison` had no effect; moving out with `move_to` works.
 - UI access found: `EpisodicScripting.m_root` (UIComponent root with Find/SimulateClick/SimulateKey) and
   `EpisodicScripting.CampaignUI` - candidate route for recruitment/construction/research without a DLL.
+
+## 2026-12-20 21:14-21:18 - Phase 4 UI-driven actions (in-game)
+
+`bridge/lua/live/ui.lua` + `bridge/ui_tool.py` dump/click the real campaign UI through
+`EpisodicScripting.m_root` (`SimulateClick`, no mouse). `bridge/ui_actions.py` wraps multi-step flows
+with readback after each step.
+- Recruitment pass: forces list rows are `character_row_<cqi>`; `button_recruitment` opens
+  `recuitment_list` with `<unit_key>_recruitable` cards (cost/turns/max visible). Clicking a card queues
+  the unit: treasury drops by exactly the card cost (280, 210, 320 verified), unit count 9/20 -> 12/20.
+- Research pass: `button_technology` -> click `<tech_key>` card -> `research_queue_idle` false, card
+  `researching` (`rom_gaul_military_top_foraging`).
+- Construction fail: building options live in `popup_upgrades`, which the game only shows on mouse
+  hover; SimulateClick/ForceEvent/SetVisible did not make it actionable. Left for Phase 5.
+- Province rows are `row_entry_<province_key>`; settlement panel slots are
+  `settlement<N>/building_slot_<M>/<building_key><culture>`.

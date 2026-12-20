@@ -6,6 +6,8 @@ verification against the model (treasury, unit counts). Inputs are validated key
 
   python bridge/ui_actions.py recruit <army_cqi> <unit_key>
   python bridge/ui_actions.py recruit_options <army_cqi>
+  python bridge/ui_actions.py research_options [category]
+  python bridge/ui_actions.py research <tech_key> [category]
 """
 
 from __future__ import annotations
@@ -126,7 +128,65 @@ def recruit(cqi: int, unit_key: str) -> dict[str, Any]:
     }
 
 
+TECH_CATEGORIES = ("military", "civil", "cavalry", "siege", "infantry", "economy", "philosophy", "naval")
+
+
+def open_technology(category: str | None = None) -> None:
+    panel = dump("technology_panel")
+    if not panel or not panel.get("visible"):
+        click("button_technology")
+    if category:
+        if category not in TECH_CATEGORIES:
+            raise UIActionError(f"unknown category {category}")
+        button = f"{category}_button"
+        if dump(button) is None:
+            raise UIActionError(f"category {category} is locked or absent")
+        click(button)
+
+
+def research_options(category: str | None = None) -> list[dict[str, Any]]:
+    """Tech cards visible in the open category: id, state (active=researchable, researching, ...)."""
+    open_technology(category)
+    tree = dump("technology_panel", depth=8, max_children=40) or {}
+    cards: list[dict[str, Any]] = []
+
+    def walk(node: dict[str, Any]) -> None:
+        cid = node.get("id") or ""
+        if cid.startswith("rom_") and node.get("visible") and node.get("state"):
+            cards.append({"tech_key": cid, "state": node.get("state")})
+        for kid in _kids(node):
+            walk(kid)
+
+    walk(tree)
+    return cards
+
+
+def research(tech_key: str, category: str | None = None) -> dict[str, Any]:
+    if not KEY_RE.match(tech_key):
+        raise UIActionError("bad tech key")
+    open_technology(category)
+    card = dump(tech_key)
+    if card is None:
+        raise UIActionError(f"tech card {tech_key} not found (wrong category?)")
+    if card.get("state") != "active":
+        raise UIActionError(f"tech card {tech_key} is {card.get('state')}, not researchable")
+    before = next(f for f in request("state", timeout_s=60)["factions"] if f.get("is_human"))
+    click(tech_key)
+    after = next(f for f in request("state", timeout_s=60)["factions"] if f.get("is_human"))
+    card_after = dump(tech_key) or {}
+    ok = after.get("research_queue_idle") is False and card_after.get("state") == "researching"
+    return {"ok": ok, "tech_key": tech_key, "idle_before": before.get("research_queue_idle"),
+            "idle_after": after.get("research_queue_idle"), "card_state": card_after.get("state")}
+
+
 def main(argv: list[str]) -> int:
+    if len(argv) >= 1 and argv[0] == "research_options":
+        print(json.dumps(research_options(argv[1] if len(argv) > 1 else None), indent=1))
+        return 0
+    if len(argv) >= 2 and argv[0] == "research":
+        result = research(argv[1], argv[2] if len(argv) > 2 else None)
+        print(json.dumps(result, indent=1))
+        return 0 if result["ok"] else 1
     if len(argv) >= 2 and argv[0] == "recruit_options":
         print(json.dumps(recruit_options(int(argv[1])), indent=1))
         return 0
