@@ -105,7 +105,29 @@ function M.dispatch(B, req_id, op, args)
         if B.attila_booted and not opts.force then return respond(req_id, { ok = true, already = true }) end
         local compat = dofile(DIR .. "/lua/attila_compat.lua")
         compat.install(opts.reader, opts.writer)
+        -- ATTILA's writer uses this table instead of loading state_writer.dll
+        _G.STATE_WRITER_NATIVE_MOCK = dofile(DIR .. "/lua/rome2_native.lua")
         local loaded = json.array({})
+        -- A previous writer instance keeps its hooks in the events tables (it attaches function values),
+        -- and two writers polling command.json look like a Lua VM reset to watch_turns. Remove them.
+        local old = rawget(_G, "state_writer")
+        if type(old) == "table" and (opts.which == nil or opts.which == "both" or opts.which == "writer") then
+            local evs = rawget(_G, "events")
+            local removed = 0
+            if type(evs) == "table" then
+                local old_fns = {}
+                for k, v in pairs(old) do if type(v) == "function" and k:find("^on_") then old_fns[v] = true end end
+                for _, list in pairs(evs) do
+                    if type(list) == "table" then
+                        for i = #list, 1, -1 do
+                            if old_fns[list[i]] then table.remove(list, i); removed = removed + 1 end
+                        end
+                    end
+                end
+            end
+            loaded[#loaded + 1] = "removed_old_writer_hooks=" .. removed
+            _G.state_writer = nil
+        end
         for _, which in ipairs({"reader", "writer"}) do
             if opts.which == nil or opts.which == "both" or opts.which == which then
                 local ok, err = pcall(dofile, DIR .. "/lua/attila/state_" .. which .. ".lua")
@@ -122,6 +144,23 @@ function M.dispatch(B, req_id, op, args)
         local pf = compat.polyfill_result
         if type(pf) == "table" then pf = json.array(pf) end
         return respond(req_id, { loaded = loaded, polyfills = pf, listeners = json.array(compat.listener_names()) })
+    end
+    if op == "debug_hooks" then
+        local evs = rawget(_G, "events")
+        local pkg = package.loaded["data.lua_scripts.events"]
+        local out = { same_table = evs == pkg, writer_loaded = type(rawget(_G, "state_writer")) == "table" }
+        for _, name in ipairs({"TimeTrigger", "FactionTurnStart", "FactionAboutToEndTurn"}) do
+            out[name] = type(pkg) == "table" and type(pkg[name]) == "table" and #pkg[name] or -1
+        end
+        local sw = rawget(_G, "state_writer")
+        if type(sw) == "table" and type(pkg) == "table" then
+            local n = 0
+            for _, fn in ipairs(pkg.TimeTrigger or {}) do if fn == sw.on_time_trigger then n = n + 1 end end
+            out.current_writer_tt_hooks = n
+            out.pending_count = #(sw.pending or {})
+            out.session = tostring(sw.session_id)
+        end
+        return respond(req_id, out)
     end
     if op == "hold_status" then
         local h = B.hold or {}

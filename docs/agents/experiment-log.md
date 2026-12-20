@@ -172,3 +172,23 @@ The pack core autoboots both scripts once at FirstTickAfterWorldCreated (`llm_br
   -> `status: executed`; readback army 71 (198,450) -> (196,448).
 - In a campaign, WM_CLOSE (taskkill without /F) opens a quit dialog; the launcher now tracks whether
   the last session closed cleanly and runs the no-mod recovery start otherwise.
+
+## 2026-12-20 22:40-22:46 - ATTILA watch_turns plays an AI faction on ROME II (in-game, real `claude` CLI)
+
+Fixes needed first: ROME II native stand-in `bridge/lua/live/rome2_native.lua` (loaded through the writer's
+`STATE_WRITER_NATIVE_MOCK` hook: version, query_treaty from treaty_details, pop_incoming_offers=[],
+diplomacy hook no-ops, recruit_unit via grant_unit; everything else returns "not supported on ROME II yet");
+pending-trigger flags cleared in a hook that runs first (the writer re-arms inside its own TimeTrigger hook;
+otherwise its poll died after one tick); stale writer instances from repeated boots swallowed holds ->
+watch_turns saw a "Lua VM reset" loop; fixed by a fresh session where the core autoboots exactly one
+reader + writer.
+
+Run: `python -m ai_agent.faction_ai.watch_turns --agent claude --faction rom_aedui --player-faction rom_arverni
+--max-turns 1 --no-process-check --allow-native-diplomacy --auto-battle autoresolve --auto-diplomacy decline`
+(human turn ended by the test harness). Result, exit 0:
+- `rom_aedui held at FactionAboutToEndTurn` -> state refresh -> claude plan 8.2 s (prompt 7.5 KB + system 12.7 KB)
+  -> 6 valid orders, 0 rejected -> executed -> released.
+- Model: hold Lugdunensis (4-unit field army, Arverni stronger), seek peace with the Arverni, NAPs with
+  Sequani, Treverii, Massilia, Pictones.
+- Writer acks: `faction_offers_peace_to_other_faction` -> "cm.faction_offers_peace_to_other_faction unavailable";
+  `propose_deal` x4 -> "not supported on ROME II yet". These are the next Rome II gaps (AI-evaluated diplomacy).

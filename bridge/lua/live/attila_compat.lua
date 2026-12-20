@@ -227,8 +227,26 @@ local function install_print()
     _G.LLM_BRIDGE_PRINT_INSTALLED = true
 end
 
+-- The pending-trigger flag must be cleared BEFORE any TimeTrigger handler re-arms its timer
+-- (the ATTILA writer re-arms inside its own hook), so this clearing hook goes first in the list.
+local function install_trigger_clear_hook()
+    local ev = events_table()
+    if type(ev) ~= "table" or type(ev.TimeTrigger) ~= "table" then return end
+    if B.trigger_clear_hook then
+        for i = #ev.TimeTrigger, 1, -1 do
+            if ev.TimeTrigger[i] == B.trigger_clear_hook then table.remove(ev.TimeTrigger, i) end
+        end
+    end
+    B.trigger_clear_hook = function(context)
+        local ok, name = pcall(function() return context.string end)
+        if ok and name then B.pending_triggers[name] = nil end
+    end
+    table.insert(ev.TimeTrigger, 1, B.trigger_clear_hook)
+end
+
 function M.install(reader_dir, writer_dir)
     install_print()
+    install_trigger_clear_hook()
     local ok, res = pcall(M.apply_polyfills)
     M.polyfill_result = ok and res or ("error: " .. tostring(res))
     -- ATTILA scripts attach to the global `events` table; in ROME II it only exists in all_scripted's env.
