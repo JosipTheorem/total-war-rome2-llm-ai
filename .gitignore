@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+# extracted game files and dumps: never commit or redistribute
+research/rome2/extracted/
+research/rome2/dumps/
+*.pack
+*.save
+# runtime IPC files
+ipc/
+backups/
