@@ -128,6 +128,23 @@ def recruit(cqi: int, unit_key: str) -> dict[str, Any]:
     }
 
 
+# Modal panels that block end turn, with the button that dismisses them without side effects.
+BLOCKING_PANELS = {
+    "unit_exchange": "unit_exchange/hud_center_docker/button_cancel",  # opens when armies meet
+}
+
+
+def close_blocking_panels() -> list[str]:
+    closed = []
+    top = dump("", 1, 80) or {}
+    visible = {k.get("id") for k in _kids(top) if k.get("visible")}
+    for panel, button in BLOCKING_PANELS.items():
+        if panel in visible:
+            click(button)
+            closed.append(panel)
+    return closed
+
+
 TECH_CATEGORIES = ("military", "civil", "cavalry", "siege", "infantry", "economy", "philosophy", "naval")
 
 
