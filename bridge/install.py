@@ -13,6 +13,7 @@ Usage:
   python bridge/install.py --status
   python bridge/install.py --install
   python bridge/install.py --uninstall
+  python bridge/install.py --lua-only     (refresh hot-reloaded handlers; game may be running)
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ OWNER_MARKER_TEXT = b"Installed by total-war-rome2-llm-ai bridge/install.py. Saf
 STOCK_SOURCE_PACK = "data_rome2.pack"
 ALL_SCRIPTED_PATH = "lua_scripts/all_scripted.lua"
 BRIDGE_LUA_SOURCE = REPO_ROOT / "bridge" / "lua" / "llm_bridge.lua"
+LIVE_LUA_SOURCE_DIR = REPO_ROOT / "bridge" / "lua" / "live"
 
 HOOK_BEGIN = "-- >>> llm_bridge hook (total-war-rome2-llm-ai) >>>"
 HOOK_LUA = (
@@ -62,7 +64,11 @@ def build_bridge_pack(game_root: Path) -> bytes:
         "lua_scripts/llm_bridge.lua": BRIDGE_LUA_SOURCE.read_bytes(),
         OWNER_MARKER_PATH: OWNER_MARKER_TEXT,
     }
-    return build_pack_bytes(files)
+    # A zero header timestamp makes Rome II log the pack as "suspicious (out-of-date mod)", and after an
+    # unclean exit it then blocks startup on a warning window. Use the game DLL's mtime so the pack is
+    # never older than the build, while staying deterministic between installs.
+    stamp = int((game_root / "empire.retail.dll").stat().st_mtime)
+    return build_pack_bytes(files, timestamp=stamp)
 
 
 def pack_is_ours(pack_path: Path) -> bool:
@@ -100,9 +106,29 @@ def status(game_root: Path) -> dict[str, object]:
         "mod_list_exists": mod_list.is_file(),
         "mod_list_matches": mod_list.is_file() and mod_list.read_text(encoding="utf-8") == mod_list_text(),
         "ipc_dir_exists": (game_root / IPC_DIR_NAME).is_dir(),
+        "live_lua_up_to_date": live_lua_up_to_date(game_root),
         "conflicting_all_scripted_packs": conflicting_packs(game_root),
         "rome2_running": is_rome2_running(),
     }
+
+
+def install_live_lua(game_root: Path) -> list[str]:
+    """Copy the hot-reloaded handler files into <game root>/llm_bridge/lua/ (safe while running)."""
+    target = game_root / IPC_DIR_NAME / "lua"
+    target.mkdir(parents=True, exist_ok=True)
+    copied = []
+    for src in sorted(LIVE_LUA_SOURCE_DIR.glob("*.lua")):
+        (target / src.name).write_bytes(src.read_bytes())
+        copied.append(src.name)
+    return copied
+
+
+def live_lua_up_to_date(game_root: Path) -> bool:
+    target = game_root / IPC_DIR_NAME / "lua"
+    return all(
+        (target / src.name).is_file() and (target / src.name).read_bytes() == src.read_bytes()
+        for src in LIVE_LUA_SOURCE_DIR.glob("*.lua")
+    )
 
 
 def install(game_root: Path) -> dict[str, object]:
@@ -117,6 +143,7 @@ def install(game_root: Path) -> dict[str, object]:
     pack.write_bytes(build_bridge_pack(game_root))
     mod_list.write_text(mod_list_text(), encoding="utf-8")
     (game_root / IPC_DIR_NAME).mkdir(exist_ok=True)
+    install_live_lua(game_root)
     return status(game_root)
 
 
@@ -141,13 +168,16 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--status", action="store_true")
     group.add_argument("--install", action="store_true")
     group.add_argument("--uninstall", action="store_true")
+    group.add_argument("--lua-only", action="store_true", help="only refresh llm_bridge/lua/*.lua (game may run)")
     parser.add_argument("--game-root", type=Path, default=None)
     args = parser.parse_args(argv)
     game_root = args.game_root or detect_game_root()
     if game_root is None:
         print("ROME II not found; pass --game-root or set ROME2_GAME_ROOT", file=sys.stderr)
         return 2
-    if args.install:
+    if args.lua_only:
+        result = {"copied": install_live_lua(game_root), **status(game_root)}
+    elif args.install:
         result = install(game_root)
     elif args.uninstall:
         result = uninstall(game_root)

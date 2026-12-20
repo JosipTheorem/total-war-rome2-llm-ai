@@ -1,57 +1,78 @@
--- ROME II LLM bridge (Phase 2 hello-world).
--- Loaded from our overridden lua_scripts/all_scripted.lua inside llm_bridge_rome2.pack.
--- Writes plain-text proof lines into <game root>/llm_bridge/ so Python can verify the Lua ran.
+-- ROME II LLM bridge core (lives inside llm_bridge_rome2.pack).
+-- Loaded from our overridden lua_scripts/all_scripted.lua.
+--
+-- Keep this file small and stable: changing it needs a game restart. All real work lives in
+-- loose files under <game root>/llm_bridge/lua/ which are re-read (dofile) on every request,
+-- so they can be updated while the game runs (python bridge/install.py --lua-only).
+--
+-- File IPC (relative to the game root):
+--   llm_bridge/request.txt    "<id>|<op>|<args>" written by Python
+--   llm_bridge/response.json  JSON written here, always contains "request_id"
+--   llm_bridge/hello.txt      append-only lifecycle log
+--   llm_bridge/heartbeat.txt  "<stamp> <tick count>" rewritten every tick
 -- Every game call is wrapped in pcall; this file must never raise into the game.
 
 local DIR = "llm_bridge"
+local TICK_TRIGGER = "llm_bridge_tick"
+local TICK_SECONDS = 0.5
+local MAX_EVENT_LOG = 200
 local LOAD_ID = tostring(os and os.time and os.time() or "?") .. "-" .. tostring(math.random(100000, 999999))
-
-local function append_line(name, text)
-    if not io or not io.open then return false end
-    local f = io.open(DIR .. "/" .. name, "ab")
-    if not f then return false end
-    f:write(text, "\n")
-    f:close()
-    return true
-end
 
 local function stamp()
     return (os and os.date and os.date("%Y-%m-%d %H:%M:%S") or "?") .. " [" .. LOAD_ID .. "] "
 end
 
-local function log(text)
-    append_line("hello.txt", stamp() .. text)
+local function append_line(name, text)
+    local f = io and io.open and io.open(DIR .. "/" .. name, "ab")
+    if not f then return end
+    f:write(text, "\n")
+    f:close()
 end
 
--- 1. Prove we ran and record which Lua libraries exist (Unknown 2 in the plan).
-log("loaded " .. tostring(_VERSION)
-    .. " io=" .. type(io) .. " os=" .. type(os)
-    .. " loadlib=" .. type(package and package.loadlib)
-    .. " debug=" .. type(debug)
-    .. " CampaignUI=" .. type(CampaignUI)
-    .. " BattleManager=" .. type(rawget(_G, "BattleManager"))
-    .. " GAME=" .. type(rawget(_G, "GAME"))
-    .. " events=" .. type(rawget(_G, "events")))
+local function log(text) append_line("hello.txt", stamp() .. text) end
 
-local function find_game_interface()
-    for _, key in ipairs({"lua_scripts.EpisodicScripting", "lua_scripts.episodicscripting",
-                          "data.lua_scripts.EpisodicScripting", "data.lua_scripts.episodicscripting"}) do
-        local mod = package.loaded[key]
-        if type(mod) == "table" and mod.game_interface then return mod.game_interface, key end
+local function read_file(path)
+    local f = io.open(path, "rb")
+    if not f then return nil end
+    local data = f:read("*a")
+    f:close()
+    return data
+end
+
+local function write_atomic(name, payload)
+    local dst = DIR .. "/" .. name
+    local tmp = dst .. ".tmp"
+    local f = io.open(tmp, "wb")
+    if not f then return false end
+    f:write(payload)
+    f:close()
+    local ok = os.rename(tmp, dst)
+    for _ = 1, 5 do
+        if ok then break end
+        pcall(os.remove, dst)
+        ok = os.rename(tmp, dst)
     end
-    return nil, nil
+    if not ok then
+        local df = io.open(dst, "wb")
+        if df then df:write(payload); df:close(); pcall(os.remove, tmp); ok = true end
+    end
+    return ok
 end
 
-local heartbeat_count = 0
-local HEARTBEAT_TRIGGER = "llm_bridge_heartbeat"
+-- Shared state visible to the loose handler modules.
+local B = {
+    dir = DIR,
+    load_id = LOAD_ID,
+    game_interface = nil,
+    event_log = {},
+    event_seq = 0,
+    ticks = 0,
+    log = log,
+    read_file = read_file,
+    write_atomic = write_atomic,
+}
+_G.LLM_BRIDGE = B
 
-local function arm_heartbeat()
-    local gi = find_game_interface()
-    if gi then pcall(gi.add_time_trigger, gi, HEARTBEAT_TRIGGER, 1.0) end
-end
-
--- all_scripted.lua sets `events` in its own environment, not in _G (seen in game 2026-12-20:
--- events=nil from here). The table itself is the module data.lua_scripts.events.
 local function find_events_table()
     for _, key in ipairs({"data.lua_scripts.events", "lua_scripts.events"}) do
         if type(package.loaded[key]) == "table" then return package.loaded[key], key end
@@ -61,55 +82,102 @@ local function find_events_table()
     return rawget(_G, "events"), "_G"
 end
 
+local function find_game_interface()
+    for _, key in ipairs({"lua_scripts.EpisodicScripting", "lua_scripts.episodicscripting",
+                          "data.lua_scripts.EpisodicScripting", "data.lua_scripts.episodicscripting"}) do
+        local mod = package.loaded[key]
+        if type(mod) == "table" and mod.game_interface then return mod.game_interface end
+    end
+    return nil
+end
+
 local EVENTS, EVENTS_SOURCE = find_events_table()
-log("events table=" .. type(EVENTS) .. " via " .. tostring(EVENTS_SOURCE))
+log("core loaded " .. tostring(_VERSION) .. " events=" .. type(EVENTS) .. " via " .. tostring(EVENTS_SOURCE)
+    .. " CampaignUI=" .. type(rawget(_G, "CampaignUI")))
 
 local function add_callback(event_name, fn)
-    local ev = EVENTS
-    if type(ev) ~= "table" or type(ev[event_name]) ~= "table" then
-        log("no event table " .. event_name)
-        return
-    end
-    ev[event_name][#ev[event_name] + 1] = function(context)
+    if type(EVENTS) ~= "table" or type(EVENTS[event_name]) ~= "table" then return false end
+    EVENTS[event_name][#EVENTS[event_name] + 1] = function(context)
         local ok, err = pcall(fn, context)
         if not ok then log("callback " .. event_name .. " error: " .. tostring(err)) end
     end
+    return true
 end
 
-add_callback("NewSession", function() log("event NewSession") end)
-add_callback("UICreated", function(context)
-    log("event UICreated string=" .. tostring(context and context.string))
-end)
-add_callback("WorldCreated", function() log("event WorldCreated") end)
-add_callback("FirstTickAfterWorldCreated", function()
-    local gi, key = find_game_interface()
-    log("event FirstTickAfterWorldCreated game_interface=" .. type(gi) .. " via " .. tostring(key))
-    if gi then
-        local ok, model = pcall(gi.model, gi)
-        log("probe game_interface:model() ok=" .. tostring(ok) .. " type=" .. type(model))
+-- Event ring buffer: just names + whatever cheap context strings exist. Handlers interpret it.
+local function record_event(name, context)
+    B.event_seq = B.event_seq + 1
+    local entry = { seq = B.event_seq, name = name, time = os.time() }
+    if context then
+        local ok, s = pcall(function() return context.string end)
+        if ok and type(s) == "string" then entry.string = s end
     end
-    arm_heartbeat()
-end)
-add_callback("FactionTurnStart", function(context)
-    local name = nil
-    if context and context.faction then
-        local ok, faction = pcall(context.faction, context)
-        if ok and faction then
-            local ok2, n = pcall(faction.name, faction)
-            if ok2 then name = n end
+    local events_log = B.event_log
+    events_log[#events_log + 1] = entry
+    if #events_log > MAX_EVENT_LOG then table.remove(events_log, 1) end
+    local hook = B.on_event
+    if type(hook) == "function" then pcall(hook, name, context, entry) end
+end
+
+local last_request_raw = nil
+
+local function handle_request()
+    local raw = read_file(DIR .. "/request.txt")
+    if not raw or raw == "" or raw == last_request_raw then return end
+    last_request_raw = raw
+    local req_id, op, args = raw:match("^([^|\r\n]+)|([^|\r\n]*)|?([^\r\n]*)")
+    if not req_id then return end
+    local ok, handlers = pcall(dofile, DIR .. "/lua/handlers.lua")
+    local payload
+    if not ok or type(handlers) ~= "table" then
+        payload = '{"request_id":"' .. req_id .. '","ok":false,"error":"handlers.lua load failed: '
+            .. tostring(handlers):gsub('[%c"\\]', " ") .. '"}'
+    else
+        local ok2, result = pcall(handlers.dispatch, B, req_id, op, args or "")
+        if ok2 and type(result) == "string" then
+            payload = result
+        else
+            payload = '{"request_id":"' .. req_id .. '","ok":false,"error":"'
+                .. tostring(result):gsub('[%c"\\]', " ") .. '"}'
         end
     end
-    log("event FactionTurnStart faction=" .. tostring(name))
+    write_atomic("response.json", payload)
+end
+
+local function arm_tick()
+    local gi = B.game_interface or find_game_interface()
+    if gi then pcall(gi.add_time_trigger, gi, TICK_TRIGGER, TICK_SECONDS) end
+end
+
+add_callback("NewSession", function(context) record_event("NewSession", context) end)
+add_callback("UICreated", function(context)
+    record_event("UICreated", context)
+    log("event UICreated string=" .. tostring(context and context.string))
+end)
+add_callback("FirstTickAfterWorldCreated", function(context)
+    record_event("FirstTickAfterWorldCreated", context)
+    B.game_interface = find_game_interface()
+    log("event FirstTickAfterWorldCreated game_interface=" .. type(B.game_interface))
+    arm_tick()
 end)
 add_callback("TimeTrigger", function(context)
-    if not context or context.string ~= HEARTBEAT_TRIGGER then return end
-    heartbeat_count = heartbeat_count + 1
-    local f = io.open(DIR .. "/heartbeat.txt", "wb")
-    if f then
-        f:write(stamp() .. tostring(heartbeat_count) .. "\n")
-        f:close()
+    if not context or context.string ~= TICK_TRIGGER then
+        record_event("TimeTrigger", context)
+        return
     end
-    arm_heartbeat()
+    B.ticks = B.ticks + 1
+    local ok, err = pcall(handle_request)
+    if not ok then log("tick error: " .. tostring(err)) end
+    if B.ticks % 10 == 0 then write_atomic("heartbeat.txt", stamp() .. tostring(B.ticks) .. "\n") end
+    arm_tick()
 end)
+
+-- Plain recording for the turn-flow events the AI layer needs.
+for _, name in ipairs({"FactionTurnStart", "FactionTurnEnd", "FactionRoundStart", "WorldCreated",
+                       "PanelOpenedCampaign", "PanelClosedCampaign", "CharacterCompletedBattle",
+                       "BattleCompleted", "PendingBattle", "SavingGame", "LoadingGame",
+                       "ComponentLClickUp", "ShortcutTriggered"}) do
+    add_callback(name, function(context) record_event(name, context) end)
+end
 
 return true

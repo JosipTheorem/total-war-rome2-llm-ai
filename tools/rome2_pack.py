@@ -101,7 +101,7 @@ def read_entry_bytes(pack_path: Path, entry_path: str) -> bytes:
     raise KeyError(f"{entry_path} not found in {pack_path}")
 
 
-def build_pack_bytes(files: dict[str, bytes], pack_type: int = PACK_TYPE_MOD) -> bytes:
+def build_pack_bytes(files: dict[str, bytes], pack_type: int = PACK_TYPE_MOD, timestamp: int = 0) -> bytes:
     """Build an uncompressed PFH4 pack (no dependencies, no per-file timestamps).
 
     Paths are stored with backslashes, like the stock Rome II packs.
@@ -111,7 +111,7 @@ def build_pack_bytes(files: dict[str, bytes], pack_type: int = PACK_TYPE_MOD) ->
     for name in names:
         stored = name.replace("/", "\\").encode("utf-8")
         index += struct.pack("<I", len(files[name])) + stored + b"\0"
-    header = PFH4_MAGIC + struct.pack("<6I", pack_type, 0, 0, len(names), len(index), 0)
+    header = PFH4_MAGIC + struct.pack("<6I", pack_type, 0, 0, len(names), len(index), timestamp)
     return header + bytes(index) + b"".join(files[name] for name in names)
 
 

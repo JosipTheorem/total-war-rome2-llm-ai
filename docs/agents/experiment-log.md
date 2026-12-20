@@ -48,3 +48,34 @@ Results (real, from files written by the game):
 - Conclusion: the older Nov 2025 saves were the problem, not `campaign_load` or our pack.
   Phase 2 exit criteria met (scripted launch of a disposable save, Lua-written proof file, log
   locations: `%APPDATA%\The Creative Assembly\Rome2\logs\mods.log.txt`, `llm_bridge/hello.txt`).
+
+## 2026-12-20 20:42-21:10 - Phase 3 read-only state bridge (in-game, save llm_test_Arverni_test)
+
+Design: the pack holds only a small core (`bridge/lua/llm_bridge.lua`); it polls
+`llm_bridge/request.txt` every 0.5 s (`add_time_trigger` + `TimeTrigger`) and `dofile`s the loose
+handlers in `llm_bridge/lua/` on every request, so reader changes go live with
+`python bridge/install.py --lua-only` (no restart). Python: `python bridge/client.py ping|api|state|events`.
+
+Results (all readback from the running game):
+- `api` op: real method lists via metatable scan, saved to `research/rome2/dumps/api.json`.
+  `game_interface` has 168 methods (move_to, attack, end_turn, force_diplomacy, create_force,
+  grant_unit, set_tax_rate, join_garrison, seek_exchange, ...). No construct/recruit command exists.
+  Model 18, world 7, faction 49, character 73, military_force 13, unit 14, region 23 methods.
+- Rome II API differences found: `faction:at_war_with()` does not exist -> diplomacy comes from
+  `faction:treaty_details()` (`{key = {"current_treaty_at_war", ...}}`); `character_type(key)`,
+  `campaign_name(key)`, `forename/surname` are boolean checks taking a key; `faction_attitudes()` returns
+  `{key = number}`; `military_force` has no cqi getter; Lua has no `math.huge`.
+- **Crash landmine:** `character:is_carrying_troops()` -> native crash (0xC0000005) on a character
+  without an army. Found with `state --args trace=1` (last line of `llm_bridge/trace.txt`). Now in the
+  reader's DENY list with `routed_in_battle` and `body_guard_casulties`.
+- **Crash recovery landmine:** after any unclean exit (crash or `taskkill /F`), the next start with a
+  non-workshop mod pack blocks on a `mod_question_dlg` window ("suspicious pack"). A start with no mods
+  followed by a graceful close (`taskkill` without `/F`) clears it. `launch_rome2.py` now does this
+  automatically when new dumps appear in `%APPDATA%\...\Rome2\crash_report` (dumps moved to
+  `backups/crash_reports/`), and deletes stale `request.txt`/`response.json` before launch (a stale
+  traced request crashed one session on its first tick).
+- Full snapshot: 115 active factions, 76 inactive, 173 regions, 225 unit keys, 92 building keys,
+  2 MB JSON, 60 ms in game. Player `rom_arverni`, `main_rome`, turn 1, treasury 4000, tax_level 110,
+  1 region (`rom_aquitania_gergovia`, owner check ok), 3 armies, 9 characters (7 general, 1 spy,
+  1 colonel), at war with `rom_aedui`, defensive alliance + trade + military access with `rom_pictones`,
+  attitudes e.g. aedui -105, pictones 125. Not yet compared value by value against the game UI.

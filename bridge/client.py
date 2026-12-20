@@ -1,0 +1,81 @@
+"""Python side of the ROME II file IPC bridge.
+
+Usage:
+  python bridge/client.py ping
+  python bridge/client.py api   [--out research/rome2/dumps/api.json]
+  python bridge/client.py state [--out research/rome2/dumps/state.json]
+  python bridge/client.py events [--args since=10]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+
+from bridge.install import IPC_DIR_NAME  # noqa: E402
+from game_controler.rome2_paths import detect_game_root  # noqa: E402
+
+
+def ipc_dir(game_root: Path | None = None) -> Path:
+    root = game_root or detect_game_root()
+    if root is None:
+        raise RuntimeError("ROME II not found; set ROME2_GAME_ROOT")
+    return root / IPC_DIR_NAME
+
+
+def request(op: str, args: str = "", *, timeout_s: float = 30.0, game_root: Path | None = None) -> dict[str, Any]:
+    """Write request.txt and wait for response.json carrying the same request id."""
+    folder = ipc_dir(game_root)
+    req_id = uuid.uuid4().hex
+    (folder / "request.txt").write_text(f"{req_id}|{op}|{args}", encoding="utf-8")
+    response_path = folder / "response.json"
+    deadline = time.monotonic() + timeout_s
+    last_sig = None
+    while time.monotonic() < deadline:
+        try:
+            st = response_path.stat()
+            sig = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            sig = None
+        if sig is not None and sig != last_sig:
+            last_sig = sig
+            try:
+                data = json.loads(response_path.read_text(encoding="utf-8", errors="replace"))
+            except (OSError, json.JSONDecodeError):
+                last_sig = None
+                data = None
+            if isinstance(data, dict) and data.get("request_id") == req_id:
+                return data
+        time.sleep(0.05)
+    raise TimeoutError(f"no response to {op} within {timeout_s}s (is the campaign loaded and ticking?)")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("op")
+    parser.add_argument("--args", default="")
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--timeout", type=float, default=30.0)
+    args = parser.parse_args(argv)
+    started = time.monotonic()
+    data = request(args.op, args.args, timeout_s=args.timeout)
+    text = json.dumps(data, indent=2, ensure_ascii=False)
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(text, encoding="utf-8")
+        print(f"wrote {args.out} ({len(text)} chars) in {time.monotonic() - started:.2f}s ok={data.get('ok')}")
+    else:
+        print(text)
+    return 0 if data.get("ok") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

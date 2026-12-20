@@ -37,6 +37,8 @@ from game_controler.rome2_paths import (  # noqa: E402
 )
 
 DISPOSABLE_PREFIX = "llm_test_"
+LAST_LAUNCH_FILE = "last_launch.json"
+STALE_IPC_FILES = ("request.txt", "response.json", "response.json.tmp", "trace.txt")
 BACKUP_ROOT = REPO_ROOT / "backups"
 
 
@@ -86,6 +88,55 @@ def restore_user_data(backup: Path) -> list[str]:
         disposable.unlink()
         restored.append(f"removed {disposable}")
     return restored
+
+
+def crash_report_dir() -> Path:
+    return user_data_dir() / "crash_report"
+
+
+def recent_crash_dumps(since: float) -> list[Path]:
+    folder = crash_report_dir()
+    if not folder.is_dir():
+        return []
+    return [p for p in folder.glob("*.mdmp") if p.stat().st_mtime > since]
+
+
+def archive_crash_dumps() -> list[str]:
+    """Move the game's crash dumps (~65 MB each) out of AppData into backups/crash_reports/."""
+    target = BACKUP_ROOT / "crash_reports"
+    target.mkdir(parents=True, exist_ok=True)
+    moved = []
+    folder = crash_report_dir()
+    if folder.is_dir():
+        for p in folder.iterdir():
+            if p.is_file():
+                shutil.move(str(p), str(target / p.name))
+                moved.append(p.name)
+    return moved
+
+
+def close_gracefully(pid: int, timeout_s: float = 60.0) -> bool:
+    """taskkill without /F sends WM_CLOSE: Rome II then records a clean exit."""
+    subprocess.run(["taskkill", "/PID", str(pid)], capture_output=True,
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if not is_rome2_running():
+            return True
+        time.sleep(1.0)
+    return False
+
+
+def restore_clean_exit_flag(game_root: Path, menu_wait_s: float = 45.0) -> dict[str, object]:
+    """After a crash Rome II blocks the next modded start on a 'suspicious pack' dialog
+    (mod_question_dlg). Start once with no mods (no dialog), then close gracefully."""
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    proc = subprocess.Popen([str(game_root / GAME_EXE_NAME)], cwd=str(game_root),
+                            creationflags=flags if os.name == "nt" else 0,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(menu_wait_s)
+    closed = close_gracefully(proc.pid)
+    return {"pid": proc.pid, "closed_cleanly": closed, "exit_code": proc.poll()}
 
 
 def make_disposable_save(save_name: str) -> str:
@@ -159,6 +210,19 @@ def main(argv: list[str] | None = None) -> int:
     if not (bridge["pack_is_ours"] and bridge["pack_up_to_date"] and bridge["mod_list_matches"]):
         raise SystemExit(f"bridge not installed or stale; run python bridge/install.py --install\n{bridge}")
 
+    ipc = game_root / IPC_DIR_NAME
+    last_launch_path = ipc / LAST_LAUNCH_FILE
+    last_launch = 0.0
+    if last_launch_path.is_file():
+        last_launch = float(json.loads(last_launch_path.read_text(encoding="utf-8")).get("time", 0.0))
+    recovery = None
+    if recent_crash_dumps(last_launch):
+        recovery = {"crash_dumps_archived": archive_crash_dumps(), **restore_clean_exit_flag(game_root)}
+    for name in STALE_IPC_FILES:
+        stale = ipc / name
+        if stale.is_file():
+            stale.unlink()
+
     stamp = time.strftime("%Y%m%d_%H%M%S")
     backup = backup_user_data(stamp)
     disposable = make_disposable_save(args.save)
@@ -174,7 +238,10 @@ def main(argv: list[str] | None = None) -> int:
         argv_cmd, cwd=str(game_root), creationflags=flags if os.name == "nt" else 0,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
+    last_launch_path.write_text(json.dumps({"time": time.time(), "pid": proc.pid, "save": disposable}),
+                                encoding="utf-8")
     result = {
+        "recovery": recovery,
         "backup": str(backup),
         "disposable_save": disposable,
         "command": argv_cmd,

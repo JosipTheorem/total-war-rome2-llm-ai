@@ -1,0 +1,53 @@
+-- Hot-reloaded request handlers (re-read by the bridge core on every request).
+-- Returns a table with dispatch(B, req_id, op, args) -> JSON string.
+-- Ops: ping, api, state, events.
+
+local DIR = (LLM_BRIDGE and LLM_BRIDGE.dir) or "llm_bridge"
+local json = dofile(DIR .. "/lua/json.lua")
+local reader = dofile(DIR .. "/lua/state_reader.lua")
+
+local M = {}
+
+local function parse_args(args)
+    local out = {}
+    for pair in string.gmatch(args or "", "[^;]+") do
+        local k, v = pair:match("^%s*([^=]+)=(.*)$")
+        if k then out[k] = v else out[pair] = true end
+    end
+    return out
+end
+
+local function respond(req_id, body)
+    body.request_id = req_id
+    if body.ok == nil then body.ok = true end
+    return json.encode(body)
+end
+
+function M.dispatch(B, req_id, op, args)
+    local opts = parse_args(args)
+    local gi = B.game_interface
+    if op == "ping" then
+        return respond(req_id, { ticks = B.ticks, load_id = B.load_id, has_game_interface = gi ~= nil })
+    end
+    if op == "events" then
+        local since = tonumber(opts.since) or 0
+        local list = json.array({})
+        for _, e in ipairs(B.event_log) do
+            if e.seq > since then list[#list + 1] = e end
+        end
+        return respond(req_id, { event_seq = B.event_seq, events = list })
+    end
+    if not gi then
+        return respond(req_id, { ok = false, error = "no game_interface yet (campaign not loaded)" })
+    end
+    if op == "api" then
+        return respond(req_id, { api = reader.collect_api(gi) })
+    end
+    if op == "state" then
+        local state = reader.dump_state(gi, opts, B)
+        return respond(req_id, state)
+    end
+    return respond(req_id, { ok = false, error = "unknown op " .. tostring(op) })
+end
+
+return M
