@@ -43,6 +43,18 @@ function M.dispatch(B, req_id, op, args)
     if op == "api" then
         return respond(req_id, { api = reader.collect_api(gi) })
     end
+    if op == "commands" then
+        local commands = dofile(DIR .. "/lua/commands.lua")
+        return respond(req_id, { commands = commands.list() })
+    end
+    if op == "cmd" then
+        local commands = dofile(DIR .. "/lua/commands.lua")
+        local name = opts.name
+        opts.name = nil
+        local ok, result = pcall(commands.run, gi, name, opts)
+        if not ok then return respond(req_id, { ok = false, command = name, error = tostring(result) }) end
+        return respond(req_id, { command = name, returned = json.array(result) })
+    end
     if op == "state" then
         local state = reader.dump_state(gi, opts, B)
         return respond(req_id, state)

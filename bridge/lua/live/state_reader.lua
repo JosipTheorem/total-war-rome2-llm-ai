@@ -105,6 +105,40 @@ function M.collect_api(gi)
         region_manager = list_methods(try_m(world, "region_manager")),
         globals = list_methods(_G),
     }
+    -- UI access candidates: EpisodicScripting module env (m_root = UIComponent root), CampaignUI.
+    for _, key in ipairs({"lua_scripts.EpisodicScripting", "lua_scripts.episodicscripting"}) do
+        local mod = package.loaded[key]
+        if type(mod) == "table" then
+            api.episodic_module = list_methods(mod)
+            local root = rawget(mod, "m_root")
+            api.m_root_type = type(root)
+            if root ~= nil then api.ui_root = list_methods(root) end
+            local ok_ui, env_ui = pcall(function() return mod.CampaignUI end)
+            if ok_ui and env_ui ~= nil then api.CampaignUI_in_module = list_methods(env_ui) end
+            -- top two levels of the UI tree: "id(children)"
+            local ok_c, UIC = pcall(function() return mod.UIComponent end)
+            if root ~= nil and ok_c and UIC then
+                local tree = arr({})
+                local n = try_m(root, "ChildCount") or 0
+                for i = 0, n - 1 do
+                    local child = UIC(root:Find(i))
+                    local cn = try_m(child, "ChildCount") or 0
+                    local kids = {}
+                    for j = 0, math.min(cn, 40) - 1 do
+                        local k = UIC(child:Find(j))
+                        kids[#kids + 1] = tostring(try_m(k, "Id")) .. (try_m(k, "Visible") and "" or "(hidden)")
+                    end
+                    tree[#tree + 1] = tostring(try_m(child, "Id")) .. " [" .. table.concat(kids, ", ") .. "]"
+                end
+                api.ui_tree = tree
+            end
+            break
+        end
+    end
+    local hook_env = rawget(_G, "LLM_BRIDGE_HOOK_ENV")
+    if type(hook_env) == "table" then api.hook_env = list_methods(hook_env) end
+    api.UIComponent_global = type(rawget(_G, "UIComponent"))
+    api.package_loaded = list_methods(package.loaded)
     local factions = list_items(try_m(world, "faction_list"))
     local f = nil
     for _, cand in ipairs(factions) do
@@ -271,12 +305,16 @@ local function collect_buildings(region, seen_buildings)
     return slots
 end
 
+local ui = dofile(DIR .. "/lua/ui.lua")
+
 local function collect_regions(world, seen_buildings)
     local regions = arr({})
+    local settlement_keys = ui.settlement_keys()
     local rm = try_m(world, "region_manager")
     for _, r in ipairs(list_items(try_m(rm, "region_list"))) do
         trace_ctx("region")
         local rec = read_fields(r, REGION_FIELDS)
+        rec.settlement_key = rec.name and settlement_keys[rec.name] or nil
         local owner = try_m(r, "owning_faction")
         if not_null(owner) then rec.owner = scalar(try_m(owner, "name")) end
         local settlement = try_m(r, "settlement")

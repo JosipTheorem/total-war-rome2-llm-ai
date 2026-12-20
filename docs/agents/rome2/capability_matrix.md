@@ -1,0 +1,39 @@
+# ROME II capability matrix
+
+Status: **pass** = executed in game and verified by state readback; **fail** = executed, readback shows
+no effect; **untested**; **n/a in Lua** = no Lua API found (candidate for UI-driven or native, Phase 5).
+Save: disposable `llm_test_Arverni_test.save` (`main_rome`, `rom_arverni`). Raw records:
+`research/rome2/dumps/live_checks.jsonl` (gitignored). Reproduce with `python bridge/live_check.py <check>`.
+
+| Area | Capability | Command / API | Status | Evidence (2026-12-20) |
+|---|---|---|---|---|
+| Read | Full campaign snapshot | `client.py state` | pass | 115 factions, 173 regions, 60 ms in game |
+| Read | API discovery | `client.py api` | pass | `research/rome2/dumps/api.json` |
+| Read | Settlement addresses | generated from `campaign_map_settlements` | pass | 172/173 regions keyed |
+| Turn | End turn and wait for next player turn | `cmd end_turn` -> `end_turn(true)` | pass | turn 1 -> 2, `is_player_turn` true |
+| Turn | Turn events | `client.py events` | pass | FactionTurnStart/End recorded |
+| Move | Move army | `cmd move cqi,x,y` -> `move_to` | pass | cqi 71 (198,450) -> (196,448) exactly |
+| Move | Leave settlement by moving | `cmd move` | pass | cqi 69 left Gergovia to (190,447) |
+| Move | Move onto settlement tile | `cmd move` to settlement x,y | fail | stops adjacent; use `join_garrison` |
+| Move | Enter settlement | `cmd join_garrison cqi,region` | pass | needs `settlement:<region>:<settlement_key>`; `settlement:<region>` silently no-ops |
+| Move | `leave_garrison(char,x,y)` | `cmd leave_garrison` | fail | no effect; use `move` instead |
+| Army | Stance ambush / default | `cmd stance` -> `force_character_force_into_stance` | pass | `is_ambushing` true -> false |
+| Army | Other stances (march, raid, muster, set_camp, patrol...) | `cmd stance` | untested | enum names from DLL |
+| Army | Attack army | `cmd attack cqi,target_cqi` | untested | needs an enemy in reach |
+| Army | Attack / besiege settlement | `cmd attack_settlement cqi,region` | untested | |
+| Army | Unit exchange / merge | `cmd seek_exchange` | untested | opens the exchange; transfer itself is UI |
+| Economy | Tax rate | `cmd set_tax_rate band=0..4` | pass | band n -> tax_level 70/90/110/130/150, tax_category n |
+| Diplomacy | Declare war | `cmd declare_war target` -> `force_declare_war` | pass | volcae treaty -> `at_war` |
+| Diplomacy | Forced peace | `cmd make_peace` -> `force_make_peace` | pass | volcae `at_war` removed |
+| Diplomacy | Forced trade agreement | `cmd make_trade_agreement` | pass | carnutes -> `trade_agreement` |
+| Diplomacy | Offers to AI that it can refuse | - | n/a in Lua | `force_diplomacy` only toggles options |
+| Recruit | Recruit units / mercenaries | - | n/a in Lua | UI route candidate (`m_root`, `SimulateClick`) |
+| Build | Construct / demolish building | - | n/a in Lua | UI route candidate; `instantly_dismantle_building` exists (cheat) |
+| Tech | Research | - | n/a in Lua | UI route candidate |
+| Agents | Recruit / actions | - | n/a in Lua | `create_agent` exists (free spawn, cheat) |
+| Politics | Senate / party actions, marriage, adoption | - | untested | `faction:politics()` not yet explored |
+
+Known landmines: `character:is_carrying_troops()` crashes natively (denied in the reader); after any crash
+the next modded start shows `mod_question_dlg` until one clean no-mod start (handled by `launch_rome2.py`).
+`action_points_remaining_percent` stayed 0 after a move and read 100 later in the same turn: not reliable
+as a "has movement left" signal yet.

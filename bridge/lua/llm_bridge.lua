@@ -173,7 +173,7 @@ add_callback("TimeTrigger", function(context)
 end)
 
 -- Plain recording for the turn-flow events the AI layer needs.
-for _, name in ipairs({"FactionTurnStart", "FactionTurnEnd", "FactionRoundStart", "WorldCreated",
+for _, name in ipairs({"FactionTurnStart", "FactionTurnEnd", "WorldCreated",
                        "PanelOpenedCampaign", "PanelClosedCampaign", "CharacterCompletedBattle",
                        "BattleCompleted", "PendingBattle", "SavingGame", "LoadingGame",
                        "ComponentLClickUp", "ShortcutTriggered"}) do

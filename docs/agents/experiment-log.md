@@ -79,3 +79,18 @@ Results (all readback from the running game):
   1 region (`rom_aquitania_gergovia`, owner check ok), 3 armies, 9 characters (7 general, 1 spy,
   1 colonel), at war with `rom_aedui`, defensive alliance + trade + military access with `rom_pictones`,
   attitudes e.g. aedui -105, pictones 125. Not yet compared value by value against the game UI.
+
+## 2026-12-20 21:05-21:14 - Phase 4 first command block (in-game)
+
+Commands are a whitelist in `bridge/lua/live/commands.lua` (hot-reloaded); every argument is validated
+data. Live checks with readback: `python bridge/live_check.py move tax war_peace trade stance garrison end_turn`.
+Results and evidence: `docs/agents/rome2/capability_matrix.md`. Highlights:
+- pass: move, move out of settlement, join_garrison, stance ambush/default, set_tax_rate, declare_war,
+  forced peace, forced trade agreement, end_turn (turn 1 -> 2, back to player turn on its own).
+- `set_tax_rate(faction, n)` takes a band 0..4 (levels 70/90/110/130/150), not a percentage.
+- `join_garrison` needs `settlement:<region_key>:<settlement_key>`; keys come from the
+  `campaign_map_settlements` DB table, generated into `llm_bridge/lua/settlement_keys.lua` at install
+  (the map labels only cover visible settlements, 12/173).
+- `leave_garrison` had no effect; moving out with `move_to` works.
+- UI access found: `EpisodicScripting.m_root` (UIComponent root with Find/SimulateClick/SimulateKey) and
+  `EpisodicScripting.CampaignUI` - candidate route for recruitment/construction/research without a DLL.
