@@ -196,7 +196,14 @@ def execute(order: dict[str, Any], briefing: dict[str, Any], recruits_done: list
         if region in {r["region"] for r in briefing["own_regions"]}:
             return cmd("join_garrison", cqi=cqi, region=region)
         target = next(r for r in briefing["neighbour_regions"] if r["region"] == region)
-        return cmd("move", cqi=cqi, x=target["x"], y=target["y"])
+        army = next(a for a in briefing["armies"] if a["cqi"] == cqi)
+        # Verified 2026-12-20: move_to onto a foreign settlement tile is silently rejected; a point a few
+        # tiles short on our side is accepted.
+        dx, dy = army["x"] - target["x"], army["y"] - target["y"]
+        dist = math.hypot(dx, dy) or 1.0
+        step = min(4.0, dist)
+        tx, ty = round(target["x"] + dx / dist * step), round(target["y"] + dy / dist * step)
+        return cmd("move", cqi=cqi, x=tx, y=ty)
     if kind == "join_garrison":
         return cmd("join_garrison", cqi=need_own(), region=need_region())
     if kind == "attack":
@@ -264,6 +271,31 @@ def parse_orders_like(text: str) -> dict[str, Any]:
     return json.loads(text[start:end + 1]) if 0 <= start < end else {}
 
 
+MOVING_ORDERS = {"move_to_region", "join_garrison", "attack", "attack_settlement"}
+
+
+def position_of(cqi: Any) -> tuple[Any, Any] | None:
+    if not isinstance(cqi, int):
+        return None
+    for fac in get_state()["factions"]:
+        for c in fac["characters"]:
+            if c.get("cqi") == cqi:
+                return (c.get("logical_position_x"), c.get("logical_position_y"))
+    return None
+
+
+def wait_position_change(cqi: int, before: tuple[Any, Any], timeout_s: float = 8.0) -> tuple[Any, Any] | None:
+    deadline = time.monotonic() + timeout_s
+    pos = before
+    while time.monotonic() < deadline:
+        time.sleep(1.5)
+        pos = position_of(cqi)
+        if pos != before:
+            time.sleep(1.5)  # let the march finish before the next order
+            return position_of(cqi)
+    return pos
+
+
 def end_turn_and_wait(turn: int, timeout_s: float = 900.0, model: str | None = None,
                       faction: str = "", treasury: int = 0, log: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     res = cmd("end_turn")
@@ -312,9 +344,16 @@ def play_turn(run_dir: Path, model: str | None, dry_run: bool) -> dict[str, Any]
     recruits_done: list[int] = []
     for order in plan.get("orders", [])[:20]:
         try:
+            before = position_of(order.get("cqi")) if order.get("type") in MOVING_ORDERS else None
             outcome = execute(order, briefing, recruits_done)
             ok = bool(outcome.get("ok", True))
-            results.append({"order": order, "ok": ok, "result": outcome})
+            if before is not None:
+                after = wait_position_change(order.get("cqi"), before)
+                outcome = {**outcome, "position_before": before, "position_after": after}
+                if after == before:
+                    ok = False
+                    outcome["error"] = "no movement observed (unreachable target, no action points, or blocked)"
+            results.append({"order": order, "ok": ok, "result": outcome, "error": outcome.get("error")})
         except (ValueError, ui_actions.UIActionError, TimeoutError) as exc:
             results.append({"order": order, "ok": False, "error": str(exc)})
         time.sleep(0.5)
