@@ -1,5 +1,18 @@
 # Rome II port plan (for the implementing agent)
 
+> **Status and corrections (2026-12-21)** - read `docs/agents/HANDOFF.md` first.
+> - Direction changed by the user: the whole ATTILA project is cloned into this repo and ATTILA's own
+>   state_reader/state_writer Lua runs on ROME II through `bridge/lua/live/attila_compat.lua`. Phases 6-7
+>   are therefore "adapt the cloned ATTILA code", not "write a new AI layer". The repo is separate, so the
+>   "game switch inside the ATTILA repo" rule below no longer applies; the ATTILA repo is read-only reference.
+> - Unknown 1 solved: a mod-type pack listed in a mod list file passed on the `Rome2.exe` command line
+>   (`game_startup_mode campaign_load <save> ; llm_bridge_mods.txt;`) is loaded. No user.script needed.
+> - Unknown 2 solved: campaign Lua has `io`, `os`, `package.loadlib`, `debug` (but no `math.huge`).
+> - Unknown 3: twdll's ROME II support is frozen; not needed so far (pure Lua + compat layer).
+> - Unknown 4: real API surface dumped live (`python bridge/client.py api`); see architecture.md.
+> - Phases 1-4 done (with UI-driven extras); Phase 5 (native) still open for diplomacy/construction;
+>   Phase 6 partially done via ATTILA's watch_turns (1 turn); Phases 7-8 not started.
+
 Goal: give Total War: ROME II (Emperor Edition) the same LLM-controlled campaign (and later battle) capability that this repo already has for ATTILA: a file-IPC bridge into the running game, a turn-planning AI layer, a launcher, and tests.
 
 Read first: `AGENTS.md`, `docs/agents/architecture.md`, `docs/agents/HOW_TO_RUN_LIVE_TESTS.md`, `docs/agents/experiment-log.md`. All repo rules still apply (stdlib + Tkinter runtime only, never invent telemetry or "passing" results, live tests use disposable saves with backups, no Computer Use, no `.bat` files, model output is data and never code).

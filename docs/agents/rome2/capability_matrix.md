@@ -1,5 +1,35 @@
 # ROME II capability matrix
 
+Status: **pass** = executed in game and verified by readback; **fail** = executed, no effect;
+**untested**; **stub** = ROME II native stand-in returns "not supported" (needs implementation).
+
+## A. LLM-controlled AI factions through the ATTILA protocol (the real product path)
+
+Run with ATTILA's `python -m ai_agent.faction_ai.watch_turns ...` against ROME II (see `architecture.md`).
+Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`, LLM `rom_aedui`).
+
+| ATTILA action / feature | ROME II status | Evidence / note |
+|---|---|---|
+| `state_reader` snapshot (`read.py`) | pass | 782 KB state.json, 77 ms |
+| Turn hold (FactionTurnStart -> held at FactionAboutToEndTurn -> release) | pass | 2 manual + 1 watch_turns turn |
+| Full `watch_turns` turn with `claude` | pass (1 turn) | 6 valid orders, released, exit 0 |
+| `move_to` (writer) | pass | army 71 (198,450)->(196,448) |
+| `move_to` for a held AI faction | pass (prototype ops) | Aedui 622, 846 moved while held; not yet via a watch_turns order |
+| `attack`, `join_garrison`, `leave_garrison`, stances | untested via writer | ROME II quirks in architecture.md |
+| `force_declare_war`, `force_make_peace`, `force_make_trade_agreement` | untested via writer | pass via the ROME II command layer |
+| `faction_offers_peace_to_other_faction` | fail | "cm.faction_offers_peace_to_other_faction unavailable" (no ROME II method) |
+| `propose_deal` (AI-evaluated diplomacy) | stub | ATTILA uses a native hook; ROME II needs a new route |
+| `pop_incoming_offers` / diplomacy hook | stub | always empty; AI->LLM offers not captured |
+| `recruit_unit` | untested | stand-in uses `grant_unit` (instant, free) - needs live check + cost charge |
+| `construct_building`, `repair_building` | stub | no Lua API; UI popup is hover-only |
+| `raise_army`, `merge_units`, `transfer_units`, `disband_unit`, `appoint_general` | stub | |
+| Siege: `initiate_siege_assault`, `maintain_siege`, `build_siege_equipment` | stub | |
+| Human-side popups during AI turns (`--auto-battle`, `--auto-diplomacy`) | untested via watch_turns | flows verified with bridge/ui_actions.py |
+| 5-turn watch_turns block | not run yet | required by HOW_TO_RUN_LIVE_TESTS |
+
+## B. ROME II command layer and UI checks (human faction, earlier work)
+
+
 Status: **pass** = executed in game and verified by state readback; **fail** = executed, readback shows
 no effect; **untested**; **n/a in Lua** = no Lua API found (candidate for UI-driven or native, Phase 5).
 Save: disposable `llm_test_Arverni_test.save` (`main_rome`, `rom_arverni`). Raw records:

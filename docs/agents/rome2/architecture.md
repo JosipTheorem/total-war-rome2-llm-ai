@@ -1,0 +1,93 @@
+# ROME II control architecture
+
+Goal: run the ATTILA LLM project (copied 1:1 into this repo) on Total War: ROME II. The human plays their
+own faction; LLMs play selected rival AI factions during those factions' turns. Only the game-control
+layer is new; the Python side (`ai_agent/faction_ai/`, `state_reader/read.py`, `state_writer/write.py`,
+launcher, overlay, prompts, memory) is ATTILA's code and talks to ROME II through the same files.
+
+Read with: `docs/agents/experiment-log.md` (what was verified, with evidence),
+`docs/agents/rome2/capability_matrix.md` (status per capability), `docs/agents/attila/` (ATTILA docs).
+
+## Layers
+
+```
+ATTILA Python (unchanged)            state_reader/request.txt -> state_reader/state.json
+  watch_turns / executor / planner   state_writer/command.json -> state_writer/result.json (+ results/)
+        |  plain files in <repo>/state_reader and <repo>/state_writer (dev mode, app_paths.py)
+ROME II process
+  data/llm_bridge_rome2.pack          mod pack, loaded only through our mod list on the command line
+    lua_scripts/all_scripted.lua      stock file + guarded require of the core
+    lua_scripts/llm_bridge.lua        core (needs a game restart to change)
+  <game root>/llm_bridge/             loose, hot-reloadable files (python bridge/install.py --lua-only)
+    config.lua                        generated: absolute IPC dirs, autoboot flag
+    lua/handlers.lua                  dev ops: ping, api, state, events, cmd, ui_dump, ui_click, ui_call,
+                                      watch, hold_status, release, boot_attila, debug_hooks
+    lua/attila_compat.lua             `cm` shim + engine polyfills for the ATTILA Lua
+    lua/rome2_native.lua              stand-in for ATTILA's state_writer.dll
+    lua/attila/state_reader.lua       copies of ATTILA's state_reader/scripting.lua (unmodified)
+    lua/attila/state_writer.lua       copies of ATTILA's state_writer/scripting.lua (unmodified)
+    lua/settlement_keys.lua           generated from the local data_rome2.pack DB (never committed)
+    hello.txt, heartbeat.txt, attila_log.txt (all ATTILA print() output), request.txt/response.json
+```
+
+## How the pieces work
+
+- **Loading (verified):** ROME II has no script extender. `bridge/install.py --install` builds a PFH4 *mod* pack
+  that overrides `lua_scripts/all_scripted.lua` (stock content read from the user's `data_rome2.pack` + a hook).
+  `game_controler/launch_rome2.py` starts `Rome2.exe game_startup_mode campaign_load <save> ; llm_bridge_mods.txt;`
+  (same CA command line as ATTILA). Normal launches without our mod list are untouched.
+- **Core (`bridge/lua/llm_bridge.lua`):** registers event callbacks in the `data.lua_scripts.events` table (the
+  global `events` is not visible from our module), polls `llm_bridge/request.txt` every 0.5 s with
+  `add_time_trigger` + `TimeTrigger`, and `dofile`s the handlers on every request. At `FirstTickAfterWorldCreated`
+  it autoboots the ATTILA reader + writer once (`config.lua`).
+- **Compat (`attila_compat.lua`):** gives ATTILA's Lua the `cm` it expects. Implemented: `add_listener`,
+  `remove_listener`, `model`, `add_time_trigger` (deduped: ROME II keeps duplicate pending triggers), `ui_root`,
+  `get_local_faction`, saved values, `end_turn`. Any other `cm:x(...)` forwards to `game_interface:x(...)`
+  (ROME II shares most names: move_to, attack, join_garrison, disable_end_turn, force_*, ...). Exposes
+  `_G.events`, `_G.CampaignUI`, `_G.UIComponent`; sends `print` to `llm_bridge/attila_log.txt`.
+  **Polyfills** are written into ROME II's interface metatables: `model.character_for_command_queue_index`,
+  `model.military_force_for_command_queue_index`, `military_force.command_queue_index` (force id = general cqi;
+  ROME II forces have no cqi), `faction.at_war_with/is_trading_with` (from `treaty_details`), `faction.is_horde`
+  (false), `character.is_politician` (ROME II spells it `is_polititian`).
+- **Native stand-in (`rome2_native.lua`):** loaded via the writer's `_G.STATE_WRITER_NATIVE_MOCK` hook. `version`,
+  `query_treaty`, `pop_incoming_offers` (always empty), diplomacy-hook no-ops, `recruit_unit` via
+  `game_interface:grant_unit` (unverified, free/instant). Every other native call returns ok=false
+  "not supported on ROME II yet".
+- **Turn hold:** ATTILA's own mechanism works unchanged on ROME II: `FactionTurnStart` ->
+  `disable_movement_for_faction` + `disable_end_turn(true)` -> native `FactionBeginTurnPhaseNormal` ->
+  held at `FactionAboutToEndTurn` -> LLM orders -> `enable_movement_for_faction`, `disable_end_turn(false)`,
+  `end_turn(true)`.
+
+## Separate Lua-only tools built before the ATTILA port (still useful)
+
+- `bridge/lua/live/state_reader.lua` + `bridge/client.py state|api|events`: a ROME II-native reader and the API
+  discovery dump (`research/rome2/dumps/api.json`, gitignored): real method lists of every interface.
+- `bridge/lua/live/commands.lua` + `bridge/live_check.py`: whitelisted commands with readback checks.
+- `bridge/lua/live/ui.lua`, `bridge/ui_tool.py`, `bridge/ui_actions.py`: read and click the real campaign UI
+  through `EpisodicScripting.m_root` (`SimulateClick`, no mouse). Verified for the *human* faction: recruitment,
+  research, event windows, AI diplomacy offers to the player, pre-battle autoresolve, battle results.
+  The UI cannot act for AI factions.
+- `bridge/lua/live/turn_hold.lua`: first ROME II hold prototype (ops `watch/hold_status/release`); superseded by
+  ATTILA's writer holds.
+- `ai_agent/rome2_turn.py`: **wrong design** (played the human faction). Keep only as a reference for the UI
+  flows; do not extend it.
+
+## Landmines (all verified live)
+
+- `character:is_carrying_troops()` crashes the game natively on characters without an army (in the
+  denylist of the ROME II reader). ATTILA's rule also stands: never call `routed_in_battle()` /
+  `body_guard_casulties()`.
+- After any unclean exit (crash or `taskkill /F`) the next start *with a mod pack* blocks on a
+  `mod_question_dlg` window. One start without mods + a graceful close clears it. `launch_rome2.py` does this
+  automatically (crash dumps or `clean_exit=false` in `llm_bridge/last_launch.json`).
+- In a campaign, WM_CLOSE (`taskkill` without `/F`) opens a quit dialog and stops TimeTriggers; it only exits
+  cleanly from the main menu.
+- Re-booting the ATTILA scripts inside a running session (`boot_attila force=1`) leaves older writer
+  instances polling `command.json`; `watch_turns` then loops on "Lua VM reset". Restart the game instead.
+- `move_to` onto a foreign settlement tile is silently ignored; target a point a few tiles short.
+  `attack` on a target out of reach this turn is ignored. `leave_garrison` does nothing; `move_to` out works.
+  `join_garrison` needs `settlement:<region_key>:<settlement_key>`.
+- `set_tax_rate(faction, band)` takes band 0..4 (levels 70/90/110/130/150), not a percentage.
+- ROME II Lua has no `math.huge`. `character_type(key)`, `campaign_name(key)`, `forename/surname` are boolean
+  checks taking a key.
+- `action_points_remaining_percent` is not a reliable "can move" signal yet (ATTILA: 0 = full, 100 = spent).
