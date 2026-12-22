@@ -19,6 +19,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -135,11 +136,33 @@ def settlement_keys_lua(mapping: dict[str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+NATIVE_DLL = REPO_ROOT / "bridge/native/build/rome2.dll"
+
+
+def native_files(game_root: Path) -> dict[Path, bytes]:
+    ipc = game_root / IPC_DIR_NAME
+    loader = ipc / "lua/native_path.lua"
+    if not NATIVE_DLL.is_file():
+        return {loader: b"return nil\n"}
+    payload = NATIVE_DLL.read_bytes()
+    name = "rome2_" + hashlib.sha256(payload).hexdigest()[:12] + ".dll"
+    return {ipc / name: payload, loader: f'return "{name}"\n'.encode()}
+
+
 def install_live_lua(game_root: Path) -> list[str]:
     """Copy the hot-reloaded handler files into <game root>/llm_bridge/lua/ (safe while running)."""
     target = game_root / IPC_DIR_NAME / "lua"
     target.mkdir(parents=True, exist_ok=True)
     copied = []
+    for path, data in native_files(game_root).items():
+        if path.resolve() != game_root.resolve() / path.relative_to(game_root):
+            raise RuntimeError("Redirected native bridge file")
+        if path.exists() and path.read_bytes() == data:
+            continue
+        if path.suffix == ".dll" and path.exists():
+            raise RuntimeError("Unexpected native bridge DLL contents")
+        path.write_bytes(data)
+        copied.append(path.name)
     for src in sorted(LIVE_LUA_SOURCE_DIR.glob("*.lua")):
         (target / src.name).write_bytes(src.read_bytes())
         copied.append(src.name)
@@ -171,6 +194,9 @@ def runtime_config() -> str:
 
 def live_lua_up_to_date(game_root: Path) -> bool:
     target = game_root / IPC_DIR_NAME / "lua"
+    for path, data in native_files(game_root).items():
+        if not path.is_file() or path.read_bytes() != data:
+            return False
     config = target.parent / "config.lua"
     if not config.is_file() or config.read_text(encoding="utf-8") != runtime_config():
         return False
@@ -198,7 +224,7 @@ def install(game_root: Path) -> dict[str, object]:
     payload = build_bridge_pack(game_root)
     ipc = game_root / IPC_DIR_NAME
     live = ipc / "lua"
-    files = [pack, mod_list, ipc / "config.lua", live / "settlement_keys.lua", live / "recruitment.lua",
+    files = [*native_files(game_root), pack, mod_list, ipc / "config.lua", live / "settlement_keys.lua", live / "recruitment.lua",
              *(live / src.name for src in LIVE_LUA_SOURCE_DIR.glob("*.lua")),
              *(live / "attila" / f"state_{role}.lua" for role in ("reader", "writer"))]
     if any(path.resolve() != game_root.resolve() / path.relative_to(game_root) for path in files):

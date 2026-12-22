@@ -464,7 +464,9 @@ local function collect_regions(world, seen_buildings, full)
                                 b_info = {
                                     key = bname,
                                     chain = try_m(bld, "chain"),
-                                    health_pct = try_m(bld, "percent_health"),
+                                    health_pct = try_m(bld, "percent_health") or
+                                        (_G.STATE_WRITER_NATIVE_MOCK and _G.STATE_WRITER_NATIVE_MOCK.building_health
+                                         and _G.STATE_WRITER_NATIVE_MOCK.building_health(bld)),
                                 }
                                 if full then
                                     b_info.superchain = try_m(bld, "superchain")

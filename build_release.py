@@ -175,7 +175,9 @@ def main(argv: list[str] | None = None) -> int:
     assets_dir = REPO_ROOT / "campaign_data" / "launcher" / "assets"
     web_dir = REPO_ROOT / "campaign_data" / "launcher" / "web"
     icon_arg = str(icon_path) if icon_path.is_file() else None
+    subprocess.run([sys.executable, str(REPO_ROOT / "bridge/native/build.py")], check=True)
     data_pairs = [
+        (REPO_ROOT / "bridge/native/build/rome2.dll", "bridge/native/build"),
         (REPO_ROOT / "state_writer" / "scripting.lua", "state_writer"),
         (REPO_ROOT / "state_reader" / "scripting.lua", "state_reader"),
         (REPO_ROOT / "bridge" / "lua", "bridge/lua"),

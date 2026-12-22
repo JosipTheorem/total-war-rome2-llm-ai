@@ -545,3 +545,13 @@ staging. node --check passed. Additional legacy test_universal_bridge.py
 and test_state_writer.py combined 15 passed, 10 failed or errored and 42
 skipped. These still expect ATTILA DLL installation, TWASE and ATTILA
 preflight diagnostics. No ATTILA DLL was built or installed.
+
+## 2026-12-22 – ROME II x86 health readback
+
+Source installation, disposable Arverni_test, backup 20261222_201937, PID 23232.
+The Gaul region lookup was invalid in main_rome. Retried in rom_celtica_lugdunensis.
+Loaded the SHA-256 gated x86 module through package.loadlib. Aedui slot 1
+barb_craftsmen_1 read 100, then 57 after controlled damage, then 100 after
+repair_building. Slot 0 stayed 100. Old cached writer returned error despite
+the verified change. New verification code requires a fresh writer. This uses
+instant repair without a cost. No paid project verified.

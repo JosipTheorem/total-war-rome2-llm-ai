@@ -6,6 +6,16 @@
 local M = {}
 local dir = LLM_BRIDGE.dir .. "/lua/"
 local json = dofile(dir .. "json.lua")
+local loaded, dll = pcall(dofile, dir .. "native_path.lua")
+local health
+if loaded and type(dll) == "string" and dll:match("^rome2_%x+%.dll$") and package and package.loadlib then
+    health = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "building_health")
+end
+
+local function building_health(building)
+    if health then return health(building) end
+end
+M.building_health = building_health
 local db = dofile(dir .. "recruitment.lua")
 _G.twase = _G.twase or {}
 _G.twase.unit = function(key)
@@ -394,7 +404,11 @@ end
 function M.probe_slot(model, slot)
     local result = { slot_name = slot:name(), region_key = slot:region():name(),
                      has_building = slot:has_building() }
-    if result.has_building then result.building_key = slot:building():name() end
+    if result.has_building then
+        local building = slot:building()
+        result.building_key = building:name()
+        result.health_pct = building_health(building)
+    end
     return true, json.encode(result)
 end
 
@@ -403,6 +417,9 @@ function M.repair_building(model, slot)
     if r:owning_faction():is_human() or not slot:has_building() or r:garrison_residence():is_under_siege() then
         return false, "requires occupied AI building outside a siege"
     end
+    local before = building_health(slot:building())
+    if not before then return false, "building health unavailable" end
+    if before >= 100 then return false, "already at full health" end
     local key = slot:building():name()
     local slots, matches = r:slot_list(), 0
     for i = 0, slots:num_items() - 1 do
@@ -411,7 +428,9 @@ function M.repair_building(model, slot)
     end
     if matches ~= 1 then return false, "ambiguous regional building key" end
     local ret = gi():instant_set_building_health_percent(r:name(), key, 100)
-    return ret ~= false, "instant health command dispatched, outcome unverified"
+    local after = building_health(slot:building())
+    if ret == false or not after or after <= before then return false, "repair did not improve health" end
+    return true, "instant repair " .. before .. " to " .. after .. " percent (no treasury cost)"
 end
 
 function M.attack_garrison(model, ch, gar)

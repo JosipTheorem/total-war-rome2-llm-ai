@@ -1865,7 +1865,7 @@ local function run_single_action(cm, model, world, action)
                     detail = "slot has no building to repair"
                 else
                     local bld_before = type(slot_obj.building) == "function" and slot_obj:building() or nil
-                    local hp_before = (safe_interface_exists(bld_before) and type(bld_before.percent_health) == "function")
+                    local hp_before = (nat.building_health and nat.building_health(bld_before)) or (safe_interface_exists(bld_before) and type(bld_before.percent_health) == "function")
                         and select(2, pcall(bld_before.percent_health, bld_before)) or nil
                     if type(hp_before) == "number" and hp_before >= 100 then
                         detail = "building is already at 100% health"
@@ -1882,7 +1882,7 @@ local function run_single_action(cm, model, world, action)
                             res.return_value = false
                         else
                             local msg_str = tostring(n_msg or "")
-                            local hp_after = (safe_interface_exists(bld_before) and type(bld_before.percent_health) == "function")
+                            local hp_after = (nat.building_health and nat.building_health(slot_obj:building())) or (safe_interface_exists(bld_before) and type(bld_before.percent_health) == "function")
                                 and select(2, pcall(bld_before.percent_health, bld_before)) or nil
                             local tr_after = (safe_interface_exists(fac_obj) and type(fac_obj.treasury) == "function")
                                 and select(2, pcall(fac_obj.treasury, fac_obj)) or nil
