@@ -1,4 +1,4 @@
-"""Main launcher executable and sub-command dispatcher for ATTILA LLM AI."""
+"""Main launcher executable and sub-command dispatcher for ROME II LLM AI."""
 
 from __future__ import annotations
 
@@ -32,9 +32,9 @@ def _install_crash_hook() -> None:
             try:
                 ctypes.windll.user32.MessageBoxW(
                     0,
-                    f"ATTILA LLM AI encountered an unexpected error:\n\n{exc_val}\n\n"
+                    f"ROME II LLM AI encountered an unexpected error:\n\n{exc_val}\n\n"
                     f"Details were saved to:\n{log_path}",
-                    "ATTILA LLM AI — Error",
+                    "ROME II LLM AI — Error",
                     0x10,
                 )
             except Exception:  # noqa: BLE001

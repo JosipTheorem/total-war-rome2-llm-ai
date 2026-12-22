@@ -1312,7 +1312,7 @@ class TestMidTurnAndWatchTurns(unittest.TestCase):
                 mock.patch.object(rt, "submit_batches", side_effect=fake_submit),
                 mock.patch.object(pl, "send_agy_message", return_value=ai_reply),
             ):
-                out = wt.watch_turns(
+                out = wt.watch_turns(faction_key="mk_fact_scotland",
                     agent="agy",
                     model="gemini-3.8-flash-low",
                     thinking="low",
@@ -1495,7 +1495,7 @@ class TestMidTurnAndWatchTurns(unittest.TestCase):
                 mock.patch.object(rt, "_probe_force_management", return_value=None),
                 mock.patch.object(ex.sw_write, "write_command", side_effect=RuntimeError("offline test")),
             ):
-                out = rt.run_faction_turn(
+                out = rt.run_faction_turn(faction_key="mk_fact_scotland",
                     agent="codex",
                     state_file=state_path,
                     memory_file=mem_path,
@@ -1519,7 +1519,7 @@ class TestMidTurnAndWatchTurns(unittest.TestCase):
 
     def test_watch_turns_locks_diplomacy_and_monitors_cai_spending(self) -> None:
         lock_calls: list[str] = []
-        out = wt.watch_turns(
+        out = wt.watch_turns(faction_key="mk_fact_scotland",
             agent="agy",
             once=True,
             is_running_fn=lambda: True,
@@ -2259,7 +2259,7 @@ class TestNavalAndForceManagement(unittest.TestCase):
                 mock.patch.object(rt, "_probe_force_management", return_value=None),
                 mock.patch.object(ex.sw_write, "write_command", side_effect=RuntimeError("offline test")),
             ):
-                rt.run_faction_turn(agent="codex", state_file=sp, memory_file=mp, execute=True, mid_turn=True, strategic_review=False)
+                rt.run_faction_turn(faction_key="mk_fact_scotland", agent="codex", state_file=sp, memory_file=mp, execute=True, mid_turn=True, strategic_review=False)
             saved = mem.load_memory(mp, "mk_fact_scotland")
             self.assertEqual(saved["lessons"], ["Keep reserve gold for peace deals."])
             self.assertEqual(saved["declined_deals"]["mk_fact_england:peace"]["max_gold"], 800)
@@ -2429,7 +2429,7 @@ class TestNavalAndForceManagement(unittest.TestCase):
                 mock.patch.object(ex.sw_write, "write_command"),
                 mock.patch.object(ex.sw_write, "wait_for_result", return_value={"status": "executed", "actions": [{"ok": True, "return_value": {}}]}),
             ):
-                out = rt.run_faction_turn(
+                out = rt.run_faction_turn(faction_key="mk_fact_scotland",
                     agent="codex",
                     state_file=sp,
                     memory_file=mp,
@@ -2510,7 +2510,7 @@ class TestNavalAndForceManagement(unittest.TestCase):
                 mock.patch.object(ex.sw_write, "write_command"),
                 mock.patch.object(ex.sw_write, "wait_for_result", return_value={"status": "executed", "actions": [{"ok": True, "return_value": {}}]}),
             ):
-                out = rt.run_faction_turn(
+                out = rt.run_faction_turn(faction_key="mk_fact_scotland",
                     agent="codex",
                     state_file=sp,
                     memory_file=mp,

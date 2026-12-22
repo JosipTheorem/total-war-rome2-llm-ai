@@ -13,6 +13,7 @@ local ui = dofile(DIR .. "/lua/ui.lua")
 local function settlement_address(region)
     local key = ui.settlement_keys()[region]
     if not key then error("no settlement key known for region " .. region) end
+    if key == "" then return "settlement:" .. region end
     return "settlement:" .. region .. ":" .. key
 end
 

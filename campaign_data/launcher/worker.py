@@ -1,4 +1,4 @@
-"""Supervise one Attila session over stdin/stdout JSON Lines."""
+"""Supervise one ROME II session over stdin/stdout JSON Lines."""
 
 from __future__ import annotations
 
@@ -25,7 +25,8 @@ from ai_agent.claude_agent.client import find_claude
 from ai_agent.ollama_agent.client import find_ollama, list_models as ollama_models, normalize_model_name
 from ai_agent.ollama_agent.client import unload_model as unload_ollama_model
 from ai_agent.faction_ai import config, diplomatic_chat, watch_turns as watcher
-from state_writer import install
+from bridge import install
+from game_controler import launch_rome2, rome2_paths
 from . import campaign_slots, profiles
 
 launch = watcher.lc_mod
@@ -33,32 +34,6 @@ writer = watcher.sw_write
 MAX_LINE = 65_536
 MAX_CHAT_TEXT = 2_000
 MAX_CAMPAIGN_ARCHIVES = 3
-
-
-def _confirm_writer_backup(dll: Path, backup: Path) -> bool:
-    if sys.platform != "win32":
-        return False
-    message = (
-        f"An unrecognized version of the campaign bridge was found at\n{dll}\n\n"
-        "It may belong to a previous test build or another mod. "
-        "Continue only if you recognize it as your old ATTILA LLM AI bridge.\n\n"
-        f"Rename it to {backup.name} in the same folder and install the new bridge?\n\n"
-        "Choose No to leave everything unchanged."
-    )
-    # Native prompt works for both frontends. MB_YESNO, warning, default No, foreground.
-    return ctypes.windll.user32.MessageBoxW(None, message, "ATTILA LLM AI - Bridge backup", 0x10000 | 0x134) == 6
-
-
-def _approve_writer_backup(root: Path, digest: str) -> Path:
-    dll = root / "state_writer.dll"
-    backup = root / f"state_writer.dll.{uuid4().hex[:12]}.bak"
-    if not _confirm_writer_backup(dll, backup):
-        raise RuntimeError("Bridge installation cancelled. Existing state_writer.dll kept.")
-    if install.is_attila_running():
-        raise RuntimeError("Exit Attila before installing the bridge.")
-    if dll.is_symlink() or dll.resolve() != root.resolve() / dll.name or install.file_sha256(dll) != digest:
-        raise RuntimeError("The bridge changed during confirmation. Check the game folder and retry.")
-    return backup
 
 
 class JsonEvents:
@@ -98,7 +73,7 @@ def bridge_lock(folder: Path):
                 import fcntl
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
-            raise RuntimeError("Another launcher worker owns the Attila bridge.") from exc
+            raise RuntimeError("Another launcher worker owns the ROME II bridge.") from exc
         yield
 
 
@@ -107,21 +82,21 @@ class GameProcess:
 
     def __init__(self, root: Path, pid: int | None = None) -> None:
         if os.name != "nt":
-            raise OSError("Live Attila sessions require Windows.")
+            raise OSError("Live ROME II sessions require Windows.")
         api = launch._k32
         if pid is None:
             api.GetProcessId.argtypes = [wintypes.HANDLE]
             api.GetProcessId.restype = wintypes.DWORD
-            if not launch.is_attila_running():
-                raise RuntimeError("Attila.exe is not running.")
+            if not launch.is_process_running("Rome2.exe"):
+                raise RuntimeError("Rome2.exe is not running.")
             with launch._PROCESS_CACHE_LOCK:
-                cached = launch._PROCESS_HANDLE_CACHE.get("attila.exe")
+                cached = launch._PROCESS_HANDLE_CACHE.get("rome2.exe")
                 pid = int(api.GetProcessId(cached)) if cached else None
         if not pid:
-            raise RuntimeError("Could not identify the running Attila process.")
+            raise RuntimeError("Could not identify the running ROME II process.")
         self.handle = api.OpenProcess(launch._PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
         if not self.handle:
-            raise RuntimeError("Could not open the running Attila process.")
+            raise RuntimeError("Could not open the running ROME II process.")
         self.api = api
         self.pid = pid
         try:
@@ -132,9 +107,9 @@ class GameProcess:
             length = wintypes.DWORD(32768)
             path = ctypes.create_unicode_buffer(length.value)
             if not api.QueryFullProcessImageNameW(self.handle, 0, path, ctypes.byref(length)):
-                raise RuntimeError("Could not verify the Attila executable path.")
-            if Path(path.value).resolve() != (root / "Attila.exe").resolve():
-                raise RuntimeError("The running Attila instance is from a different game root.")
+                raise RuntimeError("Could not verify the ROME II executable path.")
+            if Path(path.value).resolve() != (root / "Rome2.exe").resolve():
+                raise RuntimeError("The running ROME II instance is from a different game root.")
             times = [wintypes.FILETIME() for _ in range(4)]
             api.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
             api.GetProcessTimes.restype = wintypes.BOOL
@@ -159,56 +134,28 @@ class GameProcess:
 
 
 def preflight(profile: profiles.Profile, *, starting: bool) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    env = launch.inspect_launch_environment(
-        profile.game_root, profile.save_dir, save_name=None,
-        allow_empty_mods=profile.allow_vanilla, require_save=False,
-    )
+    root = profile.game_root
+    appid = root / "steam_appid.txt"
+    executable = root / "Rome2.exe"
+    present = executable.is_file() and (root / "data" / install.STOCK_SOURCE_PACK).is_file()
+    info = install.status(root) if present else {}
+    env = {"attila_running": rome2_paths.is_rome2_running(), "used_mods": {"mods": [install.PACK_NAME]}}
     if starting and profile.save_name:
-        candidate = profile.save_dir / profile.save_name
-        if candidate.is_file():
-            env["target_save"] = {"name": profile.save_name, "path": str(candidate)}
-    setup = install.inspect_environment(profile.game_root)
+        env["target_save"] = {"path": str(profile.save_dir / profile.save_name)}
     checks = []
 
     def add(label: str, ok: bool, detail: str) -> None:
         checks.append({"label": label, "ok": ok, "detail": detail})
 
-    add("Attila and Steam App ID", env["exe_exists"] and env["steam_appid_ok"], env["exe_path"])
-    if starting or env["used_mods"]["valid"]:
-        add("Active mod list", env["used_mods"]["valid"], str(env["used_mods"]["path"]))
-    if starting and profile.preset == "mk1212":
-        packs = {name.lower() for name in env["used_mods"].get("mods", [])}
-        add("MK 1212 scripts pack", "1-1212scripts.pack" in packs, "1-1212scripts.pack")
-    add("Compatible game engine", setup["engine_sha256_ok"], str(setup["engine_dll"]))
-    add("TWASE and auto-load", setup["twase_present"] and setup["twase_auto_load_mods"] is True,
-        str(profile.game_root / "TWASE"))
-    required_campaigns = [profile.campaign_folder]
-    for mod_camp in install.discover_active_mod_campaigns(profile.game_root):
-        if mod_camp.casefold() not in {c.casefold() for c in required_campaigns}:
-            required_campaigns.append(mod_camp)
-    bridge = install.inspect_campaign_bridge(profile.game_root, required_campaigns)
-    add("Reader and writer campaign scripts", bridge["ok"], bridge["detail"])
-    dll = profile.game_root / "state_writer.dll"
-    dll_detail = str(dll)
-    try:
-        pe = install.parse_pe_exports(dll)
-        dll_ok = pe["is_x86"] and "luaopen_state_writer" in pe["exports"]
-        if dll_ok and install.DLL_SOURCE.is_file() and dll.is_file():
-            if install.file_sha256(dll) != install.file_sha256(install.DLL_SOURCE):
-                dll_ok = False
-                dll_detail = f"{dll} (outdated — click Fix / Install Bridge)"
-    except (OSError, ValueError, RuntimeError, struct.error):
-        dll_ok = False
-    add("Writer DLL", dll_ok, dll_detail)
+    add("ROME II and Steam App ID", present and appid.is_file() and
+        appid.read_text(encoding="utf-8").strip() == rome2_paths.EXPECTED_STEAM_APPID, str(executable))
+    add("ROME II bridge", all(info.get(k) for k in ("pack_is_ours", "pack_up_to_date", "mod_list_matches",
+        "live_lua_up_to_date")), "Use Fix / Install Bridge with ROME II closed if this check fails.")
     if starting:
-        target_save = env.get("target_save")
-        save_path = Path(target_save["path"]) if isinstance(target_save, dict) and target_save.get("path") else None
-        save_ok = bool(profile.save_name is not None and save_path is not None and save_path.is_file())
-        detail = str(save_path) if save_path is not None else f"Missing save: {profile.save_name or '(none selected)'}"
-        add("Selected save", save_ok, detail)
-        add("Attila save directory", profile.save_dir == launch.default_save_dir().resolve(), str(profile.save_dir))
-    if starting and env.get("steam_running") is False:
-        add("Steam client", False, "Start Steam before clicking 'Play (Launch Attila)'.")
+        save = profile.save_dir / (profile.save_name or "")
+        add("Selected save", save.is_file(), str(save))
+        add("ROME II saves", profile.save_dir == rome2_paths.save_dir().resolve(), str(profile.save_dir))
+        add("Steam client", rome2_paths.is_process_running("steam.exe"), "Steam must be running.")
     agents = [faction.ai.agent for faction in profile.factions]
     if profile.emperor_ai is not None and profile.imperial_mode == "council":
         agents.append(profile.emperor_ai.agent)
@@ -505,7 +452,7 @@ class SessionWorker:
         if self.stop.is_set():
             raise InterruptedError("Stopped by the launcher.")
         if self.process is not None and not self.process.running():
-            raise RuntimeError("The verified Attila process exited.")
+            raise RuntimeError("The verified ROME II process exited.")
 
     def _attach_snapshot(self, require_writer: bool) -> dict[str, Any]:
         state = {}
@@ -540,27 +487,14 @@ class SessionWorker:
 
     def _scan_factions(self, game_root: Any) -> None:
         if not isinstance(game_root, str) or not game_root.strip():
-            raise ValueError("Enter the Attila install path before scanning.")
+            raise ValueError("Enter the ROME II install path before scanning.")
         root = Path(game_root).expanduser().resolve()
         with bridge_lock(self.data_dir), contextlib.closing(GameProcess(root)) as process:
             self.process = process
             try:
                 self._attach_snapshot(require_writer=False)
             except TimeoutError as exc:
-                check_camps: list[str] = []
-                for c in (
-                    *install.discover_active_mod_campaigns(root),
-                    *install.discover_twase_log_campaigns(root),
-                    "main_attila",
-                ):
-                    if c.casefold() not in {x.casefold() for x in check_camps}:
-                        check_camps.append(c)
-                bridge = install.inspect_campaign_bridge(root, check_camps)
-                if not bridge["ok"]:
-                    raise TimeoutError(
-                        f"{exc} ({bridge['detail']}; close Attila and click 'Fix / Install Bridge'.)"
-                    ) from exc
-                raise
+                raise TimeoutError("Launch a campaign through the ROME II bridge before scanning.") from exc
             finally:
                 self.process = None
 
@@ -570,86 +504,22 @@ class SessionWorker:
         profile: profiles.Profile | None,
         *,
         game_root: Path | None = None,
-        campaign_folder: str = "main_attila",
+        campaign_folder: str = "main_rome",
     ) -> None:
         target_root = profile.game_root if profile is not None else game_root
-        target_campaign = profile.campaign_folder if profile is not None else (campaign_folder or "main_attila")
         if target_root is None:
-            raise ValueError("Choose your Total War: ATTILA folder in Settings first.")
+            raise ValueError("Choose your Total War: ROME II folder in Settings first.")
         with bridge_lock(self.data_dir):
             self._check_cancel()
-            if name == "install":
-                if install.is_attila_running():
-                    raise RuntimeError("Exit Attila before installing the bridge.")
-                if not (target_root / "Attila.exe").is_file():
-                    raise RuntimeError("Choose the game folder containing Attila.exe.")
-                required_fold = {
-                    c.casefold()
-                    for c in (
-                        target_campaign,
-                        *install.discover_active_mod_campaigns(target_root),
-                    )
-                    if c
-                }
-                discovered = install.discover_campaigns(
-                    target_root,
-                    None,
-                    discover_logs=True,
-                    discover_packs=True,
-                )
-                target_campaigns = list(discovered)
-                if target_campaign and target_campaign.casefold() not in {
-                    c.casefold() for c in target_campaigns
-                }:
-                    target_campaigns.append(target_campaign)
-                optional_camps = {c for c in target_campaigns if c.casefold() not in required_fold}
-                plan = install.plan_install(
-                    target_root,
-                    target_campaigns or [target_campaign],
-                    discover_logs=False,
-                    discover_packs=False,
-                    create_missing=True,
-                    with_state_reader=True,
-                    optional_campaigns=optional_camps,
-                    report_writer_conflict=True,
-                )
-                env = plan["environment"]
-                if env["attila_running"]:
-                    raise RuntimeError("Exit Attila before installing the bridge.")
-                if not env["engine_sha256_ok"]:
-                    raise RuntimeError("Unsupported empire.retail.dll SHA-256. No files installed.")
-                self._check_cancel()
-                twase_installed = []
-                digest = plan.get("writer_conflict")
-                backup = _approve_writer_backup(target_root, digest) if digest else None
-                self._check_cancel()
-                with install.install_transaction(target_root, plan):
-                    if not env["twase_present"] or env["twase_auto_load_mods"] is not True:
-                        twase_installed = install.install_twase(target_root)["installed_files"]
-                        if install.inspect_environment(target_root)["twase_auto_load_mods"] is not True:
-                            raise RuntimeError("TWASE with auto_load_mods=true is required for the bridge.")
-                    self._check_cancel()
-                    if backup:
-                        dll = target_root / "state_writer.dll"
-                        if backup.exists() or install.file_sha256(dll) != digest or install.is_attila_running():
-                            raise RuntimeError("Game or bridge changed. Close Attila and retry installation.")
-                        # Windows rename never replaces an existing backup.
-                        dll.rename(backup)
-                    result = install.apply_install(plan)
-                self.emit(
-                    "install_complete",
-                    files=twase_installed + list(result["installed_files"]),
-                    unchanged=result["skipped_unchanged"],
-                    backup=str(backup) if backup else None,
-                )
-            elif name == "uninstall":
-                self._check_cancel()
-                result = install.uninstall(
-                    target_root,
-                    dry_run=False,
-                    discover_logs=True,
-                )
-                self.emit("uninstall_complete", removed=result["removed"])
+            if name in ("install", "uninstall"):
+                if not (target_root / "Rome2.exe").is_file():
+                    raise ValueError("Choose the folder containing Rome2.exe.")
+                if name == "install":
+                    install.install(target_root)
+                    self.emit("install_complete", files=[install.PACK_NAME, install.MOD_LIST_NAME], unchanged=[])
+                else:
+                    install.uninstall(target_root)
+                    self.emit("uninstall_complete", removed=[install.PACK_NAME, install.MOD_LIST_NAME])
             if profile is not None:
                 env, checks = preflight(profile, starting=profile.save_name is not None)
                 self.emit(
@@ -679,17 +549,16 @@ class SessionWorker:
         self._check_cancel()
         if starting:
             if env["attila_running"]:
-                raise RuntimeError("Attila is already running. Use Attach or exit Attila first.")
+                raise RuntimeError("ROME II is already running. Use Attach or exit ROME II first.")
             if profile.backup:
                 backup = profiles.backup_selected_save(
                     Path(env["target_save"]["path"]), profile.folder(self.data_dir) / "backups",
                 )
                 self.emit("save_backed_up", path=str(backup))
             self._check_cancel()
-            launched = launch.start_game_continue(
-                game_root=profile.game_root, save_dir=profile.save_dir, save_name=profile.save_name,
-                wait=False, allow_empty_mods=profile.allow_vanilla, clear_stale_command=True,
-            )
+            launched = launch_rome2.launch_campaign(profile.game_root, profile.save_name)
+            if not launched.get("ready"):
+                raise RuntimeError("The campaign did not load the ROME II bridge.")
             self.process = GameProcess(profile.game_root, launched["pid"])
         else:
             self.process = GameProcess(profile.game_root)
@@ -704,6 +573,8 @@ class SessionWorker:
         # while still letting validate_roster reject human-player clashes or wrong-campaign rosters.
         profile = self._prune_dead_factions(profile, state)
         player = profiles.validate_roster(profile, state)
+        profile = replace(profile, campaign_folder=state.get("campaign_name") or profile.campaign_folder,
+                          construction="native", lock_native_diplomacy=False, fast_policy_diplomacy=False)
         self._bind_campaign_memory(profile, state)
         with self.lock:
             self.profile = profile
@@ -915,14 +786,14 @@ class SessionWorker:
                 additional_factions={faction.key: (faction.prompt, memory / f"{faction.key}.json") for faction in others},
                 ai_settings_by_faction={faction.key: faction.ai for faction in profile.factions},
                 emperor_ai_override=profile.emperor_ai, imperial_mode=profile.imperial_mode, chat_dir=chat,
-                lock_native_diplomacy=profile.lock_native_diplomacy, interactive=profile.interactive,
+                lock_native_diplomacy=False, interactive=profile.interactive,
                 auto_battle=profile.auto_battle, auto_diplomacy=profile.auto_diplomacy,
                 stop_event=self.stop, pause_event=self.pause, is_running_fn=self.process.running,
                 on_event_fn=on_event, on_turn_fn=on_turn,
                 on_audit_fn=record_audit,
                 include_faction_lore=profile.include_faction_lore, game_root=profile.game_root,
                 turn_planning=profile.turn_planning, directed_movement=profile.directed_movement,
-                native_construction=profile.construction == "native",
+                native_construction=True,
                 parallel_fanout=profile.parallel_fanout, max_steps=profile.max_steps,
                 debug_reasons=profile.debug_order_reasons,
             )
@@ -940,7 +811,7 @@ class SessionWorker:
             self._cleanup_session(status=status, release_status=release, reason=result.get("reason"))
 
     def _unload_local_models(self, profile: profiles.Profile) -> None:
-        """When the LLM session really ends, free Ollama models from VRAM (Attila shares the GPU).
+        """When the LLM session really ends, free Ollama models from VRAM (ROME II shares the GPU).
 
         Not called between turns or on pause: during a session the model stays loaded
         (OLLAMA_KEEP_ALIVE) so every turn and resume starts without reloading it. The CLI providers
@@ -1012,7 +883,7 @@ class SessionWorker:
                 raw_root = str((raw_prof or {}).get("game_root") or "").strip() if isinstance(raw_prof, dict) else ""
                 if not raw_root:
                     raise
-                camp = str((raw_prof or {}).get("campaign_folder") or "main_attila").strip() if isinstance(raw_prof, dict) else "main_attila"
+                camp = str((raw_prof or {}).get("campaign_folder") or "main_rome").strip() if isinstance(raw_prof, dict) else "main_rome"
                 self._setup_action(name, None, game_root=Path(raw_root).expanduser().resolve(), campaign_folder=camp)
                 self._phase("idle")
                 return

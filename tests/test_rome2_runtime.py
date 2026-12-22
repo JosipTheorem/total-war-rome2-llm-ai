@@ -106,6 +106,27 @@ class Rome2OrdersTests(unittest.TestCase):
             self.assertNotIn('"non_aggression_pact"', prompt)
         self.assertIn('"type":"transfer_units"', build_turn_system_prompt(""))
 
+    def test_stock_campaign_profiles(self):
+        from ai_agent.faction_ai import config
+        from campaign_data.launcher import app, profiles
+        raw = app._profile_template(app.DEFAULT_PROFILE)
+        for prefix in config.ROME2_FACTION_PREFIXES:
+            player, rival = prefix + "player", prefix + "rival"
+            profile = profiles.resolve_profile(dict(raw, watched=[rival]))
+            state = {"player_faction": player, "factions": [
+                {"key": player, "is_human": True}, {"key": rival, "is_human": False}]}
+            self.assertEqual(profiles.validate_roster(profile, state), player)
+            with self.assertRaises(ValueError):
+                profiles.validate_roster(profiles.resolve_profile(dict(raw, watched=[player])), state)
+
+    def test_isolated_bridge_paths(self):
+        import app_paths
+        from bridge.install import runtime_config
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"ROME2_AI_DATA_DIR": folder}):
+            self.assertEqual(app_paths.data_root(), Path(folder).resolve())
+            self.assertIn(app_paths.state_reader_dir().as_posix(), runtime_config())
+            self.assertIn(app_paths.state_writer_dir().as_posix(), runtime_config())
+
     def test_script_only_recruitment_charges(self):
         import struct
         from bridge import recruitment
@@ -134,3 +155,7 @@ class Rome2OrdersTests(unittest.TestCase):
         self.assertIn('["Cel_Slingers"]={recruitment_cost=280,', lua)
         self.assertIn('["Cel_Youths"]={recruitment_cost=320,', lua)
         self.assertIn('[0]=2,', lua)
+        for name in ("rome", "gaul", "punic", "greek", "3c", "emperor", "invasion"):
+            self.assertIn(f'["main_{name}"]={{', lua)
+        for prefix in ("gaul", "pun", "pel", "3c", "emp", "inv"):
+            self.assertRegex(lua, rf'\["{prefix}_\w+"\]="\w+"')

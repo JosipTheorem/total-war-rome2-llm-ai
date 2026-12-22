@@ -96,7 +96,7 @@ function CM:get_local_faction()
     return ""
 end
 
-local saved = {}
+local saved = B.saved or {}
 function CM:get_saved_value(key) return saved[key] end
 function CM:set_saved_value(key, value) saved[key] = value end
 
@@ -108,6 +108,7 @@ local ui = dofile(B.dir .. "/lua/ui.lua")
 function CM:rome2_settlement_address(region)
     local key = ui.settlement_keys()[region]
     if not key then return nil end
+    if key == "" then return "settlement:" .. region end
     return "settlement:" .. region .. ":" .. key
 end
 
@@ -267,7 +268,7 @@ function M.install(reader_dir, writer_dir)
     -- campaign_name is a predicate in ROME II. Preserve the unknown marker on unrecognised maps.
     local model = B.game_interface:model()
     for _, key in ipairs({ "main_rome", "main_emperor", "main_gaul", "main_greek", "main_punic",
-                           "main_invasion", "prologue_01", "prologue_02", "prologue_03" }) do
+                           "main_invasion", "main_3c", "prologue_01", "prologue_02", "prologue_03" }) do
         local ok, matches = pcall(function() return model:campaign_name(key) end)
         if ok and matches then cm_instance.name = key; break end
     end

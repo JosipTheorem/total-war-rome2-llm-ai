@@ -1,46 +1,48 @@
-# total-war-rome2-llm-ai
+# ROME II LLM AI
 
-Port of the ATTILA LLM AI project (`C:\Users\dujme\Desktop\total_war_smart_ai`) to **Total War: ROME II**.
-The human plays their own faction; LLMs (claude / codex / agy / Ollama) play selected rival AI factions.
+You play your own faction. Assign selected rivals to Codex, Claude, agy or Ollama.
+This Windows development build uses the ATTILA launcher and campaign protocol.
+Battle automation is outside the port.
 
-The campaign watcher runs the ATTILA reader/writer protocol through a ROME II Lua bridge.
-The single-, two- and three-faction five-turn runs completed with Codex Luna low. Movement, local
-settlement recruitment and raising a new army have live readbacks. Reinstall the pack
-after updating to enable real recruitment charges. Some late deliveries can escape billing. See the [capability
-matrix](docs/agents/rome2/capability_matrix.md) for limits. This is a development build.
+## Start a campaign
 
-## Play with rival courts
+1. Extract the entire ZIP. Keep the executable, Uninstall.exe and _internal together.
+   Start Steam and sign in to your AI provider through its CLI. For local models run Ollama.
+2. With ROME II closed, run **ROME II LLM AI.exe**. Check the game folder in Settings
+   and use **Fix / Install Bridge**. Repeat this step after updating or switching between
+   the source checkout and an installed build. The app builds the pack from your local game.
+3. Pick a current, unmodded campaign save. **Play** backs up saves and scripts and loads a
+   disposable copy. The app supplies its own mod list. A campaign launched directly from
+   Steam won't have the bridge. Save progress under a fresh name outside the llm_test_ prefix.
+4. The starter profile uses the Aedui with Codex Luna low. For other campaigns, scan the
+   running bridge game and select living rival factions. Remove any unavailable entries.
+   The launcher rejects the human faction. Save a separate profile for each campaign.
+5. Attach to the running campaign if necessary. Wait until the watcher is ready before
+   ending your turn. Use **Campaign Feed** for decisions, **F9** for court chat and
+   the main window for peace offers. Use windowed or borderless mode for chat.
+   Respond to campaign dialogs yourself. Stop the watcher before switching campaigns.
 
-Use Windows, Python 3.11+ with Tkinter, Steam, and a signed-in Codex CLI. Run these commands
-from the repository root. Start with ROME II closed and a separate test save.
+Profiles, chat, backups and memory live under %LOCALAPPDATA%\ROME II LLM AI.
+To remove the bridge, close the game and launcher and run Uninstall.exe. Keep your
+backups and personal data. Normal Steam launches omit the bridge mod list.
 
-```powershell
-python bridge/install.py --install
-python game_controler/launch_rome2.py --list-saves
-python -m campaign_data.launcher.rome2 --save "Arverni_test.save" --list-factions
-python -m campaign_data.launcher.rome2 --profile gaul --factions rom_aedui rom_sequani
-```
+## Compatibility
 
-Replace the filename and rivals with yours. The first launcher command backs up your
-campaign data and loads a disposable copy with the bridge enabled. The second attaches
-to the running game. Use a distinct profile per campaign. The companion remembers the
-factions, model, court messages and memory under `campaign_data/launcher/profiles/rome2`.
-On the next launch use `--save "your.save" --profile gaul`. Save your progress in game
-under a fresh name outside the `llm_test_` prefix. Loading the original again starts a
-new copy. The bridge overrides the campaign script entry point, so avoid other script mods.
+Grand Campaign on Steam has live readbacks. Other campaign databases are supported
+where stock tables provide the relevant keys. DLC play and arbitrary mod compatibility
+remain unverified. An older Caesar in Gaul save exited before the campaign loaded.
+Use a fresh save made on your current build.
 
-The default is Codex `gpt-6-luna` with low reasoning. Override it with `--agent`, `--model`
-and `--thinking`. Append `--check` to validate your selection without model calls.
-Wait for the watcher to arm before ending your turn. **F9** opens the selected court's chat.
-Messages are dialogue. The companion has separate buttons for pending peace offers.
-Use windowed or borderless mode for the overlay. Handle game dialogs yourself during play.
-Stop the watcher before switching campaigns. To remove the bridge, close ROME II and run
-`python bridge/install.py --uninstall`.
+Recruitment is instant at eligible settlements and charges stock prices on delivery.
+Late deliveries can escape billing. The game manages construction. AI trade and peace
+use simplified rules. Incoming native AI negotiations, fine-grained army management
+and siege orders remain incomplete. Acknowledged attacks may have no effect.
 
-The companion and peace controls are experimental. Recruitment uses an instant settlement
-grant with a session-only AI budget. The game treasury remains under native control. Native
-AI also handles construction. Full treaty negotiation, army management and sieges remain
-incomplete. Battle control is outside this port.
+## Source and build
+
+See BUILD_COMMANDS.txt for the Windows release build. Run the desktop app from the
+repo with the build environment's Python and `attila_llm_ai.py`. The smaller Tk
+companion remains available with `python -m campaign_data.launcher.rome2 --help`.
 
 ## Docs
 

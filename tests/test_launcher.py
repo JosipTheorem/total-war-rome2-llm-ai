@@ -33,7 +33,7 @@ def candidate_state(player: str, *factions: str) -> dict:
 class ProfileTests(unittest.TestCase):
     def test_preset_and_per_faction_inheritance_do_not_mutate_legacy_defaults(self) -> None:
         original = dict(config.FACTION_AI)
-        raw = profiles.builtin_profile()
+        raw = profiles.builtin_profile("mk1212")
         raw["ai"] = {"agent": "agy", "model": "global-model", "thinking": "low"}
         raw["factions"]["mk_fact_venice"] = {"model": None}
         raw["factions"]["mk_fact_milan"] = {"inherit_global": True, "thinking": "high"}
@@ -765,26 +765,17 @@ class LauncherPresentationTests(unittest.TestCase):
     def test_active_mods_mismatch_warnings_and_memory_reset(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            # Vanilla (no used_mods.txt)
-            v_info = profiles.describe_active_mods(root)
-            self.assertTrue(v_info["is_vanilla"])
-            self.assertEqual(v_info["mod_family"], "vanilla")
-
-            # MK 1212 AD used_mods.txt
-            (root / "used_mods.txt").write_text('mod "1-1212scripts.pack";\nmod "1212models1.pack";\n', encoding="utf-8")
-            mk_info = profiles.describe_active_mods(root)
-            self.assertFalse(mk_info["is_vanilla"])
-            self.assertEqual(mk_info["mod_family"], "mk1212")
-            self.assertIn("MK 1212 AD", mk_info["summary"])
-
-            # Cross-mod save warning fires for LOTR / true ERE saves, NOT for MK 1212 or substring 'ere' (Hereford/Nuremberg)
-            warn = profiles.save_mod_mismatch_warning("Gondor.save", "mk1212", "mk1212")
-            self.assertIsNotNone(warn)
-            self.assertIn("LOTR", warn or "")
-            self.assertIsNotNone(profiles.save_mod_mismatch_warning("ERE_Turn5.save", "mk1212", "mk1212"))
-            self.assertIsNone(profiles.save_mod_mismatch_warning("Hereford.save", "mk1212", "mk1212"))
-            self.assertIsNone(profiles.save_mod_mismatch_warning("Nuremberg.save", "mk1212", "mk1212"))
-            self.assertIsNone(profiles.save_mod_mismatch_warning("Kingdom of England 1212 AD .save", "mk1212", "mk1212"))
+            from bridge import install
+            self.assertFalse(profiles.describe_active_mods(root)["exists"])
+            (root / "used_mods.txt").write_text('mod "other.pack";', encoding="utf-8")
+            self.assertFalse(profiles.describe_active_mods(root)["exists"])
+            mod_list = root / install.MOD_LIST_NAME
+            mod_list.write_text(install.mod_list_text(), encoding="utf-8")
+            info = profiles.describe_active_mods(root)
+            self.assertTrue(info["exists"])
+            self.assertEqual(info["packs"], [install.PACK_NAME])
+            mod_list.write_text('mod "other.pack";', encoding="utf-8")
+            self.assertFalse(profiles.describe_active_mods(root)["exists"])
 
             # Memory read & reset
             mem_dir = profiles.memory_dir("custom", base=root)
@@ -1106,8 +1097,8 @@ class LauncherPresentationTests(unittest.TestCase):
             by_label = {c["label"]: c for c in checks}
             self.assertIn("Selected save", by_label)
             self.assertFalse(by_label["Selected save"]["ok"])
-            self.assertIn("Writer DLL", by_label)
-            self.assertIn("Reader and writer campaign scripts", by_label)
+            self.assertIn("ROME II bridge", by_label)
+            self.assertFalse(by_label["ROME II and Steam App ID"]["ok"])
 
     def test_preflight_checks_ollama_server_and_installed_models(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -1267,7 +1258,7 @@ class PackagingAndPathsTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             data_dir = Path(td) / "user_data"
-            with mock.patch.dict(os.environ, {"ATTILA_AI_DATA_DIR": str(data_dir)}):
+            with mock.patch.dict(os.environ, {"ROME2_AI_DATA_DIR": str(data_dir)}):
                 prompts = app_paths.prompt_dir()
                 self.assertEqual(prompts, data_dir.resolve() / "prompts")
                 target = prompts / config.UNIVERSAL_PROMPT_NAME
@@ -1284,17 +1275,17 @@ class PackagingAndPathsTests(unittest.TestCase):
 
         with mock.patch.object(sys, "frozen", True, create=True), \
              mock.patch.object(sys, "_MEIPASS", r"C:\bundle\_internal", create=True), \
-             mock.patch.object(sys, "executable", r"C:\bundle\ATTILA LLM AI.exe"):
+             mock.patch.object(sys, "executable", r"C:\bundle\ROME II LLM AI.exe"):
             self.assertTrue(app_paths.is_frozen())
             self.assertEqual(app_paths.bundle_root(), Path(r"C:\bundle\_internal").resolve())
-            self.assertEqual(app_paths.worker_command(), [r"C:\bundle\ATTILA LLM AI.exe", "--worker"])
+            self.assertEqual(app_paths.worker_command(), [r"C:\bundle\ROME II LLM AI.exe", "--worker"])
 
     def test_builtin_vanilla_profiles_one_faction_one_app_each(self) -> None:
         self.assertEqual(list(app.BUILTIN_PROFILES), ["vanilla-agy", "vanilla-codex", "vanilla-claude", "vanilla-ollama"])
-        self.assertEqual(app.DEFAULT_PROFILE, "vanilla-agy")
+        self.assertEqual(app.DEFAULT_PROFILE, "vanilla-codex")
         expected = {
             "vanilla-agy": ("agy", "gemini-4-hydrogen-low", "low"),
-            "vanilla-codex": ("codex", "gpt-6.1-terra", "medium"),
+            "vanilla-codex": ("codex", "gpt-6-luna", "low"),
             "vanilla-claude": ("claude", "sonnet", "medium"),
             "vanilla-ollama": ("ollama", "qwen3.5:9b", "none"),
         }
@@ -1304,48 +1295,37 @@ class PackagingAndPathsTests(unittest.TestCase):
                 self.assertEqual(resolved.name, name)
                 self.assertTrue(resolved.allow_vanilla)
                 self.assertIsNone(resolved.player)
-                self.assertEqual([f.key for f in resolved.factions], ["att_fact_western_roman_empire"])
+                self.assertEqual([f.key for f in resolved.factions], ["rom_aedui"])
                 f = resolved.factions[0]
                 self.assertEqual((f.ai.agent, f.ai.model, f.ai.thinking), ai)
                 self.assertEqual(f.prompt.name, app.config.UNIVERSAL_PROMPT_NAME)
 
-    def test_perform_uninstall_removes_everything_and_only_owned_twase(self) -> None:
-        import tkinter as tk
+    def make_bridge(self, game):
+        from tools.rome2_pack import build_pack_bytes
+        install = worker.install
+        (game / "data").mkdir(parents=True, exist_ok=True)
+        (game / "Rome2.exe").touch()
+        pack = game / "data" / install.PACK_NAME
+        pack.write_bytes(build_pack_bytes({install.OWNER_MARKER_PATH: install.OWNER_MARKER_TEXT}))
+        (game / install.MOD_LIST_NAME).write_text(install.mod_list_text(), encoding="utf-8")
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(install, "is_rome2_running", return_value=False).start()
+        mock.patch.object(install, "status", return_value={}).start()
+        return pack
+
+    def test_perform_uninstall_keeps_foreign_mods_and_save_backups(self):
         from campaign_data.launcher import uninstall_app
-
         with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            game = root / "game"
-            (game / "data" / "campaigns" / "main_attila").mkdir(parents=True)
-            (game / "empire.retail.dll").write_bytes(b"FAKE")
-            bundle = root / "bundle"
-            (bundle / "TWASE").mkdir(parents=True)
-            (bundle / "winmm.dll").write_bytes(b"TWASE")
-            (bundle / "TWASE" / "TWASE.dll").write_bytes(b"TWASE")
-            (bundle / "TWASE" / "config.ini").write_text("auto_load_mods = true\n", encoding="utf-8")
-            worker.install.install_twase(game, bundle_dir=bundle, check_running=False)
-
-            ipc_data = root / "appdata"
-            plan = worker.install.plan_install(game, check_running=False, with_state_reader=True)
-            worker.install.apply_install(plan, require_engine_sha=False, repo_root=ipc_data)
-
-            out = uninstall_app.perform_uninstall(game, data_dir=ipc_data, check_running=False)
-            self.assertEqual(len(out["removed_bridge"]), 3)
-            self.assertEqual(len(out["removed_twase"]), 3)
-            self.assertEqual(out["twase_kept"], [])
-            self.assertEqual(out["removed_appdata"], str(ipc_data))
-            self.assertFalse(ipc_data.exists())
-            self.assertFalse((game / "state_writer.dll").exists())
-            self.assertFalse((game / "winmm.dll").exists())
-            self.assertFalse((game / "TWASE").exists())
-
-        tk_root = tk.Tk()
-        tk_root.withdraw()
-        try:
-            ui = uninstall_app.UninstallApp(tk_root, headless=True)
-            self.assertFalse(ui.keep_var.get())
-        finally:
-            tk_root.destroy()
+            game, data = Path(td) / "game", Path(td) / "data"
+            pack = self.make_bridge(game)
+            (data / "backups").mkdir(parents=True)
+            (data / "backups" / "test.save").write_bytes(b"save")
+            other = game / "data" / "other.pack"
+            other.write_bytes(b"third party")
+            uninstall_app.perform_uninstall(game, keep_personal=False, data_dir=data, check_running=False)
+            self.assertFalse(pack.exists())
+            self.assertEqual(other.read_bytes(), b"third party")
+            self.assertEqual((data / "backups" / "test.save").read_bytes(), b"save")
 
     def test_perform_uninstall_keep_personal_and_profile_game_roots(self) -> None:
         from campaign_data.launcher import uninstall_app
@@ -1359,8 +1339,7 @@ class PackagingAndPathsTests(unittest.TestCase):
             (other_game / "winmm.dll").write_bytes(b"FOREIGN")
             (other_game / "TWASE" / "TWASE.dll").write_bytes(b"FOREIGN")
             data = root / "appdata"
-            plan = worker.install.plan_install(other_game, check_running=False, with_state_reader=True)
-            worker.install.apply_install(plan, require_engine_sha=False, repo_root=data)
+            self.make_bridge(other_game)
             (data / "launcher" / "profiles").mkdir(parents=True)
             (data / "launcher" / "profiles" / "mine.json").write_text(
                 json.dumps({"game_root": str(other_game)}), encoding="utf-8"
@@ -1376,9 +1355,9 @@ class PackagingAndPathsTests(unittest.TestCase):
                 missing_game, keep_personal=True, data_dir=data, check_running=False
             )
             self.assertEqual(out["game_roots"], [str(other_game.resolve())])
-            self.assertEqual(len(out["removed_bridge"]), 3)
+            self.assertEqual(len(out["removed_bridge"]), 2)
             self.assertEqual(out["removed_twase"], [])
-            self.assertEqual(out["twase_kept"], [str(other_game.resolve())])
+            self.assertEqual(out["twase_kept"], [])
             self.assertTrue((other_game / "winmm.dll").is_file())
             self.assertTrue((data / "launcher" / "profiles" / "mine.json").is_file())
             self.assertTrue((data / "launcher" / "sessions" / "mine").is_dir())
@@ -1422,17 +1401,17 @@ class PackagingAndPathsTests(unittest.TestCase):
             # Program extracted *as* the data folder: only data entries go, executables stay for post-exit cleanup.
             shared = Path(td) / "shared"
             (shared / "_internal").mkdir(parents=True)
-            (shared / "ATTILA LLM AI.exe").write_bytes(b"")
+            (shared / "ROME II LLM AI.exe").write_bytes(b"")
             (shared / "launcher" / "profiles").mkdir(parents=True)
             (shared / "cache").mkdir()
             uninstall_app._remove_data_dir(shared, False, protect=shared)
-            self.assertTrue((shared / "ATTILA LLM AI.exe").is_file())
+            self.assertTrue((shared / "ROME II LLM AI.exe").is_file())
             self.assertTrue((shared / "_internal").is_dir())
             self.assertFalse((shared / "launcher").exists())
             self.assertFalse((shared / "cache").exists())
             # Program extracted *inside* the data folder: it is skipped, everything else removed.
             data = Path(td) / "data"
-            app_dir = data / "ATTILA LLM AI"
+            app_dir = data / "ROME II LLM AI"
             (app_dir / "_internal").mkdir(parents=True)
             (data / "prompts").mkdir()
             kept = uninstall_app._remove_data_dir(data, False, protect=app_dir)
@@ -1448,77 +1427,42 @@ class PackagingAndPathsTests(unittest.TestCase):
             folder.mkdir()
             self.assertFalse(uninstall_app.is_app_install_dir(folder))
             (folder / "_internal").mkdir()
-            (folder / "ATTILA LLM AI.exe").write_bytes(b"")
+            (folder / "ROME II LLM AI.exe").write_bytes(b"")
             (folder / "Uninstall.exe").write_bytes(b"")
             self.assertTrue(uninstall_app.is_app_install_dir(folder))
 
-    def test_legacy_writer_needs_confirmation_and_survives_failure(self):
+    def test_foreign_pack_and_list_cannot_be_overwritten(self):
         with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            game = root / "game"
-            game.mkdir()
-            (game / "Attila.exe").touch()
-            engine = game / "empire.retail.dll"
-            engine.write_bytes(b"fixture")
-            dll = game / "state_writer.dll"
-            current = worker.install.DLL_SOURCE.read_bytes()
-            old = current + b"test older build"
-            dll.write_bytes(old)
-            sw = worker.SessionWorker(lambda *a, **kw: None, data_dir=root / "launcher")
-            bundle = root / "bundle"
-            (bundle / "TWASE").mkdir(parents=True)
-            for name in ("winmm.dll", "TWASE/TWASE.dll", "TWASE/config.ini"):
-                (bundle / name).write_bytes(b"")
-            with mock.patch.object(worker.install, "is_attila_running", return_value=False), \
-                 mock.patch.object(worker.install, "twase_bundle_dir", return_value=bundle), \
-                 mock.patch.object(worker.install, "EXPECTED_ENGINE_SHA256", worker.install.file_sha256(engine)), \
-                 mock.patch.dict("os.environ", {"ATTILA_AI_DATA_DIR": str(root / "data")}), \
-                 mock.patch.object(worker, "_confirm_writer_backup", return_value=False) as confirm:
-                with self.assertRaisesRegex(RuntimeError, "cancelled"):
-                    sw._setup_action("install", None, game_root=game)
-                self.assertEqual(dll.read_bytes(), old)
-                self.assertFalse((game / "TWASE").exists())
-                confirm.return_value = True
-                with mock.patch.object(worker.install, "apply_install", side_effect=OSError("disk full")):
-                    with self.assertRaisesRegex(OSError, "disk full"):
-                        sw._setup_action("install", None, game_root=game)
-                self.assertEqual(dll.read_bytes(), old)
-                sw._setup_action("install", None, game_root=game)
-                self.assertEqual(confirm.call_args.args[1].read_bytes(), old)
-                self.assertEqual(dll.read_bytes(), current)
-                dll.write_bytes(b"unrelated mod")
-                confirm.reset_mock()
-                with self.assertRaisesRegex(RuntimeError, "Unrecognized DLL"):
-                    sw._setup_action("install", None, game_root=game)
-                confirm.assert_not_called()
-                self.assertEqual(dll.read_bytes(), b"unrelated mod")
+            game = Path(td)
+            pack = self.make_bridge(game)
+            mod_list = game / worker.install.MOD_LIST_NAME
+            mod_list.write_bytes(b"other")
+            with self.assertRaises(RuntimeError):
+                worker.install.install(game)
+            self.assertEqual(mod_list.read_bytes(), b"other")
+            pack.write_bytes(b"other pack")
+            for action in (worker.install.install, worker.install.uninstall):
+                with self.assertRaises(RuntimeError):
+                    action(game)
+                self.assertEqual(pack.read_bytes(), b"other pack")
 
     def test_failed_install_keeps_original_folder(self):
         with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            game = root / "game"
-            game.mkdir()
-            sw = worker.SessionWorker(lambda *a, **kw: None, data_dir=root / "launcher")
-            with mock.patch.object(worker.install, "is_attila_running", return_value=False):
-                with self.assertRaisesRegex(RuntimeError, "Attila.exe"):
-                    sw._setup_action("install", None, game_root=game)
-                self.assertEqual(list(game.iterdir()), [])
-                (game / "Attila.exe").touch()
-                (game / "empire.retail.dll").write_bytes(b"unknown")
-                with self.assertRaisesRegex(RuntimeError, "Unsupported"):
-                    sw._setup_action("install", None, game_root=game)
-                self.assertFalse((game / "TWASE").exists())
-                bundle = root / "bundle"
-                (bundle / "TWASE").mkdir(parents=True)
-                for name in ("winmm.dll", "TWASE/TWASE.dll", "TWASE/config.ini"):
-                    (bundle / name).write_bytes(b"")
-                with mock.patch.object(worker.install, "twase_bundle_dir", return_value=bundle), \
-                     mock.patch.object(worker.install, "EXPECTED_ENGINE_SHA256",
-                                       worker.install.file_sha256(game / "empire.retail.dll")), \
-                     mock.patch.object(worker.install, "apply_install", side_effect=OSError("disk full")):
-                    with self.assertRaisesRegex(OSError, "disk full"):
-                        sw._setup_action("install", None, game_root=game)
-                self.assertEqual({p.name for p in game.iterdir()}, {"Attila.exe", "empire.retail.dll"})
+            game = Path(td)
+            pack = self.make_bridge(game)
+            original = pack.read_bytes()
+            cfg = game / worker.install.IPC_DIR_NAME / "config.lua"
+            cfg.parent.mkdir()
+            cfg.write_bytes(b"original")
+            def fail(root):
+                cfg.write_bytes(b"partial")
+                raise OSError("disk full")
+            with mock.patch.object(worker.install, "build_bridge_pack", return_value=b"replacement"), \
+                    mock.patch.object(worker.install, "install_live_lua", side_effect=fail):
+                with self.assertRaises(OSError):
+                    worker.install.install(game)
+            self.assertEqual(cfg.read_bytes(), b"original")
+            self.assertEqual(pack.read_bytes(), original)
 
     def test_shared_folder_and_custom_override_survive_cleanup(self):
         from campaign_data.launcher import uninstall_app
@@ -1526,7 +1470,7 @@ class PackagingAndPathsTests(unittest.TestCase):
             root = Path(td)
             file = root / "personal.txt"
             file.write_bytes(b"mine")
-            with mock.patch.dict("os.environ", {"ATTILA_AI_DATA_DIR": td}):
+            with mock.patch.dict("os.environ", {"ROME2_AI_DATA_DIR": td}):
                 self.assertIsNone(uninstall_app._isolated_data_dir())
             for keep in (False, True):
                 uninstall_app._remove_data_dir(root, keep)
@@ -1560,9 +1504,7 @@ class PackagingAndPathsTests(unittest.TestCase):
             save_dir = root / "saves"
             save_dir.mkdir()
 
-            plan = worker.install.plan_install(game, check_running=False, with_state_reader=True)
-            worker.install.apply_install(plan, require_engine_sha=False, repo_root=root / "ipc")
-
+            self.make_bridge(game)
             raw = profiles.builtin_profile("mk1212")
             raw["game_root"] = str(game)
             raw["save_dir"] = str(save_dir)
@@ -1576,7 +1518,7 @@ class PackagingAndPathsTests(unittest.TestCase):
             self.assertIn("uninstall_complete", names)
             self.assertIn("preflight", names)
             removed = dict(events)["uninstall_complete"]["removed"]
-            self.assertEqual(len(removed), 3)
+            self.assertEqual(len(removed), 2)
 
 
 if __name__ == "__main__":

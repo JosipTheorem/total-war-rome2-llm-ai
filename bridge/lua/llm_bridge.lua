@@ -167,6 +167,24 @@ local function autoboot_attila()
     log("autoboot attila: " .. tostring(ok2) .. " " .. tostring(res):sub(1, 300))
 end
 
+-- Register before FirstTick so loading an existing save restores the court memory ID.
+local campaign_id_key = "llm_ai_campaign_id"
+B.saved = {}
+add_callback("LoadingGame", function(context)
+    local gi = find_game_interface()
+    local id = gi:load_named_value(campaign_id_key, "", context)
+    B.saved[campaign_id_key] = type(id) == "string" and id ~= "" and id or nil
+    log("campaign slot loaded=" .. tostring(B.saved[campaign_id_key] ~= nil))
+end)
+add_callback("SavingGame", function(context)
+    local id = B.saved[campaign_id_key]
+    if type(id) == "string" and id ~= "" then
+        local gi = B.game_interface or find_game_interface()
+        gi:save_named_value(campaign_id_key, id, context)
+        log("campaign slot saved")
+    end
+end)
+
 add_callback("NewSession", function(context) record_event("NewSession", context) end)
 add_callback("UICreated", function(context)
     record_event("UICreated", context)

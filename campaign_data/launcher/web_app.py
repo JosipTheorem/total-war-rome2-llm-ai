@@ -1,4 +1,4 @@
-"""Modern pywebview (HTML/CSS/JS) desktop launcher and F9 overlay for ATTILA LLM AI.
+"""Modern pywebview (HTML/CSS/JS) desktop launcher and F9 overlay for ROME II LLM AI.
 
 Reuses all backend logic, WorkerClient, profiles, model discovery, and Win32
 overlay helpers from the existing launcher while rendering a modern web UI
@@ -27,7 +27,7 @@ from ai_agent import model_catalog
 from ai_agent.faction_ai import config
 from ai_agent.faction_ai.faction_lore import get_faction_description
 from ai_agent.ollama_agent import client as ollama_client
-from game_controler.start_game_continue.launch_continue import is_attila_running
+from game_controler.rome2_paths import is_rome2_running as is_attila_running
 
 from . import app as tk_app
 from . import overlay as overlay_mod
@@ -238,7 +238,7 @@ class WebLauncherController:
         self.status = ""
         self.status_tone = "muted"
         self.choice_status = (
-            "Tip: Open Attila (any mod!) and click 'Scan Running Game' to load its exact faction list."
+            "Tip: Open ROME II with the bridge and click 'Scan Running Game' to load its exact faction list."
         )
         self.readiness = "Checking setup…"
         self.readiness_tone = "neutral"
@@ -255,6 +255,8 @@ class WebLauncherController:
 
         self.choices = profiles.cached_factions()
         self.choices_live_scanned = False
+        self.peace_offer = None
+        self.peace_busy = threading.Lock()
         self.scanned_player: str | None = None
         self.scanned_campaign: str | None = None
         self.faction_names = profiles.cached_faction_names()
@@ -820,7 +822,7 @@ class WebLauncherController:
             self.scanned_player = None
             self.scanned_campaign = None
             self.choice_status = (
-                "Attila closed. Open a campaign and click 'Scan Running Game' to inspect live factions."
+                "ROME II closed. Open a campaign and click 'Scan Running Game' to inspect live factions."
             )
         warn = profiles.save_mod_mismatch_warning(
             self.vars["save_name"].strip() or None,
@@ -1051,7 +1053,7 @@ class WebLauncherController:
             return {
                 "ok": False,
                 "error": (
-                    "Open a campaign in Attila and click 'Scan Running Game' first so the launcher "
+                    "Open a campaign in ROME II and click 'Scan Running Game' first so the launcher "
                     "can see the map and factions."
                 ),
             }
@@ -1231,7 +1233,7 @@ class WebLauncherController:
     def get_faction_lore(self, key: str) -> dict[str, Any]:
         with self._lock:
             root_str = self.vars["game_root"].strip()
-            camp = self.scanned_campaign or self.vars["campaign_folder"].strip() or "main_attila"
+            camp = self.scanned_campaign or self.vars["campaign_folder"].strip() or "main_rome"
             lore_enabled = bool(self.vars["include_faction_lore"])
             name = self._faction_name(key)
         desc = get_faction_description(
@@ -1331,7 +1333,7 @@ class WebLauncherController:
     def get_prompt_delete_info(self, filename: str) -> dict[str, Any]:
         with self._lock:
             if self.phase != "idle":
-                return {"ok": False, "error": "Stop ATTILA LLM AI before deleting prompt files."}
+                return {"ok": False, "error": "Stop ROME II LLM AI before deleting prompt files."}
             if filename in profiles.PROTECTED_PROMPTS:
                 return {"ok": False, "error": f"'{filename}' is a built-in prompt and cannot be deleted."}
             referenced = [
@@ -1367,7 +1369,7 @@ class WebLauncherController:
     def delete_prompt(self, filename: str) -> dict[str, Any]:
         with self._lock:
             if self.phase != "idle":
-                return {"ok": False, "error": "Stop ATTILA LLM AI before deleting prompt files."}
+                return {"ok": False, "error": "Stop ROME II LLM AI before deleting prompt files."}
             if filename in profiles.PROTECTED_PROMPTS:
                 return {"ok": False, "error": f"'{filename}' is a built-in prompt and cannot be deleted."}
             referenced = [
@@ -1520,9 +1522,9 @@ class WebLauncherController:
         elif self.check_error:
             label, tone = f"Check error: {self.check_error[:48]}", "warning"
         elif self.attila_running:
-            label, tone = "Ready to attach (Attila open)", "good"
+            label, tone = "Ready to attach (ROME II open)", "good"
         elif not self.vars["save_name"]:
-            label, tone = "Pick a save (or open Attila to attach)", "neutral"
+            label, tone = "Pick a save (or open ROME II to attach)", "neutral"
         else:
             label, tone = "Ready to launch", "good"
         self.readiness = label
@@ -1546,7 +1548,7 @@ class WebLauncherController:
         try:
             raw_root = str(profile.get("game_root") or "").strip()
             if not raw_root:
-                raise ValueError("Choose your Total War: ATTILA folder in Settings first.")
+                raise ValueError("Choose your Total War: ROME II folder in Settings first.")
             bridge_root = Path(raw_root).expanduser().resolve()
         except (OSError, ValueError, TypeError) as exc:
             return {"ok": False, "error": str(exc)}
@@ -1555,16 +1557,16 @@ class WebLauncherController:
                 "ok": True,
                 "title": "Install bridge",
                 "message": (
-                    f"Install/sync the reader, writer and writer DLL for all detected campaigns "
-                    f"(vanilla, DLCs, and active mods) under\n{bridge_root}? Attila must be closed."
+                    f"Install/sync the ROME II bridge pack and campaign scripts "
+                    f"under\n{bridge_root}? ROME II must be closed."
                 ),
             }
         return {
             "ok": True,
             "title": "Uninstall bridge",
             "message": (
-                f"Remove the LLM AI bridge scripts and state_writer.dll from\n"
-                f"{bridge_root}?\n(TWASE is kept so other mods keep working. Attila must be closed.)"
+                f"Remove the LLM AI bridge pack and mod list from\n"
+                f"{bridge_root}?\n(Logs and saves are kept. ROME II must be closed.)"
             ),
         }
 
@@ -1575,14 +1577,14 @@ class WebLauncherController:
             if name in ("start", "attach"):
                 self._refresh_env_indicators_unlocked()
                 if name == "start" and self.attila_running:
-                    msg = "Attila is already running — click 'Attach to Running Game' instead (or close Attila first)."
+                    msg = "ROME II is already running — click 'Attach to Running Game' instead (or close ROME II first)."
                     self._set_status_unlocked(msg, tone="warn")
                     self._notify_change()
                     return {"ok": False, "error": msg}
                 if name == "attach" and not self.attila_running:
                     msg = (
-                        "Attila is not running — open a campaign in Attila first, "
-                        "or pick a save and click 'Play (Launch Attila)'."
+                        "ROME II is not running — open a campaign in ROME II first, "
+                        "or pick a save and click 'Play (Launch ROME II)'."
                     )
                     self._set_status_unlocked(msg, tone="warn")
                     self._notify_change()
@@ -1598,13 +1600,13 @@ class WebLauncherController:
                     if name in ("install", "uninstall"):
                         raw_root = str(profile.get("game_root") or "").strip()
                         if not raw_root:
-                            raise ValueError("Choose your Total War: ATTILA folder in Settings first.")
+                            raise ValueError("Choose your Total War: ROME II folder in Settings first.")
                         Path(raw_root).expanduser().resolve()
                     else:
                         resolved = profiles.resolve_profile(profile)
                         if name == "start" and not resolved.save_name:
                             raise ValueError(
-                                "Select a Save game before launching Attila (or open Attila and use Attach)."
+                                "Select a Save game before launching ROME II (or open ROME II and use Attach)."
                             )
                     command = {"cmd": name, "profile": profile}
                 self.client.send(command)
@@ -1628,7 +1630,7 @@ class WebLauncherController:
                 self.feed_events.clear()
                 self.active_tab = "live"
             elif name == "scan":
-                self.choice_status = "Reading factions from the running Attila campaign…"
+                self.choice_status = "Reading factions from the running ROME II campaign…"
             self._set_status_unlocked("")
             self._recompute_readiness_unlocked()
             state = self._build_state_unlocked()
@@ -1764,6 +1766,35 @@ class WebLauncherController:
         self._notify_change()
         return {"ok": True, "state": state}
 
+    def poll_peace(self, offer_id: str = "", decision: str = "") -> dict[str, Any]:
+        from bridge.client import request
+        if not self.peace_busy.acquire(blocking=False):
+            return {"ok": False, "error": "Checking offers. Try again shortly."}
+        try:
+            with self._lock:
+                if self.phase not in ("watching", "paused") or self.closing:
+                    return {"ok": False, "error": "No active campaign."}
+                root = Path(self.vars["game_root"])
+                player = self.scanned_player
+                pending = self.peace_offer
+                if decision and (decision not in ("accept", "decline") or not pending
+                                 or pending["id"] != offer_id or pending["target"] != player):
+                    return {"ok": False, "error": "Offer unavailable."}
+            args = f"id={offer_id};decision={decision}" if decision else ""
+            data = request("peace_offers", args, timeout_s=4, game_root=root)
+            offer = next((o for o in data.get("offers", []) if o["target"] == player), None)
+            with self._lock:
+                if player != self.scanned_player or self.phase not in ("watching", "paused"):
+                    return {"ok": False, "error": "Campaign changed."}
+                if offer != self.peace_offer:
+                    self.peace_offer = offer
+                    self._notify_change()
+            return {"ok": bool(data.get("ok")), "error": data.get("error")}
+        except (OSError, TimeoutError) as exc:
+            return {"ok": False, "error": str(exc)}
+        finally:
+            self.peace_busy.release()
+
     def poll_chat_once(self) -> None:
         with self._lock:
             if self.closing or self.phase not in ("watching", "paused") or not self.active_courts:
@@ -1897,7 +1928,7 @@ class WebLauncherController:
                 (f"Treaty offer {verdict}.", *payments, str(record.get("reason") or ""))
             ).strip()
         if event == "popup_wait":
-            return title or "Attila needs your input", "Respond to the open prompt in Attila to continue."
+            return title or "ROME II needs your input", "Respond to the open prompt in ROME II to continue."
         if event == "session":
             phase = record.get("phase")
             if phase == "idle" and record.get("status") == "error":
@@ -1913,11 +1944,11 @@ class WebLauncherController:
             err_text = str(record.get("error") or "Unknown error").strip()
             return title or "LLM AI needs attention", err_text[:500]
         return {
-            "save_backed_up": ("Save backed up", "A backup was made before launching Attila."),
+            "save_backed_up": ("Save backed up", "A backup was made before launching ROME II."),
             "install_complete": ("Bridge installed", "The launcher is checking your setup again."),
-            "uninstall_complete": ("Bridge removed", "Bridge scripts and DLL were removed cleanly."),
+            "uninstall_complete": ("Bridge removed", "Bridge pack and mod list were removed cleanly."),
             "recovered": ("Controls restored", "LLM AI released the controls it held."),
-            "worker_exit": ("Companion disconnected", "Check Attila before starting another session."),
+            "worker_exit": ("Companion disconnected", "Check ROME II before starting another session."),
         }.get(event, ("", ""))
 
     def _record_feed_unlocked(self, record: dict[str, Any]) -> None:
@@ -1944,6 +1975,8 @@ class WebLauncherController:
     def _handle_session_unlocked(self, record: dict[str, Any]) -> bool:
         previous = self.phase
         self.phase = record.get("phase", "idle")
+        if self.phase == "idle":
+            self.peace_offer = None
         self._pending_control = None
         if self.phase != "watching":
             self.turn_faction = None
@@ -1968,7 +2001,7 @@ class WebLauncherController:
                 tok in reason_low
                 for tok in ("popup", "battle", "dilemma", "diplomacy", "prompt", "warning")
             ):
-                self._set_status_unlocked("Check Attila for a prompt before resuming.", tone="warn")
+                self._set_status_unlocked("Check ROME II for a prompt before resuming.", tone="warn")
             else:
                 self._set_status_unlocked(f"Paused: {reason_text}", tone="warn")
         elif record.get("status") == "error" and previous != "checking":
@@ -2101,7 +2134,7 @@ class WebLauncherController:
                 self.awaiting_reply.difference_update(dead)
                 if record.get("all_eliminated"):
                     self._set_status_unlocked(
-                        "All LLM factions have been eliminated — stopping ATTILA LLM AI.", tone="warn"
+                        "All LLM factions have been eliminated — stopping ROME II LLM AI.", tone="warn"
                     )
                 elif dead:
                     self._set_status_unlocked(
@@ -2124,7 +2157,7 @@ class WebLauncherController:
                 self.pending_message = None
                 err_msg = str(record.get("error") or "Unknown error").strip()
                 if self.setup_request == "scan":
-                    self.choice_status = "Open a campaign in Attila, then click 'Scan Running Game' again."
+                    self.choice_status = "Open a campaign in ROME II, then click 'Scan Running Game' again."
                     self._set_status_unlocked(f"Scan failed: {err_msg[:140]}", tone="error")
                 elif self.setup_request in ("check", "install", "uninstall"):
                     if self.setup_request == "check" or self.checked_profile != self.check_profile:
@@ -2261,7 +2294,7 @@ class WebLauncherController:
         text, tone = PHASE_LABELS.get(self.phase, PHASE_LABELS["idle"])
         if self.phase == "watching":
             if self.popup_waiting:
-                text, tone = "Attila needs your input", "warning"
+                text, tone = "ROME II needs your input", "warning"
             elif self.thinking_faction:
                 text, tone = f"{self._faction_name(self.thinking_faction)} is thinking…", "busy"
             elif self.turn_faction:
@@ -2401,6 +2434,7 @@ class WebLauncherController:
             "version": self._state_version,
             "phase": self.phase,
             "phase_label": phase_text,
+            "peace_offer": self.peace_offer,
             "phase_tone": phase_tone,
             "turn_display": self.turn_display,
             "session_error": self.session_error,
@@ -2490,7 +2524,7 @@ class WebLauncherController:
             "council_warning": COUNCIL_WARNING,
             "agents": list(profiles.AGENTS),
             "imperial_modes": list(profiles.MODES),
-            "construction_modes": list(config.CONSTRUCTION_MODES),
+            "construction_modes": ["native"],
             "turn_planning_modes": list(config.TURN_PLANNING_MODES),
             "overlay_hotkeys": list(overlay_mod.OVERLAY_HOTKEYS),
             "ollama_context_choices": list(profiles.OLLAMA_CONTEXT_CHOICES.keys()),
@@ -2550,6 +2584,9 @@ class _WebJsApi:
     def __init__(self, controller: WebLauncherController, *, on_confirm_close: Callable[[], None]) -> None:
         self._c = controller
         self._on_confirm_close = on_confirm_close
+
+    def decide_peace(self, offer_id: str, decision: str) -> dict[str, Any]:
+        return self._c.poll_peace(offer_id, decision)
 
     def get_static_config(self) -> dict[str, Any]:
         return self._c.get_static_config()
@@ -2859,7 +2896,7 @@ def run_web_launcher(*, debug: bool = False) -> None:
     api = _WebJsApi(controller, on_confirm_close=do_confirm_close)
 
     main_window = webview.create_window(
-        "ATTILA LLM AI",
+        "ROME II LLM AI",
         url=index_url,
         js_api=api,
         width=1180,
@@ -2869,7 +2906,7 @@ def run_web_launcher(*, debug: bool = False) -> None:
         text_select=True,
     )
     overlay_window = webview.create_window(
-        "ATTILA LLM AI — Diplomatic Court",
+        "ROME II LLM AI — Diplomatic Court",
         url=overlay_url,
         js_api=api,
         width=520,
@@ -2963,8 +3000,9 @@ def run_web_launcher(*, debug: bool = False) -> None:
                     controller.poll_chat_once()
                 if now - last_attila_poll >= 3.0:
                     last_attila_poll = now
+                    threading.Thread(target=controller.poll_peace, daemon=True).start()
                     threading.Thread(
-                        target=controller.poll_attila_status_once, name="poll-attila", daemon=True
+                        target=controller.poll_attila_status_once, name="poll-rome2", daemon=True
                     ).start()
 
                 cur_ver = controller.state_version()
@@ -3026,7 +3064,7 @@ def main() -> None:
         if sys.platform == "win32" and app_paths.is_frozen():
             ctypes.windll.user32.MessageBoxW(
                 None, f"{problem}\n\nThe classic interface will open instead.",
-                "ATTILA LLM AI - Compatibility mode", 0x30,
+                "ROME II LLM AI - Compatibility mode", 0x30,
             )
         tk_app.main()
         return

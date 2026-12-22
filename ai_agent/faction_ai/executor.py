@@ -1452,7 +1452,7 @@ def validate_orders(
                 rejected.append({"order": order, "reason": f"army {cqi} is already at {destination}"})
                 continue
             join_city = bool(target_city and start and math.dist(start, destination) <= 6)
-            if join_city and str(own_key).startswith("rom_"):
+            if join_city and str(own_key).startswith(config.ROME2_FACTION_PREFIXES):
                 occupant = next((other for other, info in own_armies.items()
                                  if other != cqi and info.get("in_settlement") and not info.get("is_navy")
                                  and info.get("region_key") == target_city and other not in moved_cqis), None)
@@ -1471,7 +1471,7 @@ def validate_orders(
                         rejected.append({"order": order, "reason": f"Land destination {destination} is blocked. The terrain map shows no nearby passable approach."})
                         continue
                     routed_waypoints = [fallback]
-            if terrain_map is None and land_army and start and str(own_key).startswith("rom_"):
+            if terrain_map is None and land_army and start and str(own_key).startswith(config.ROME2_FACTION_PREFIXES):
                 # Long Rome II field moves can return success without leaving the town.
                 # Dispatch a short approach and retain the original goal for the next turn.
                 step = _rome2_approach(start, destination)
@@ -1558,7 +1558,7 @@ def validate_orders(
             if support_error:
                 rejected.append({"order": order, "reason": support_error})
                 continue
-            if (terrain_map is None and str(own_key).startswith("rom_") and rc_check
+            if (terrain_map is None and str(own_key).startswith(config.ROME2_FACTION_PREFIXES) and rc_check
                     and not already_besieging_target and not army.get("is_navy") and not army.get("is_at_sea")
                     and _is_number(army.get("x")) and _is_number(army.get("y"))):
                 start_xy = (round(army["x"]), round(army["y"]))

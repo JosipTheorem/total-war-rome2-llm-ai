@@ -21,12 +21,12 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Player peace offer | emulated | Queue tested for decline, acceptance and replay rejection |
 | AI proposals | partial | Attitude rule for single-term peace or trade without payments. No native negotiation |
 | Incoming AI offers and native diplomacy lock | stub | No interception |
-| Settlement recruitment | partial | Real DB price debits verified. 24/26 charged in luna7. Two late deliveries missed the first retry window |
+| Settlement recruitment | partial | Real DB price debits verified. Iceni 9/9 delivered and billed after switching to faction transitions. Field recruitment unverified |
 | Raise army | partial | Carnutes 572 with explicit levy and Slingers cost 490. General automatic |
 | Siege detection | partial | Negative readback verified. Positive case and siege orders outstanding |
 | Construction, repair, merge, transfer, disband and general selection | stub | Native construction left to game AI |
 | Popup handling | partial | Test watcher declined and dismissed a negotiation reply. Observer dismissed info events |
-| Launcher and F9 | partial | Live profile validation passed. Interactive companion untested |
+| Launcher and F9 | partial | Windows worker installed, launched, attached, watched and cleaned up. F9 tested programmatically only |
 
 ## B. ROME II command layer and UI checks (human faction, earlier work)
 
@@ -40,7 +40,7 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, `rom_arverni`). Raw 
 |---|---|---|---|---|
 | Read | Full campaign snapshot | `client.py state` | pass | 115 factions, 173 regions, 60 ms in game |
 | Read | API discovery | `client.py api` | pass | `research/rome2/dumps/api.json` |
-| Read | Settlement addresses | generated from `campaign_map_settlements` | pass | 172/173 regions keyed |
+| Read | Settlement addresses | generated from `campaign_map_settlements` | pass | 684 stock records indexed offline. 172/173 regions keyed in earlier live check |
 | Turn | End turn and wait for next player turn | `cmd end_turn` -> `end_turn(true)` | pass | turn 1 -> 2, `is_player_turn` true |
 | Turn | Turn events | `client.py events` | pass | FactionTurnStart/End recorded |
 | Move | Move army | `cmd move cqi,x,y` -> `move_to` | pass | cqi 71 (198,450) -> (196,448) exactly |

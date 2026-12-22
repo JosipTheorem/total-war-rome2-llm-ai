@@ -39,7 +39,8 @@ from game_controler.rome2_paths import (  # noqa: E402
 DISPOSABLE_PREFIX = "llm_test_"
 LAST_LAUNCH_FILE = "last_launch.json"
 STALE_IPC_FILES = ("request.txt", "response.json", "response.json.tmp", "trace.txt")
-BACKUP_ROOT = REPO_ROOT / "backups"
+import app_paths
+BACKUP_ROOT = app_paths.data_root() / "backups"
 
 
 def build_launch_command(game_root: Path, save_name: str) -> list[str]:
@@ -92,6 +93,27 @@ def restore_user_data(backup: Path) -> list[str]:
         if disposable.is_file() and not (backup / "save_games" / name).exists():
             disposable.unlink()
             restored.append(f"removed {disposable}")
+    # Steam may finish syncing preferences shortly after the game process exits.
+    if manifest.is_file():
+        import hashlib
+        names = json.loads(manifest.read_text(encoding="utf-8")).get("files", [])
+        for attempt in range(3):
+            if names:
+                time.sleep(1)
+            mismatched = []
+            for name in names:
+                source = (backup / name).resolve()
+                dest = (user_data_dir() / name).resolve()
+                if not source.is_relative_to(backup.resolve()) or not dest.is_relative_to(user_data_dir().resolve()):
+                    raise ValueError("Invalid backup manifest path")
+                if not dest.is_file() or hashlib.sha256(source.read_bytes()).digest() != hashlib.sha256(dest.read_bytes()).digest():
+                    mismatched.append(name)
+            if not mismatched:
+                break
+            if attempt == 2 or is_rome2_running():
+                raise RuntimeError(f"Backup verification failed for {mismatched}")
+            for name in mismatched:
+                shutil.copy2(backup / name, user_data_dir() / name)
     return restored
 
 
@@ -210,25 +232,34 @@ def main(argv: list[str] | None = None) -> int:
     if not args.save:
         parser.error("--save is required")
 
-    game_root = args.game_root or detect_game_root()
+    result = launch_campaign(args.game_root or detect_game_root(), args.save, args.wait)
+    print(json.dumps(result, indent=2))
+    return 0 if result.get("ready") else 1
+
+
+def launch_campaign(game_root: Path | None, save: str, wait: float = 240.0) -> dict:
+    if Path(save).name != save or not save.lower().endswith(".save") or not (save_dir() / save).is_file():
+        raise ValueError("Select an existing ROME II save filename.")
     if game_root is None:
-        raise SystemExit("ROME II not found; pass --game-root or set ROME2_GAME_ROOT")
+        raise RuntimeError("ROME II not found; pass --game-root or set ROME2_GAME_ROOT")
     appid = (game_root / "steam_appid.txt").read_text(encoding="utf-8").strip()
     if appid != EXPECTED_STEAM_APPID:
-        raise SystemExit(f"steam_appid.txt is {appid!r}, expected {EXPECTED_STEAM_APPID}")
+        raise RuntimeError(f"steam_appid.txt is {appid!r}, expected {EXPECTED_STEAM_APPID}")
     if is_rome2_running():
-        raise SystemExit("Rome2.exe is already running")
+        raise RuntimeError("Rome2.exe is already running")
     if not is_process_running("steam.exe"):
-        raise SystemExit("start Steam and sign in first")
+        raise RuntimeError("start Steam and sign in first")
     bridge = bridge_status(game_root)
     if not (bridge["pack_is_ours"] and bridge["pack_up_to_date"] and bridge["mod_list_matches"]):
-        raise SystemExit(f"bridge not installed or stale; run python bridge/install.py --install\n{bridge}")
+        raise RuntimeError(f"bridge not installed or stale; run python bridge/install.py --install\n{bridge}")
 
     ipc = game_root / IPC_DIR_NAME
     last_launch_path = ipc / LAST_LAUNCH_FILE
     last_launch = 0.0
     if last_launch_path.is_file():
         last_launch = float(json.loads(last_launch_path.read_text(encoding="utf-8")).get("time", 0.0))
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    backup = backup_user_data(stamp)
     recovery = None
     previous_clean = True
     if last_launch_path.is_file():
@@ -242,9 +273,7 @@ def main(argv: list[str] | None = None) -> int:
         if stale.is_file():
             stale.unlink()
 
-    stamp = time.strftime("%Y%m%d_%H%M%S")
-    backup = backup_user_data(stamp)
-    disposable = make_disposable_save(args.save)
+    disposable = make_disposable_save(save)
     manifest = backup / "manifest.json"
     metadata = json.loads(manifest.read_text(encoding="utf-8"))
     metadata["disposable_save"] = disposable
@@ -270,9 +299,8 @@ def main(argv: list[str] | None = None) -> int:
         "command": argv_cmd,
         "pid": proc.pid,
     }
-    result.update(wait_for_bridge(game_root, hello_start, args.wait))
-    print(json.dumps(result, indent=2))
-    return 0 if result.get("ready") else 1
+    result.update(wait_for_bridge(game_root, hello_start, wait))
+    return result
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-/* ATTILA LLM AI — WebView Frontend Controller */
+/* ROME II LLM AI — WebView Frontend Controller */
 (function () {
   "use strict";
 
@@ -195,7 +195,7 @@
   window.__promptCloseConfirm = async function (payload) {
     const ok = await showDialog({
       title: payload.title || "Confirm Exit",
-      message: payload.message || "Close ATTILA LLM AI?",
+      message: payload.message || "Close ROME II LLM AI?",
       mode: "confirm",
       okText: "Close anyway",
       cancelText: "Stay",
@@ -270,6 +270,17 @@
       return;
     }
     S = state;
+    const offer = state.peace_offer;
+    $("peace-offer").classList.toggle("hidden", !offer);
+    if (offer) {
+      $("peace-description").textContent = offer.source + " offers peace without payment.";
+      for (const decision of ["accept", "decline"]) {
+        $("peace-" + decision).onclick = async () => {
+          const result = await api().decide_peace(offer.id, decision);
+          if (!result.ok) $("peace-description").textContent = result.error || "Offer unavailable.";
+        };
+      }
+    }
 
     // Clear chat composer only after worker confirms chat_sent
     if (typeof state.chat_sent_seq === "number" && state.chat_sent_seq > lastChatSentSeq) {
@@ -338,7 +349,7 @@
 
     // Readiness & env badges
     const attilaBadge = $("badge-attila");
-    attilaBadge.textContent = state.attila_running ? "Attila: Running" : "Attila: Closed";
+    attilaBadge.textContent = state.attila_running ? "ROME II: Running" : "ROME II: Closed";
     attilaBadge.className = `badge badge-${state.attila_running ? "good" : "neutral"}`;
 
     $("badge-mods").textContent = `Active mods: ${state.active_mods_summary}`;

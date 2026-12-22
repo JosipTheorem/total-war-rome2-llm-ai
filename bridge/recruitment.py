@@ -12,7 +12,7 @@ def _text(data, pos):
     end = pos + 2 + size
     if end > len(data):
         raise ValueError("truncated DB string")
-    return data[pos + 2:end].decode("ascii"), end
+    return data[pos + 2:end].decode("utf-8"), end
 
 
 def _rows(data, version, fields, tail):
@@ -34,28 +34,38 @@ def _rows(data, version, fields, tail):
         raise ValueError("unexpected ROME II DB record length")
 
 
-# v14 common record section. Require all four length-prefixed strings and a transport.
-_UNIT = re.compile(
-    rb"([\x01-\x60])\x00(\w+)([\x01-\x08]\x00\x00\x00)([\x00\x01])"
-    rb"([\x01-\x78])\x00(\w+).{12}\x01([\x01-\x60])\x00(\w+)"
-    rb".{16}(.{4})\x00\x00([\x01-\x78])\x00(\w+)(.{4})\x01", re.S
-)
+def _records(data: bytes, version: int, layout: str):
+    """Read versioned PFH4 DB rows. s/o are required/optional UTF-8 strings."""
+    if data[78:86] != b"\xfc\xfd\xfe\xff" + struct.pack("<I", version):
+        raise ValueError(f"expected DB version {version}")
+    pos = 91
+    for _ in range(struct.unpack_from("<I", data, 87)[0]):
+        fields = []
+        for kind in layout:
+            if kind == "o":
+                present = data[pos]
+                pos += 1
+                if present == 0:
+                    fields.append(None)
+                    continue
+                if present != 1:
+                    raise ValueError("invalid optional field")
+            if kind in "so":
+                value, pos = _text(data, pos)
+            else:
+                value = struct.unpack_from("<" + kind, data, pos)[0]
+                pos += struct.calcsize("<" + kind)
+            fields.append(value)
+        yield fields
+    if pos != len(data):
+        raise ValueError("unexpected DB record length")
 
 
 def land_units(data):
-    if data[78:86] != b"\xfc\xfd\xfe\xff\x0e\x00\x00\x00":
-        raise ValueError("expected main_units v14")
-    units = {}
-    for m in _UNIT.finditer(data):
-        if m[4] != b"\0" or any(m[i][0] != len(m[i+1]) for i in (1, 5, 7, 10)):
-            continue
-        key = m[11].decode()
-        cost, upkeep = (int.from_bytes(m[i], "little") for i in (9, 12))
-        if 0 < cost < 100000 and upkeep < 100000:
-            units[key] = (cost, upkeep, m[3][0])
-    if not units:
-        raise ValueError("no main_units land records")
-    return units
+    # main_units v14 includes a variable-length naval transport and optional fields.
+    return {row[17]: (row[14], row[18], row[3])
+            for row in _records(data, 14, "oisibsiiioiiiiioosioiobbiqboso")
+            if not row[4] and row[5] and row[14] > 0 and row[18] >= 0}
 
 
 def recruitment_lua(pack: Path) -> str:
@@ -77,31 +87,25 @@ def recruitment_lua(pack: Path) -> str:
             buildings[building].add(unit)
 
     def quote(k):
-        if not re.fullmatch(r"[\w-]+", k, re.ASCII):
+        if not re.fullmatch(r"[\w'-]+", k, re.ASCII):
             raise ValueError(f"unsafe DB key {k!r}")
         return '"' + k + '"'
 
     def sequence(keys):
         return "{" + ",".join(quote(k) for k in sorted(keys)) + "}"
 
-    # In factions v14 the military group precedes the optional rebel faction.
-    factions = db("factions")
-    if factions[78:86] != b"\xfc\xfd\xfe\xff\x0e\x00\x00\x00":
-        raise ValueError("expected factions v14")
-    fame = db("fame_levels")
-    if fame[78:86] != b"\xfc\xfd\xfe\xff\x04\0\0\0":
-        raise ValueError("expected fame_levels v4")
+    caps = defaultdict(dict)
+    for row in _records(db("fame_levels"), 4, "iiiiiiiiisoo"):
+        caps[row[9]][row[4]] = row[1]
     lines = ["return { army_caps = {"]
-    for m in re.finditer(rb"\x09\x00main_rome", fame):
-        row = struct.unpack_from("<9i", fame, m.start() - 36)
-        lines.append(f"[{row[4]}]={row[1]},")
+    for campaign, levels in sorted(caps.items()):
+        lines.append(f"[{quote(campaign)}]={{")
+        lines.extend(f"[{level}]={cap}," for level, cap in sorted(levels.items()))
+        lines.append("},")
     lines.append("}, groups = {")
-    for m in re.finditer(rb"([\x01-\x60])\x00(rom_\w+).{8}.\x00sc_\w+", factions, re.S):
-        if m[1][0] != len(m[2]):
-            continue
-        candidates = [g for g in groups if struct.pack("<H", len(g)) + g.encode() + b"\x01\x0b\x00date_rebels" in factions[m.start()+120:m.start()+340]]
-        if len(candidates) == 1:
-            lines.append(f"[{quote(m[2].decode())}]={quote(candidates[0])},")
+    for row in _records(db("factions"), 14, "sqssssisobbbssooffffffffffffffffffsofffobbiissosbfffsib"):
+        if row[34] in groups:
+            lines.append(f"[{quote(row[0])}]={quote(row[34])},")
     lines.append("}, buildings = {")
     for key, values in sorted(buildings.items()):
         lines.append(f"[{quote(key)}]={sequence(values)},")

@@ -215,7 +215,8 @@ local function armies(f)
 end
 
 local function army_cap(f)
-    if cm.name == "main_rome" then return db.army_caps[f:imperium_level()] end
+    local caps = db.army_caps[cm.name]
+    if caps then return caps[f:imperium_level()] end
 end
 
 function M.probe_force_management(model, f)
@@ -276,7 +277,7 @@ end
 
 -- Engine grants run after the current Lua call. Reacquire interfaces on the next timer
 -- and only bill units that appeared in the intended army. Reserve money across a bundle.
-local function settle_recruits()
+local function settle_recruits(phase_change)
     local b = LLM_BRIDGE
     local model = gi():model()
     for id, pending in pairs(b.recruit_pending) do
@@ -289,10 +290,10 @@ local function settle_recruits()
                 total, delivered = total + n * row.cost, delivered + n
             end
         end
-        pending.attempts = (pending.attempts or 0) + 1
-        -- Campaign time accelerates during the AI phase. Five timers can all
-        -- fire within one wall-clock second, before the queued grants land.
-        if delivered == pending.count or os.time() >= pending.deadline or pending.attempts >= 60 then
+        -- In this engine os.time() + 6 can round to os.time(). Count actual
+        -- faction transitions instead of expiring the batch in its dispatch frame.
+        if phase_change then pending.phases = (pending.phases or 0) + 1 end
+        if delivered == pending.count or (pending.phases or 0) >= 4 or model:turn_number() ~= pending.turn then
             b.recruit_pending[id] = nil
             if pending.turn == b.recruit_turn then
                 b.recruits[id] = (b.recruits[id] or 0) + delivered
@@ -302,11 +303,20 @@ local function settle_recruits()
             print("[ROME2] recruit cqi=" .. id .. " delivered=" .. delivered .. "/" .. pending.count .. " cost=" .. total .. " charged=" .. charged)
         end
     end
-    if next(b.recruit_pending) then
-        local timer = "rome2_recruit_check"
-        cm:add_listener(timer, "TimeTrigger", function(ctx) return ctx.string == timer end, settle_recruits, false)
-        cm:add_time_trigger(timer, 0.3)
-    end
+end
+
+-- Rome II can exhaust dozens of short timers within the dispatch frame.
+-- Observe deliveries from independent engine ticks and faction transitions.
+local function has_pending()
+    return b.recruit_pending and next(b.recruit_pending) ~= nil
+end
+
+local function watch_deliveries()
+    local ok = cm:add_listener("rome2_recruit_tick", "TimeTrigger", function(ctx)
+        return ctx.string == "llm_bridge_tick" and has_pending()
+    end, function() settle_recruits(false) end, true)
+    cm:add_listener("rome2_recruit_phase", "FactionTurnStart", has_pending, function() settle_recruits(true) end, true)
+    return ok
 end
 
 function M.recruit_unit(model, ch, unit_key)
@@ -327,15 +337,12 @@ function M.recruit_unit(model, ch, unit_key)
     local address = cm:rome2_settlement_address(ch:region():name())
     if not address then return false, "missing settlement address" end
     local row = pending.units[unit_key] or { before = unit_count(ch, unit_key), quantity = 0, cost = cost }
-    if not next(b.recruit_pending) then
-        local timer = "rome2_recruit_check"
-        if not cm:add_listener(timer, "TimeTrigger", function(ctx) return ctx.string == timer end,
-            settle_recruits, false) then return false, "recruit timer unavailable" end
-        cm:add_time_trigger(timer, 0.2)
+    if not next(b.recruit_pending) and not watch_deliveries() then
+        return false, "recruitment readback unavailable"
     end
     gi():grant_unit(address, unit_key)
     row.quantity = row.quantity + 1
-    pending.turn, pending.deadline = b.recruit_turn, os.time() + 6
+    pending.turn, pending.phases = b.recruit_turn, 0
     pending.units[unit_key] = row
     pending.count, pending.cost = pending.count + 1, pending.cost + cost
     b.recruit_pending[id] = pending

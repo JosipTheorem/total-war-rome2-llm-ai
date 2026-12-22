@@ -7,7 +7,7 @@ from pathlib import Path
 import shutil
 import sys
 
-APP_NAME = "ATTILA LLM AI"
+APP_NAME = "ROME II LLM AI"
 DEFAULT_BUNDLE_ROOT = Path(__file__).resolve().parent
 
 
@@ -27,8 +27,8 @@ def bundle_root() -> Path:
 
 
 def data_root() -> Path:
-    """Return writable data root (repo root in dev; %LOCALAPPDATA%\\ATTILA LLM AI when frozen)."""
-    override = os.environ.get("ATTILA_AI_DATA_DIR", "").strip()
+    """Return writable data root (repo root in dev; %LOCALAPPDATA%\\ROME II LLM AI when frozen)."""
+    override = os.environ.get("ROME2_AI_DATA_DIR", "").strip()
     if override:
         return Path(override).expanduser().resolve()
     if is_frozen():
@@ -39,7 +39,7 @@ def data_root() -> Path:
 
 
 def _is_isolated_data_mode() -> bool:
-    return is_frozen() or bool(os.environ.get("ATTILA_AI_DATA_DIR", "").strip())
+    return is_frozen() or bool(os.environ.get("ROME2_AI_DATA_DIR", "").strip())
 
 
 def state_reader_dir() -> Path:

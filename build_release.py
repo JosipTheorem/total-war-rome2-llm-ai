@@ -1,4 +1,4 @@
-"""Build standalone Windows release (`ATTILA LLM AI.exe`) and all-in-one `.zip`."""
+"""Build standalone Windows release (`ROME II LLM AI.exe`) and all-in-one `.zip`."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import sys
 import zipfile
 
 REPO_ROOT = Path(__file__).resolve().parent
-APP_NAME = "ATTILA LLM AI"
+APP_NAME = "ROME II LLM AI"
 
 HIDDEN_IMPORTS = (
     "campaign_data.launcher.app",
@@ -79,27 +79,10 @@ def _find_pyinstaller_python() -> Path:
     return Path(sys.executable)
 
 
-# Known inputs of the reviewed v1.0.0 bundle. Never collect files from a player's installation.
-TWASE_HASHES = {
-    "winmm.dll": "4da51f3120e7778caa7eeb921c6bf33f52712cbacdaf2a50df1f3363104544da",
-    "TWASE/TWASE.dll": "dfd171fdfe0cb87ec2905bcdd18d967fc7a18a31088de0da4be3e563df861aa1",
-    "TWASE/config.ini": "73d1ec03e5b0bfdc1c4c3b98b635a9e74f357013a1abe8c6bcd7f54423a9637b",
-    "TWASE_LICENSE.txt": "ad0c6d5a4dbce70065297ed050f4d7cc00ccf57a91a0a598774616ab09f7566a",
-}
 RELEASE_PROMPTS = (
     "archetype_legend_of_total_war.txt", "archetype_trickster_schemer.txt",
     "austria_alpine_survivor.txt", "lotr_erebor.txt",
 )
-
-
-def _twase_data(root: Path) -> list[tuple[Path, str]]:
-    pairs = []
-    for name, digest in TWASE_HASHES.items():
-        src = root / name
-        if not src.is_file() or hashlib.sha256(src.read_bytes()).hexdigest() != digest:
-            raise ValueError(f"Missing or unexpected TWASE input: {src}. See BUILD_COMMANDS.txt.")
-        pairs.append((src, (Path("third_party/twase") / name).parent.as_posix()))
-    return pairs
 
 
 def _parse_version_tuple(version: str) -> tuple[int, int, int, int]:
@@ -142,7 +125,7 @@ VSVersionInfo(
       StringTable(
         '040904B0',
         [
-          StringStruct('CompanyName', 'Total War: ATTILA LLM AI'),
+          StringStruct('CompanyName', 'Total War: ROME II LLM AI'),
           StringStruct('FileDescription', {file_description!r}),
           StringStruct('FileVersion', {ver_str!r}),
           StringStruct('InternalName', {internal_name!r}),
@@ -163,11 +146,11 @@ VSVersionInfo(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", default="0.1", help="Release version suffix for zip filename.")
-    parser.add_argument("--twase-dir", type=Path, default=None, help="Directory holding winmm.dll and TWASE/.")
-    parser.add_argument("--no-twase", action="store_true", help="Build without bundling TWASE binaries.")
     parser.add_argument("--tk-only", action="store_true", help="Build without requiring pywebview in the build Python.")
     args = parser.parse_args(argv)
 
+    if not __import__("re").fullmatch(r"[0-9]+(?:\.[0-9]+){0,3}", args.version):
+        parser.error("Use a numeric version with up to four components.")
     py = _find_pyinstaller_python()
     if not args.tk_only:
         subprocess.run([str(py), "-c", "import webview, pythonnet, clr_loader"], check=True)
@@ -175,13 +158,11 @@ def main(argv: list[str] | None = None) -> int:
     dist_dir = REPO_ROOT / "dist"
     release_dir = REPO_ROOT / "release"
     app_out_dir = dist_dir / APP_NAME
-    twase_src = args.twase_dir or REPO_ROOT / "third_party" / "twase"
-    twase_data = [] if args.no_twase else _twase_data(twase_src.resolve())
     python_home = Path(subprocess.check_output(
         [str(py), "-c", "import sys; print(sys.base_prefix)"], text=True
     ).strip())
     print(f"[build] Python: {py}")
-    print(f"[build] TWASE bundled: {bool(twase_data)}")
+
 
     pathex = [
         str(REPO_ROOT),
@@ -197,9 +178,9 @@ def main(argv: list[str] | None = None) -> int:
     data_pairs = [
         (REPO_ROOT / "state_writer" / "scripting.lua", "state_writer"),
         (REPO_ROOT / "state_reader" / "scripting.lua", "state_reader"),
-        (REPO_ROOT / "state_writer" / "native" / "build" / "state_writer.dll", "state_writer/native/build"),
+        (REPO_ROOT / "bridge" / "lua", "bridge/lua"),
         *((REPO_ROOT / "ai_agent/faction_ai/prompts" / name, "ai_agent/faction_ai/prompts") for name in RELEASE_PROMPTS),
-        (REPO_ROOT / "docs" / "humans", "docs/humans"),
+
 
         (REPO_ROOT / "THIRD_PARTY_NOTICES.txt", "."),
     ]
@@ -207,7 +188,7 @@ def main(argv: list[str] | None = None) -> int:
         data_pairs.append((assets_dir, "campaign_data/launcher/assets"))
     if web_dir.is_dir():
         data_pairs.append((web_dir, "campaign_data/launcher/web"))
-    data_pairs.extend(twase_data)
+
 
     datas_py = [(str(src), dst) for src, dst in data_pairs]
     uninst_hidden = [
@@ -229,18 +210,18 @@ def main(argv: list[str] | None = None) -> int:
     ver_main = _write_version_file(
         build_dir / "version_info_main.txt",
         version=args.version,
-        file_description="ATTILA LLM AI Campaign Launcher",
+        file_description="ROME II LLM AI Campaign Launcher",
         internal_name="attila_llm_ai",
         original_filename=f"{APP_NAME}.exe",
     )
     ver_uninst = _write_version_file(
         build_dir / "version_info_uninstall.txt",
         version=args.version,
-        file_description="ATTILA LLM AI Uninstaller",
+        file_description="ROME II LLM AI Uninstaller",
         internal_name="uninstall_entry",
         original_filename="Uninstall.exe",
     )
-    spec_path = build_dir / "ATTILA_LLM_AI.spec"
+    spec_path = build_dir / "ROME_II_LLM_AI.spec"
     spec_text = f"""# -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
@@ -346,22 +327,16 @@ coll = COLLECT(
     ]
     subprocess.run(cmd, cwd=REPO_ROOT, check=True)
 
-    # Copy top-level readable docs next to ATTILA LLM AI.exe for players.
+    # Copy top-level readable docs next to ROME II LLM AI.exe for players.
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     readme = readme.replace("\n", f" v{args.version}\n", 1)
-    player = readme.split("## For Developers")[0] + "## License" + readme.split("## License", 1)[1]
-    player = "\n".join(line for line in player.splitlines() if "docs/examples/" not in line)
+    player = readme.split("## Docs")[0]
     (app_out_dir / "README.md").write_text(player + "\n", encoding="utf-8")
     shutil.copy2(REPO_ROOT / "LICENSE", app_out_dir / "LICENSE")
     shutil.copy2(python_home / "LICENSE.txt", app_out_dir / "PYTHON_LICENSE.txt")
     shutil.copy2(REPO_ROOT / "THIRD_PARTY_NOTICES.txt", app_out_dir / "THIRD_PARTY_NOTICES.txt")
-    docs_out = app_out_dir / "docs" / "humans"
-    if (app_out_dir / "docs").exists():
-        shutil.rmtree(app_out_dir / "docs")
-    shutil.copytree(REPO_ROOT / "docs" / "humans", docs_out)
-
     release_dir.mkdir(parents=True, exist_ok=True)
-    zip_name = f"ATTILA_LLM_AI_v{args.version}.zip"
+    zip_name = f"ROME_II_LLM_AI_v{args.version}.zip"
     zip_path = release_dir / zip_name
     if zip_path.exists():
         zip_path.unlink()

@@ -1,4 +1,4 @@
-"""Desktop launcher and companion for Total War: ATTILA LLM AI."""
+"""Desktop launcher and companion for Total War: ROME II LLM AI."""
 
 from __future__ import annotations
 
@@ -24,12 +24,12 @@ from ai_agent import model_catalog
 from ai_agent.ollama_agent import client as ollama_client
 from ai_agent.faction_ai import config
 from ai_agent.faction_ai.faction_lore import get_faction_description
-from game_controler.start_game_continue.launch_continue import is_attila_running
+from game_controler.rome2_paths import is_rome2_running as is_attila_running
 from . import overlay as overlay_mod
 from . import profiles
 from .worker import MAX_LINE, MAX_CHAT_TEXT
 
-REPO_ROOT = app_paths.data_root()
+REPO_ROOT = app_paths.data_root() if app_paths.is_frozen() else app_paths.bundle_root()
 CLI_DEFAULT = "CLI default"
 INHERIT = "Inherit"
 
@@ -99,7 +99,7 @@ def describe_event(record: dict[str, Any]) -> str:
     elif event == "planning_started":
         message = f"Planning with {record.get('agent')} / {record.get('model') or CLI_DEFAULT}"
     elif event == "popup_wait":
-        message = f"Resolve {record.get('popup')} in Attila"
+        message = f"Resolve {record.get('popup')} in ROME II"
     elif event == "diplomacy_decision":
         verdict = "Accept" if record.get("accepted") else "Decline"
         terms = []
@@ -188,9 +188,9 @@ INFO_MARK = " ⓘ"
 
 # Hover help for Settings / Advanced (keyed by the profile/setting variable name).
 SETTING_HELP: dict[str, str] = {
-    "game_root": "Your Total War: ATTILA folder (where Attila.exe is). The bridge is installed here.",
-    "save_dir": "Folder with your Attila save games. Used to pick the save for 'Play (Launch Attila)'.",
-    "campaign_folder": "Campaign the bridge scripts are installed into. MK1212 and vanilla Grand Campaign use main_attila.",
+    "game_root": "Your Total War: ROME II folder (where Rome2.exe is). The bridge is installed here.",
+    "save_dir": "Folder with your ROME II save games. Used to pick the save for 'Play (Launch ROME II)'.",
+    "campaign_folder": "Campaign the bridge scripts are installed into. MK1212 and vanilla Grand Campaign use main_rome.",
     "player": "Your (human) faction key. Leave blank and it is detected from the open campaign.",
     "quick_pick": "Pick a provider + model + thinking level in one step from the models your CLIs reported.",
     "agent": (
@@ -210,23 +210,23 @@ SETTING_HELP: dict[str, str] = {
         "Ollama only: how many tokens the local model can read at once (always the same size, so the model "
         "is not reloaded between turns). 32K (recommended) fits every measured turn prompt (up to ~18K tokens "
         "for big empires, plus room for the reply). 16K only fits small factions. 64K/128K need much more "
-        "VRAM — Attila shares your GPU. If a prompt does not fit, the turn reports it instead of cutting it."
+        "VRAM — ROME II shares your GPU. If a prompt does not fit, the turn reports it instead of cutting it."
     ),
     "emperor_preset": "Model for the periodic strategic review (a deeper big-picture plan). 'Off' disables it.",
     "imperial_mode": (
         "How a growing empire is handled.\n"
         "auto (recommended): one AI controls everything; from 12 regions it switches to hybrid.\n"
         "full: one AI always sees every region.\n"
-        "hybrid: the AI runs border/crisis provinces, Attila's own AI runs calm interior ones.\n"
+        "hybrid: the AI runs border/crisis provinces, ROME II's own AI runs calm interior ones.\n"
         "council: an Emperor plus several regional governors per turn. Uses MANY more tokens."
     ),
     "construction": (
         "Who builds in the LLM factions' cities.\n"
         "llm (default): the AI chooses buildings, repairs and demolitions.\n"
-        "native: Attila's own AI builds as usual; the LLM skips construction and handles armies, "
+        "native: ROME II's own AI builds as usual; the LLM skips construction and handles armies, "
         "recruitment, wars and diplomacy. Smaller prompts, fewer tokens. Works with any Large empires mode."
     ),
-    "auto_battle": "When the AI attacks you: Off = you decide in Attila, autoresolve = fight automatically, retreat = always retreat.",
+    "auto_battle": "When the AI attacks you: Off = you decide in ROME II, autoresolve = fight automatically, retreat = always retreat.",
     "auto_diplomacy": "When an AI faction sends you an offer popup: Off = you decide, accept or decline automatically.",
     "turn_planning": (
         "current (recommended): each faction plans its whole turn live when its turn starts.\n"
@@ -236,14 +236,14 @@ SETTING_HELP: dict[str, str] = {
     "strategic_plan_interval": "How often each faction makes a deeper big-picture plan (goals, wars, alliances).",
     "strategic_thinking": "Thinking level for that strategic plan. 'Match faction' uses the faction's own level.",
     "max_steps": "How many times the AI may look at the result of its orders and re-plan within one turn. More = smarter reactions, more tokens.",
-    "overlay_hotkey": "Key that opens the Diplomatic Court overlay on top of Attila.",
+    "overlay_hotkey": "Key that opens the Diplomatic Court overlay on top of ROME II.",
     "backup": "Keep up to 5 rolling copies of the selected save before launching.",
     "interactive": "When a battle, dilemma or other popup appears for you, the AI waits until you resolve it.",
     "allow_vanilla": (
-        "Safety check for 'Play (Launch Attila)': normally the launcher refuses to start if Attila's mod list "
-        "is empty (e.g. MK1212 got disabled). Turn on only to play vanilla Attila/DLC with no mods."
+        "Safety check for 'Play (Launch ROME II)': normally the launcher refuses to start if ROME II's mod list "
+        "is empty (e.g. MK1212 got disabled). Turn on only to play vanilla ROME II/DLC with no mods."
     ),
-    "lock_native_diplomacy": "Stops Attila's built-in AI from sending treaties for LLM factions, so the LLM alone decides their diplomacy.",
+    "lock_native_diplomacy": "Stops ROME II's built-in AI from sending treaties for LLM factions, so the LLM alone decides their diplomacy.",
     "include_faction_lore": "Adds the faction's in-game description and ruler traits to the prompt so the AI stays in character.",
     "directed_movement": "Lets the AI give armies multi-turn goals (march to a city, join another army, stage a siege).",
     "parallel_fanout": (
@@ -252,7 +252,7 @@ SETTING_HELP: dict[str, str] = {
     ),
     "fast_policy_diplomacy": "Free routine offers (trade, non-aggression, military access) are answered instantly by rules, without calling the AI.",
     "strategic_plan_async": "Compute the strategic plan in the background while you play your turn, so it does not slow AI turns.",
-    "borderless_attila": "Switch Attila to borderless window mode when a session starts, so the F9 overlay can appear on top.",
+    "borderless_attila": "Switch ROME II to borderless window mode when a session starts, so the F9 overlay can appear on top.",
     "debug_order_reasons": "Ask the AI to explain every order (for debugging). Uses more tokens.",
     "debug_keep_bridge_results": "Keep every bridge result file instead of cleaning old ones (for debugging).",
     "memory_limits": "How much each faction remembers and how much chat goes into its prompt. Defaults are fine for most campaigns.",
@@ -352,24 +352,24 @@ class WorkerClient:
             self.commands.put_nowait(None)
 
 
-# Built-in starter profiles: vanilla ATTILA, one LLM faction (Western Roman Empire), one per AI app.
+# Built-in starter profiles: vanilla ROME II, one LLM faction (Aedui), one per AI app.
 # name -> (label, hint, (agent, model, thinking)). Users can save their own profiles next to these.
 BUILTIN_PROFILES: dict[str, tuple[str, str, tuple[str, str | None, str | None]]] = {
     "vanilla-agy": ("Vanilla · agy (Gemini)",
-                    "Vanilla ATTILA · Western Roman Empire on agy / gemini-4-hydrogen-low (low thinking).",
+                    "Vanilla ROME II · Aedui on agy / gemini-4-hydrogen-low (low thinking).",
                     ("agy", "gemini-4-hydrogen-low", "low")),
     "vanilla-codex": ("Vanilla · Codex",
-                      "Vanilla ATTILA · Western Roman Empire on codex / gpt-6.1-terra (medium thinking).",
-                      ("codex", "gpt-6.1-terra", "medium")),
+                      "Vanilla ROME II · Aedui on codex / gpt-6-luna (low thinking).",
+                      ("codex", "gpt-6-luna", "low")),
     "vanilla-claude": ("Vanilla · Claude",
-                       "Vanilla ATTILA · Western Roman Empire on claude / sonnet (medium thinking).",
+                       "Vanilla ROME II · Aedui on claude / sonnet (medium thinking).",
                        ("claude", "sonnet", "medium")),
     "vanilla-ollama": ("Vanilla · Ollama (local)",
-                       "Vanilla ATTILA · Western Roman Empire on a free local model via Ollama (no thinking). "
+                       "Vanilla ROME II · Aedui on a free local model via Ollama (no thinking). "
                        "Pick one of your installed models in Settings if this one is missing.",
                        ("ollama", "qwen3.5:9b", "none")),
 }
-DEFAULT_PROFILE = "vanilla-agy"
+DEFAULT_PROFILE = "vanilla-codex"
 PROFILE_LABELS = {name: label for name, (label, _hint, _ai) in BUILTIN_PROFILES.items()}
 PRESET_HINTS = {name: hint for name, (_label, hint, _ai) in BUILTIN_PROFILES.items()}
 # Built at runtime from the models each CLI reports (ai_agent/model_catalog.py); never hand-listed.
@@ -394,7 +394,7 @@ PERSONALITIES = {
     "austria_alpine_survivor.txt": "Austria Alpine Survivor",
     "lotr_erebor.txt": "Erebor",
 }
-BRIDGE_CHECKS = {"TWASE and auto-load", "Reader and writer campaign scripts", "Writer DLL"}
+BRIDGE_CHECKS = {"ROME II bridge"}
 BG, PANEL, INSET, EDGE = "#181e25", "#222a33", "#191f27", "#36424e"
 TEXT, MUTED, GOLD = "#f3ede0", "#b6c1ca", "#eac583"
 BADGES = {
@@ -407,7 +407,7 @@ BADGES = {
 PHASE_LABELS = {
     "idle": ("Idle", "neutral"),
     "checking": ("Checking setup…", "busy"),
-    "starting": ("Connecting to Attila…", "busy"),
+    "starting": ("Connecting to ROME II…", "busy"),
     "watching": ("Running · LLM factions active", "good"),
     "pausing": ("Pausing…", "busy"),
     "paused": ("Paused", "warning"),
@@ -457,7 +457,7 @@ def _flash_taskbar_non_intrusive(root: tk.Tk) -> None:
 
 
 def _profile_template(name: str) -> dict[str, Any]:
-    """Starter profile (vanilla ATTILA, Western Roman Empire on one AI app); other names load from disk."""
+    """Starter profile (vanilla ROME II, Aedui on one AI app); other names load from disk."""
     if name in BUILTIN_PROFILES:
         agent, model, thinking = BUILTIN_PROFILES[name][2]
         return {
@@ -465,7 +465,7 @@ def _profile_template(name: str) -> dict[str, Any]:
             "name": name,
             "player": None,
             "allow_vanilla": True,
-            "watched": ["att_fact_western_roman_empire"],
+            "watched": ["rom_aedui"],
             "ai": {"agent": agent, "model": model, "thinking": thinking},
             "prompt": config.UNIVERSAL_PROMPT_NAME,
             "factions": {},
@@ -569,10 +569,10 @@ class Launcher:
         self.profile_hint = tk.StringVar()
         self.status = tk.StringVar()
         self.choice_status = tk.StringVar(
-            value="Tip: Open Attila (any mod!) and click 'Scan Running Game' to load its exact faction list."
+            value="Tip: Open ROME II with the bridge and click 'Scan Running Game' to load its exact faction list."
         )
         self.readiness = tk.StringVar(value="Checking setup…")
-        self.attila_state_var = tk.StringVar(value="Attila: Checking…")
+        self.attila_state_var = tk.StringVar(value="ROME II: Checking…")
         self.mods_state_var = tk.StringVar(value="Active mods: —")
         self.mismatch_warning_var = tk.StringVar(value="")
         self.attila_running = False
@@ -612,7 +612,7 @@ class Launcher:
         self.prompt_dirty_var = tk.StringVar(value="")
 
         _theme(root)
-        self.root.title("ATTILA LLM AI")
+        self.root.title("ROME II LLM AI")
         self.root.geometry("1120x800")
         self.root.minsize(940, 720)
         self.root.protocol("WM_DELETE_WINDOW", self._close)
@@ -794,7 +794,7 @@ class Launcher:
         top = ttk.Frame(shell)
         top.pack(fill="x", pady=(0, 7))
         top.columnconfigure(0, weight=1)
-        ttk.Label(top, text="ATTILA LLM AI", style="Title.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(top, text="ROME II LLM AI", style="Title.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Button(top, text="Settings / Advanced…", command=self._open_settings).grid(
             row=0, column=2, sticky="e", padx=(12, 0),
         )
@@ -871,7 +871,7 @@ class Launcher:
         campaign = self._section(
             1,
             "Choose profile & connection source",
-            "To launch Attila from here, pick a save (your current mod list is used). Attila already open on any mod? Skip the save: Scan Running Game, then Attach.",
+            "To launch ROME II from here, pick a save (the bridge uses its own mod list). ROME II already running with the bridge? Skip the save: Scan Running Game, then Attach.",
         )
         fields = ttk.Frame(campaign, style="CardInner.TFrame")
         fields.pack(fill="x")
@@ -981,13 +981,13 @@ class Launcher:
 
         actions = self._section(
             3,
-            "Start ATTILA LLM AI",
-            "Play (Launch Attila) opens Attila with the selected save. Attach connects to a campaign that is already open (any mod).",
+            "Start ROME II LLM AI",
+            "Play (Launch ROME II) opens ROME II with the selected save. Attach connects to a campaign that is already open (any mod).",
         )
         action_row = ttk.Frame(actions, style="CardInner.TFrame")
         action_row.pack(fill="x")
         for name, label, style in (
-            ("start", "Play (Launch Attila)", "Launch.TButton"),
+            ("start", "Play (Launch ROME II)", "Launch.TButton"),
             ("attach", "Attach to Running Game", "Attach.TButton"),
         ):
             button = ttk.Button(action_row, text=label, command=lambda cmd=name: self._setup_action(cmd), style=style)
@@ -1302,7 +1302,7 @@ class Launcher:
         if not self.prompt_selected_file:
             return
         if self.phase != "idle":
-            messagebox.showinfo("Session active", "Stop ATTILA LLM AI before deleting prompt files.", parent=self.root)
+            messagebox.showinfo("Session active", "Stop ROME II LLM AI before deleting prompt files.", parent=self.root)
             return
         fn = self.prompt_selected_file
         if fn in profiles.PROTECTED_PROMPTS:
@@ -1543,7 +1543,7 @@ class Launcher:
         paths.pack(fill="x")
         paths.columnconfigure(1, weight=1)
         paths.columnconfigure(3, weight=1)
-        for row, (key, label) in enumerate((("game_root", "Attila folder"), ("save_dir", "Saves folder"))):
+        for row, (key, label) in enumerate((("game_root", "ROME II folder"), ("save_dir", "Saves folder"))):
             field = self._field(paths, row, 0, label, self.vars[key], info=SETTING_HELP[key])
             field.grid_configure(columnspan=3)
             ttk.Button(paths, text="Browse…", command=lambda name=key: self._browse(name)).grid(
@@ -1649,7 +1649,7 @@ class Launcher:
             ("parallel_fanout", "Pre-plan while others play"),
             ("fast_policy_diplomacy", "Auto-answer simple offers"),
             ("strategic_plan_async", "Plan strategy during my turn"),
-            ("borderless_attila", "Borderless Attila (for overlay)"),
+            ("borderless_attila", "Borderless ROME II (for overlay)"),
             ("debug_order_reasons", "Debug: explain every order"),
             ("debug_keep_bridge_results", "Debug: keep bridge result files"),
         )):
@@ -2066,9 +2066,9 @@ class Launcher:
             self.choices_live_scanned = False
             self.scanned_player = None
             self.scanned_campaign = None
-            self.choice_status.set("Attila closed. Open a campaign and click 'Scan Running Game' to inspect live factions.")
+            self.choice_status.set("ROME II closed. Open a campaign and click 'Scan Running Game' to inspect live factions.")
             self._refresh_roster(self._selected_faction())
-        self.attila_state_var.set("Attila: Running" if self.attila_running else "Attila: Closed")
+        self.attila_state_var.set("ROME II: Running" if self.attila_running else "ROME II: Closed")
         self.attila_badge.configure(style=("good" if self.attila_running else "neutral") + ".Badge.TLabel")
         summary = str(self.active_mod_info.get("summary", "—"))
         if len(summary) > 42:
@@ -2076,7 +2076,7 @@ class Launcher:
         self.mods_state_var.set(f"Active mods: {summary}")
         self.mods_badge.configure(style="neutral.Badge.TLabel")
 
-        # Highlight whichever primary CTA matches live Attila state
+        # Highlight whichever primary CTA matches live ROME II state
         if "start" in self.buttons and "attach" in self.buttons:
             self.buttons["attach"].configure(style="Launch.TButton" if self.attila_running else "Attach.TButton")
             self.buttons["start"].configure(style="Attach.TButton" if self.attila_running else "Launch.TButton")
@@ -2323,7 +2323,7 @@ class Launcher:
         if not state or not (state.get("factions") or []):
             messagebox.showinfo(
                 "No campaign snapshot yet",
-                "Open a campaign in Attila and click 'Scan Running Game' first so the launcher can see the map and factions.",
+                "Open a campaign in ROME II and click 'Scan Running Game' first so the launcher can see the map and factions.",
                 parent=self.root,
             )
             return
@@ -2505,7 +2505,7 @@ class Launcher:
 
         def show_game_lore() -> None:
             root_str = self.vars["game_root"].get().strip()
-            camp = self.scanned_campaign or self.vars["campaign_folder"].get().strip() or "main_attila"
+            camp = self.scanned_campaign or self.vars["campaign_folder"].get().strip() or "main_rome"
             desc = get_faction_description(
                 key,
                 game_root=Path(root_str) if root_str else profiles.DEFAULT_GAME_ROOT,
@@ -2677,7 +2677,7 @@ class Launcher:
         ttk.Label(chat_top, textvariable=self.court_title, style="Heading.TLabel").pack(side="left")
         ttk.Checkbutton(chat_top, text="Sound alert", variable=self.chat_sound_enabled).pack(side="right")
         ttk.Button(chat_top, text="Pop-out Overlay", command=self._toggle_overlay).pack(side="right", padx=(0, 8))
-        ttk.Button(chat_top, text="Borderless Attila", command=self._apply_borderless).pack(side="right", padx=(0, 6))
+        ttk.Button(chat_top, text="Borderless ROME II", command=self._apply_borderless).pack(side="right", padx=(0, 6))
         self.chat_hint_label = ttk.Label(conversation, textvariable=self.chat_hint, style="Muted.TLabel")
         self.chat_hint_label.pack(anchor="w", pady=(2, 8))
         self.chat = self._text_pane(conversation)
@@ -2752,7 +2752,7 @@ class Launcher:
         text, tone = PHASE_LABELS.get(self.phase, PHASE_LABELS["idle"])
         if self.phase == "watching":
             if self.popup_waiting:
-                text, tone = "Attila needs your input", "warning"
+                text, tone = "ROME II needs your input", "warning"
             elif self.thinking_faction:
                 text, tone = f"{self._faction_name(self.thinking_faction)} is thinking…", "busy"
             elif self.turn_faction:
@@ -2811,7 +2811,7 @@ class Launcher:
                 (f"Treaty offer {verdict}.", *payments, str(record.get("reason") or "")),
             ).strip()
         if event == "popup_wait":
-            return title or "Attila needs your input", "Respond to the open prompt in Attila to continue."
+            return title or "ROME II needs your input", "Respond to the open prompt in ROME II to continue."
         if event == "session":
             phase = record.get("phase")
             if phase == "idle" and record.get("status") == "error":
@@ -2827,11 +2827,11 @@ class Launcher:
             err_text = str(record.get("error") or "Unknown error").strip()
             return title or "LLM AI needs attention", err_text[:500]
         return {
-            "save_backed_up": ("Save backed up", "A backup was made before launching Attila."),
+            "save_backed_up": ("Save backed up", "A backup was made before launching ROME II."),
             "install_complete": ("Bridge installed", "The launcher is checking your setup again."),
-            "uninstall_complete": ("Bridge removed", "Bridge scripts and DLL were removed cleanly."),
+            "uninstall_complete": ("Bridge removed", "Bridge pack and mod list were removed cleanly."),
             "recovered": ("Controls restored", "LLM AI released the controls it held."),
-            "worker_exit": ("Companion disconnected", "Check Attila before starting another session."),
+            "worker_exit": ("Companion disconnected", "Check ROME II before starting another session."),
         }.get(event, ("", ""))
 
     def _insert_feed(self, record: dict[str, Any]) -> None:
@@ -2923,9 +2923,9 @@ class Launcher:
         elif self.check_error:
             label, tone = f"Check error: {self.check_error[:48]}", "warning"
         elif self.attila_running:
-            label, tone = "Ready to attach (Attila open)", "good"
+            label, tone = "Ready to attach (ROME II open)", "good"
         elif not self.vars["save_name"].get():
-            label, tone = "Pick a save (or open Attila to attach)", "neutral"
+            label, tone = "Pick a save (or open ROME II to attach)", "neutral"
         else:
             label, tone = "Ready to launch", "good"
         self.readiness.set(label)
@@ -2986,10 +2986,10 @@ class Launcher:
         if name in ("start", "attach"):
             self._refresh_env_indicators()
             if name == "start" and self.attila_running:
-                self.status.set("Attila is already running — click 'Attach to Running Game' instead (or close Attila first).")
+                self.status.set("ROME II is already running — click 'Attach to Running Game' instead (or close ROME II first).")
                 return
             if name == "attach" and not self.attila_running:
-                self.status.set("Attila is not running — open a campaign in Attila first, or pick a save and click 'Play (Launch Attila)'.")
+                self.status.set("ROME II is not running — open a campaign in ROME II first, or pick a save and click 'Play (Launch ROME II)'.")
                 return
         action_profile = None
         try:
@@ -3002,19 +3002,19 @@ class Launcher:
                     self._cancel_check()
                     raw_root = str(profile.get("game_root") or "").strip()
                     if not raw_root:
-                        raise ValueError("Choose your Total War: ATTILA folder in Settings first.")
+                        raise ValueError("Choose your Total War: ROME II folder in Settings first.")
                     bridge_root = Path(raw_root).expanduser().resolve()
                     if name == "install" and not messagebox.askokcancel(
                         "Install bridge",
-                        f"Install/sync the reader, writer and writer DLL for all detected campaigns "
-                        f"(vanilla, DLCs, and active mods) under\n"
-                        f"{bridge_root}? Attila must be closed.", parent=self.advanced or self.root,
+                        f"Install/sync the ROME II bridge pack and campaign scripts "
+                        f"under\n"
+                        f"{bridge_root}? ROME II must be closed.", parent=self.advanced or self.root,
                     ):
                         return
                     if name == "uninstall" and not messagebox.askokcancel(
                         "Uninstall bridge",
-                        f"Remove the LLM AI bridge scripts and state_writer.dll from\n"
-                        f"{bridge_root}?\n(TWASE is kept so other mods keep working. Attila must be closed.)",
+                        f"Remove the LLM AI bridge pack and mod list from\n"
+                        f"{bridge_root}?\n(Logs and saves are kept. ROME II must be closed.)",
                         parent=self.advanced or self.root,
                     ):
                         return
@@ -3024,7 +3024,7 @@ class Launcher:
                 else:
                     resolved = profiles.resolve_profile(profile)
                     if name == "start" and not resolved.save_name:
-                        raise ValueError("Select a Save game before launching Attila (or open Attila and use Attach).")
+                        raise ValueError("Select a Save game before launching ROME II (or open ROME II and use Attach).")
                     command = {"cmd": name, "profile": profile}
             self.client.send(command)
         except (OSError, ValueError, TypeError) as exc:
@@ -3047,7 +3047,7 @@ class Launcher:
             self._render_feed()
             self.tabs.select(self.live_tab)
         elif name == "scan":
-            self.choice_status.set("Reading factions from the running Attila campaign…")
+            self.choice_status.set("Reading factions from the running ROME II campaign…")
         self.status.set("")
         self._set_buttons()
         self._update_session_display()
@@ -3358,7 +3358,7 @@ class Launcher:
             reason_text = str(record["reason"]).strip()
             reason_low = reason_text.lower()
             if any(tok in reason_low for tok in ("popup", "battle", "dilemma", "diplomacy", "prompt", "warning")):
-                self.status.set("Check Attila for a prompt before resuming.")
+                self.status.set("Check ROME II for a prompt before resuming.")
             else:
                 self.status.set(f"Paused: {reason_text}")
         elif record.get("status") == "error" and previous != "checking":
@@ -3482,7 +3482,7 @@ class Launcher:
             self.dead_courts.update(dead)
             self.awaiting_reply.difference_update(dead)
             if record.get("all_eliminated"):
-                self._set_status("All LLM factions have been eliminated — stopping ATTILA LLM AI.", tone="warn")
+                self._set_status("All LLM factions have been eliminated — stopping ROME II LLM AI.", tone="warn")
             elif dead:
                 self._set_status(
                     "Eliminated: " + ", ".join(self._faction_name(k) for k in dead)
@@ -3511,7 +3511,7 @@ class Launcher:
             self.pending_message = None
             err_msg = str(record.get("error") or "Unknown error").strip()
             if self.setup_request == "scan":
-                self.choice_status.set("Open a campaign in Attila, then click 'Scan Running Game' again.")
+                self.choice_status.set("Open a campaign in ROME II, then click 'Scan Running Game' again.")
                 self.status.set(f"Scan failed: {err_msg[:140]}")
             elif self.setup_request in ("check", "install", "uninstall"):
                 if self.setup_request == "check" or self.checked_profile != self.check_profile:

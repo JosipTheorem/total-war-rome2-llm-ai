@@ -924,7 +924,7 @@ def build_turn_messages(
     """Return `(system_prompt, user_prompt)` separating static rules/identity from per-turn state."""
     system_prompt = build_turn_system_prompt(
         personality_prompt,
-        rome2=str((briefing.get("our_faction") or {}).get("key")).startswith("rom_"),
+        rome2=str((briefing.get("our_faction") or {}).get("key")).startswith(config.ROME2_FACTION_PREFIXES),
         debug_reasons=debug_reasons,
         directed_movement=bool(briefing.get("directed_movement")),
         split_tactical=bool(briefing.get("split_tactical_mode")),
@@ -962,7 +962,7 @@ def build_turn_prompt(
     include_redevelop_military = has_redevelop_military_hint(briefing)
     is_split_tactical = bool(briefing.get("split_tactical_mode"))
     native_construction = bool(briefing.get("native_construction"))
-    rome2 = str((briefing.get("our_faction") or {}).get("key")).startswith("rom_")
+    rome2 = str((briefing.get("our_faction") or {}).get("key")).startswith(config.ROME2_FACTION_PREFIXES)
     if (
         rome2 or use_debug
         or native_construction

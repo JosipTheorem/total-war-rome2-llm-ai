@@ -16,12 +16,10 @@ from typing import Any
 import app_paths
 from ai_agent.faction_ai import config
 from .overlay import OVERLAY_HOTKEYS
-from game_controler.start_game_continue.launch_continue import (
-    DEFAULT_GAME_ROOT,
-    STATE_READER_DIR,
-    default_save_dir,
-    parse_used_mods,
-)
+from game_controler.rome2_paths import default_game_root, save_dir as default_save_dir
+
+DEFAULT_GAME_ROOT = default_game_root()
+STATE_READER_DIR = app_paths.state_reader_dir()
 
 OPTION1_FACTIONS: tuple[str, ...] = (
     "mk_fact_venice",
@@ -213,7 +211,7 @@ def _ai(values: dict[str, Any], inherited: config.AISettings) -> config.AISettin
     return config.AISettings(agent, model, thinking)
 
 
-def builtin_profile(preset: str = "mk1212") -> dict[str, Any]:
+def builtin_profile(preset: str = "custom") -> dict[str, Any]:
     _choice(preset, "preset", ("mk1212", "custom"))
     mk = preset == "mk1212"
     return {
@@ -223,19 +221,19 @@ def builtin_profile(preset: str = "mk1212") -> dict[str, Any]:
         "game_root": str(DEFAULT_GAME_ROOT),
         "save_dir": str(default_save_dir()),
         "save_name": None,
-        "campaign_folder": "main_attila",
+        "campaign_folder": "main_rome",
         "backup": True,
         "allow_vanilla": False,
         "player": None,
-        "watched": list(OPTION1_FACTIONS) if mk else [config.FACTION_KEY],
+        "watched": list(OPTION1_FACTIONS) if mk else ["rom_aedui"],
         "ai": asdict(config.AISettings(config.AGENT, config.MODEL, config.THINKING)),
         "factions": {key: asdict(ai) for key, ai in (OPTION1_AI if mk else config.FACTION_AI).items()},
         "imperial_mode": "auto" if mk else config.IMPERIAL_MODE,
-        "construction": config.CONSTRUCTION_MODE,
+        "construction": "native",
         "interactive": True,
         "auto_battle": None,
         "auto_diplomacy": None,
-        "lock_native_diplomacy": True,
+        "lock_native_diplomacy": False,
         "include_faction_lore": True,
         "turn_planning": "current",
         "directed_movement": config.DIRECTED_MOVEMENT_ENABLED,
@@ -298,7 +296,7 @@ def resolve_profile(raw: dict[str, Any]) -> Profile:
         not isinstance(save, str) or not save.lower().endswith(".save")
         or any(char in save for char in '/\\:*?"<>|') or Path(save).name != save
     ):
-        raise ValueError("Choose a .save filename in the Attila saves folder.")
+        raise ValueError("Choose a .save filename in the ROME II saves folder.")
     emperor_raw = values.get("emperor_ai", "__default__")
     if emperor_raw == "__default__":
         emperor_ai = config.AISettings("codex", "gpt-6-luna", "medium") if preset == "mk1212" else None
@@ -534,6 +532,8 @@ def faction_name(key: str) -> str:
              "att_fact_visigothi": "Visigoths"}
     if key in names:
         return names[key]
+    if key.startswith(config.ROME2_FACTION_PREFIXES):
+        key = key.split("_", 1)[1]
     return key.rsplit("_fact_", 1)[-1].replace("_", " ").replace("-", " ").title()
 
 
@@ -753,97 +753,17 @@ def remove_prompt_references(filename: str, base: Path = DATA_DIR, *, exclude: s
 
 
 def describe_active_mods(game_root: Path) -> dict[str, Any]:
-    """Inspect used_mods.txt under game_root (cached by file mtime+size) and return a mod summary."""
-    used_mods_path = Path(game_root) / "used_mods.txt"
+    from bridge.install import MOD_LIST_NAME, PACK_NAME, mod_list_text
+    path = Path(game_root) / MOD_LIST_NAME
     try:
-        st = used_mods_path.stat()
-        sig: tuple[int, int] | None = (st.st_mtime_ns, st.st_size)
+        active = path.read_text(encoding="utf-8") == mod_list_text()
     except OSError:
-        sig = None
-    cached = _MODS_CACHE.get(used_mods_path)
-    if cached is not None and cached[0] == sig:
-        return dict(cached[1])
-
-    if sig is None:
-        result: dict[str, Any] = {
-            "exists": False,
-            "is_vanilla": True,
-            "packs": [],
-            "mod_family": "vanilla",
-            "summary": "Vanilla ATTILA (no active mods)",
-        }
-        _MODS_CACHE[used_mods_path] = (None, result)
-        return dict(result)
-    try:
-        parsed = parse_used_mods(used_mods_path, Path(game_root))
-    except OSError:
-        result = {
-            "exists": False,
-            "is_vanilla": True,
-            "packs": [],
-            "mod_family": "vanilla",
-            "summary": "Could not read used_mods.txt",
-        }
-        return result
-    packs = list(parsed.get("mods") or [])
-    lower_packs = [p.lower() for p in packs]
-    if not packs:
-        result = {
-            "exists": True,
-            "is_vanilla": True,
-            "packs": [],
-            "mod_family": "vanilla",
-            "summary": "Vanilla ATTILA (empty used_mods.txt)",
-        }
-        _MODS_CACHE[used_mods_path] = (sig, result)
-        return dict(result)
-    if any("1212" in p for p in lower_packs):
-        family = "mk1212"
-        summary = f"MK 1212 AD ({len(packs)} packs)"
-    elif any(tok in p for p in lower_packs for tok in ("dawnless", "lotr", "rise_of_mordor", "mordor")):
-        family = "lotr"
-        summary = f"Dawnless Days / LOTR ({len(packs)} packs)"
-    elif any("ancient_empires" in p or "ae_" in p for p in lower_packs):
-        family = "ancient_empires"
-        summary = f"Ancient Empires ({len(packs)} packs)"
-    else:
-        family = "custom"
-        preview = ", ".join(packs[:2]) + ("…" if len(packs) > 2 else "")
-        summary = f"Custom mod list ({len(packs)} packs: {preview})"
-    result = {
-        "exists": True,
-        "is_vanilla": False,
-        "packs": packs,
-        "mod_family": family,
-        "summary": summary,
-    }
-    _MODS_CACHE[used_mods_path] = (sig, result)
-    return dict(result)
+        active = False
+    return {"exists": active, "is_vanilla": False, "packs": [PACK_NAME] if active else [],
+            "mod_family": "rome2", "summary": "ROME II bridge list" if active else "Bridge not installed"}
 
 
 def save_mod_mismatch_warning(save_name: str | None, mod_family: str, profile_name: str = "") -> str | None:
-    """Return a non-blocking warning when the selected save name looks unrelated to active mods/profile."""
-    if not save_name:
-        return None
-    low = save_name.lower()
-    save_family: str | None = None
-    if any(tok in low for tok in ("1212", "england", "sicily", "france", "milan", "venice", "bosphorus", "europe40")):
-        save_family = "mk1212"
-    elif any(tok in low for tok in ("lotr", "gondor", "mordor", "rohan", "erebor", "dawnless")):
-        save_family = "lotr"
-    elif any(tok in low for tok in ("vanilla", "aksum", "western_roman", "eastern_roman")) or _VANILLA_WORD_RE.search(low):
-        save_family = "vanilla"
-    if save_family and mod_family in ("mk1212", "lotr", "vanilla") and save_family != mod_family:
-        labels = {"mk1212": "MK 1212 AD", "lotr": "LOTR / Dawnless Days", "vanilla": "Vanilla ATTILA"}
-        return (
-            f"Warning: '{save_name}' looks like {labels[save_family]}, "
-            f"but active used_mods.txt is {labels[mod_family]}. "
-            "Launch may fail unless you switch mods first or use Attach."
-        )
-    if profile_name == "mk1212" and save_family in ("lotr", "vanilla"):
-        return f"Warning: '{save_name}' may not match profile '{profile_name}' (different factions)."
-    if profile_name.startswith("vanilla-") and save_family in ("mk1212", "lotr"):
-        return f"Warning: '{save_name}' looks modded, but profile is Vanilla ATTILA."
     return None
 
 

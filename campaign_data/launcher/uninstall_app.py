@@ -15,8 +15,9 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Any
 
 import app_paths
-from game_controler.start_game_continue.launch_continue import DEFAULT_GAME_ROOT, is_attila_running
-from state_writer import install
+from game_controler.rome2_paths import default_game_root, is_rome2_running as is_attila_running
+DEFAULT_GAME_ROOT = default_game_root()
+from bridge import install
 
 # Paths (relative to the app data folder) preserved when the player keeps personal data.
 PERSONAL_DATA_PATHS: tuple[str, ...] = (
@@ -30,10 +31,10 @@ UNINSTALL_EXE_NAME = "Uninstall.exe"
 
 
 def _isolated_data_dir() -> Path | None:
-    """Return isolated app data dir (%LOCALAPPDATA%\\ATTILA LLM AI) when distinct from bundle root."""
+    """Return isolated app data dir (%LOCALAPPDATA%\\ROME II LLM AI) when distinct from bundle root."""
     data = app_paths.data_root().resolve()
     bundle = app_paths.bundle_root().resolve()
-    if os.environ.get("ATTILA_AI_DATA_DIR", "").strip():
+    if os.environ.get("ROME2_AI_DATA_DIR", "").strip():
         return None  # An override can be a shared folder. Leave it to the owner.
     local = os.environ.get("LOCALAPPDATA", "").strip()
     base = Path(local) if local else Path.home() / "AppData" / "Local"
@@ -47,7 +48,7 @@ def _isolated_data_dir() -> Path | None:
 
 
 def install_dir() -> Path | None:
-    """Return the frozen app folder (holding ATTILA LLM AI.exe + Uninstall.exe), or None in source mode."""
+    """Return the frozen app folder (holding ROME II LLM AI.exe + Uninstall.exe), or None in source mode."""
     if not app_paths.is_frozen():
         return None
     folder = Path(sys.executable).resolve().parent
@@ -67,14 +68,14 @@ def is_app_install_dir(folder: Path) -> bool:
 
 
 def launcher_running() -> bool:
-    """Return True when another ATTILA LLM AI.exe process (not this one) is running."""
+    """Return True when another ROME II LLM AI.exe process (not this one) is running."""
     try:
         proc = subprocess.run(
             ["tasklist", "/FI", f"IMAGENAME eq {MAIN_EXE_NAME}", "/FO", "CSV", "/NH"],
             capture_output=True,
             text=True,
             timeout=5,
-            **install._no_window_kwargs(),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError):
         return False
@@ -86,7 +87,7 @@ def launcher_running() -> bool:
 
 
 def profile_game_roots(data_dir: Path | None) -> list[Path]:
-    """Return Attila folders referenced by saved launcher profiles (so no install is missed)."""
+    """Return ROME II folders referenced by saved launcher profiles (so no install is missed)."""
     if data_dir is None:
         return []
     roots: list[Path] = []
@@ -139,11 +140,11 @@ def perform_uninstall(
     check_running: bool = True,
     allow_missing_game: bool = False,
 ) -> dict[str, Any]:
-    """Remove all ATTILA LLM AI files from Attila and app data (optionally keeping personal data)."""
+    """Remove all ROME II LLM AI files from ROME II and app data (optionally keeping personal data)."""
     if check_running and is_attila_running():
-        raise RuntimeError("Total War: ATTILA is running. Close Attila before uninstalling.")
+        raise RuntimeError("Total War: ROME II is running. Close ROME II before uninstalling.")
     if check_running and launcher_running():
-        raise RuntimeError("ATTILA LLM AI is still running. Close it before uninstalling.")
+        raise RuntimeError("ROME II LLM AI is still running. Close it before uninstalling.")
 
     target_data = _isolated_data_dir() if data_dir is None else data_dir
 
@@ -153,25 +154,23 @@ def perform_uninstall(
         if resolved.is_dir() and resolved not in game_roots:
             game_roots.append(resolved)
     valid_game_roots = [
-        root for root in game_roots if (root / "Attila.exe").is_file() or (root / "data").is_dir()
+        root for root in game_roots if (root / "Rome2.exe").is_file()
     ]
     if not valid_game_roots and not allow_missing_game:
-        # Never delete app data / the program while the bridge may still sit in an unknown Attila folder,
-        # unless the user explicitly confirmed Attila is already uninstalled.
+        # Never delete app data / the program while the bridge may still sit in an unknown ROME II folder,
+        # unless the user explicitly confirmed ROME II is already uninstalled.
         raise RuntimeError(
-            f"Total War: ATTILA was not found at {game_root}. Choose your Attila folder (Browse…) and try again."
+            f"Total War: ROME II was not found at {game_root}. Choose your ROME II folder (Browse…) and try again."
         )
 
     removed_bridge: list[str] = []
     removed_twase: list[str] = []
     twase_kept: list[str] = []
     for root in valid_game_roots:
-        bridge_res = install.uninstall(root, dry_run=False, check_running=check_running, discover_logs=True)
-        removed_bridge.extend(bridge_res.get("removed") or [])
-        twase_res = install.uninstall_twase(root, dry_run=False, check_running=check_running, only_if_owned=True)
-        removed_twase.extend(twase_res.get("removed") or [])
-        if (root / "TWASE" / "TWASE.dll").is_file():
-            twase_kept.append(str(root))
+        owned = [path for path in (root / "data" / install.PACK_NAME, root / install.MOD_LIST_NAME)
+                 if path.exists()]
+        install.uninstall(root)
+        removed_bridge.extend(str(path) for path in owned if not path.exists())
 
     removed_data: str | None = None
     kept_personal: list[str] = []
@@ -191,13 +190,13 @@ def perform_uninstall(
 
 
 class UninstallApp:
-    """Dark-themed Tkinter window for removing ATTILA LLM AI completely."""
+    """Dark-themed Tkinter window for removing ROME II LLM AI completely."""
 
     def __init__(self, root: tk.Tk, *, headless: bool = False) -> None:
         self.root = root
         self.headless = headless
         self.done = False
-        self.root.title("Uninstall ATTILA LLM AI")
+        self.root.title("Uninstall ROME II LLM AI")
         self.root.geometry("580x330")
         self.root.resizable(False, False)
         self.root.configure(background="#181e25")
@@ -221,18 +220,18 @@ class UninstallApp:
 
         outer = ttk.Frame(root, padding=18)
         outer.pack(fill="both", expand=True)
-        ttk.Label(outer, text="Uninstall ATTILA LLM AI", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(outer, text="Uninstall ROME II LLM AI", style="Title.TLabel").pack(anchor="w")
         ttk.Label(
             outer,
             text="Removes the game bridge and standard app data. Delete the extracted program folder after closing. "
-            "Your Attila saves are never touched.",
+            "Your ROME II saves are never touched.",
             style="Muted.TLabel",
             wraplength=540,
         ).pack(anchor="w", pady=(2, 12))
 
         path_row = ttk.Frame(outer)
         path_row.pack(fill="x", pady=(0, 12))
-        ttk.Label(path_row, text="Attila folder:").pack(side="left", padx=(0, 8))
+        ttk.Label(path_row, text="ROME II folder:").pack(side="left", padx=(0, 8))
         self.path_entry = ttk.Entry(path_row, textvariable=self.game_var)
         self.path_entry.pack(side="left", fill="x", expand=True, padx=(0, 6))
         self.browse_btn = ttk.Button(path_row, text="Browse…", command=self._browse)
@@ -248,7 +247,7 @@ class UninstallApp:
         self.keep_chk.pack(anchor="w", pady=2)
         ttk.Label(
             card,
-            text="Only unchanged TWASE files installed by this app are removed. Custom data folders are kept.",
+            text="Game backups and custom data folders are always kept.",
             style="Card.TLabel",
             wraplength=520,
         ).pack(anchor="w", pady=(4, 0))
@@ -298,7 +297,7 @@ class UninstallApp:
                 "Confirm Uninstall",
                 "Remove the game bridge and standard app data?\n\n"
                 f"{keep_note}\n\n"
-                "Make sure Total War: ATTILA and ATTILA LLM AI are closed first.",
+                "Make sure Total War: ROME II and ROME II LLM AI are closed first.",
                 parent=self.root,
             )
             if not ok:
@@ -310,10 +309,10 @@ class UninstallApp:
         except Exception as exc:  # noqa: BLE001
             if not self.headless and "was not found at" in str(exc):
                 proceed = messagebox.askyesno(
-                    "Total War: ATTILA not found",
+                    "Total War: ROME II not found",
                     f"{exc}\n\n"
-                    "If you already uninstalled Total War: ATTILA, click Yes to still remove "
-                    "ATTILA LLM AI's standard app data.",
+                    "If you already uninstalled Total War: ROME II, click Yes to still remove "
+                    "ROME II LLM AI's standard app data.",
                     parent=self.root,
                 )
                 if proceed:

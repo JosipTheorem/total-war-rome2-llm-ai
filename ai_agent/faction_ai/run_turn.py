@@ -872,7 +872,7 @@ def speculative_plan_step1(
     recipients = set(chat_recipients or ())
     turn_system_prompt = build_turn_system_prompt(
         personality,
-        rome2=faction_key.startswith("rom_"),
+        rome2=faction_key.startswith(config.ROME2_FACTION_PREFIXES),
         debug_reasons=debug_reasons,
         directed_movement=directed_movement,
         split_tactical=bool(prompt_briefing.get("split_tactical_mode")),
@@ -3071,7 +3071,7 @@ def run_faction_turn(
         if imperial_mode == "council"
         else build_turn_system_prompt(
             personality,
-            rome2=faction_key.startswith("rom_"),
+            rome2=faction_key.startswith(config.ROME2_FACTION_PREFIXES),
             debug_reasons=debug_reasons,
             directed_movement=directed_movement,
             split_tactical=(turn_preparation is not None),

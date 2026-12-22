@@ -127,13 +127,13 @@ class WebLauncherControllerTests(unittest.TestCase):
             mock.patch.object(web_app, "is_attila_running", return_value=False),
             mock.patch.object(profiles, "cached_factions", return_value=[
                 {"key": "att_fact_eastern_roman_empire", "is_human": True},
-                {"key": "att_fact_western_roman_empire", "is_human": False},
+                {"key": "rom_aedui", "is_human": False},
                 {"key": "att_fact_huns", "is_human": False},
                 {"key": "att_fact_sassanid_empire", "is_human": False},
             ]),
             mock.patch.object(profiles, "cached_faction_names", return_value={
                 "att_fact_eastern_roman_empire": "Eastern Roman Empire",
-                "att_fact_western_roman_empire": "Western Roman Empire",
+                "rom_aedui": "Aedui",
                 "att_fact_huns": "Huns",
                 "att_fact_sassanid_empire": "Sassanid Empire",
             }),
@@ -161,6 +161,22 @@ class WebLauncherControllerTests(unittest.TestCase):
             p.stop()
         self.tmp.cleanup()
 
+    def test_rome_peace_offer_requires_live_id_and_explicit_choice(self):
+        offer = {"id": "test-5", "source": "rom_aedui", "target": "rom_arverni"}
+        self.ctrl.phase = "watching"
+        self.ctrl.scanned_player = "rom_arverni"
+        with mock.patch("bridge.client.request", return_value={"ok": True, "offers": [offer]}) as request:
+            self.assertTrue(self.ctrl.poll_peace()["ok"])
+            self.assertEqual(self.ctrl.get_state()["peace_offer"], offer)
+            self.assertFalse(self.ctrl.poll_peace("stale", "accept")["ok"])
+            self.assertFalse(self.ctrl.poll_peace("test-5", "unknown")["ok"])
+            self.assertEqual(request.call_count, 1)
+            request.return_value = {"ok": True, "decision": "decline"}
+            self.assertTrue(self.ctrl.poll_peace("test-5", "decline")["ok"])
+            self.assertEqual(request.call_args.args[1], "id=test-5;decision=decline")
+            self.assertIsNone(self.ctrl.get_state()["peace_offer"])
+            self.assertFalse(self.ctrl.poll_peace("test-5", "accept")["ok"])
+
     def test_initial_state_and_static_config(self) -> None:
         st = self.ctrl.get_state()
         cfg = self.ctrl.get_static_config()
@@ -168,7 +184,7 @@ class WebLauncherControllerTests(unittest.TestCase):
         self.assertEqual(st["phase"], "idle")
         self.assertFalse(st["profile_dirty"])
         self.assertEqual(len(st["roster"]), 1)
-        self.assertEqual(st["roster"][0]["key"], "att_fact_western_roman_empire")
+        self.assertEqual(st["roster"][0]["key"], "rom_aedui")
         self.assertIn("wre_turn1.save", st["saves"])
         self.assertIn("imperial_mode", cfg["setting_help"])
 
@@ -206,7 +222,7 @@ class WebLauncherControllerTests(unittest.TestCase):
         self.assertTrue(added["ok"])
         self.assertEqual(added["added_key"], "att_fact_huns")
         self.assertEqual([r["key"] for r in added["state"]["roster"]], [
-            "att_fact_western_roman_empire",
+            "rom_aedui",
             "att_fact_huns",
         ])
 
@@ -215,7 +231,7 @@ class WebLauncherControllerTests(unittest.TestCase):
         self.assertTrue(moved["ok"])
         self.assertEqual([r["key"] for r in moved["state"]["roster"]], [
             "att_fact_huns",
-            "att_fact_western_roman_empire",
+            "rom_aedui",
         ])
 
         # Edit faction: assign custom prompt + custom model
@@ -241,7 +257,7 @@ class WebLauncherControllerTests(unittest.TestCase):
         # Remove faction
         rem = self.ctrl.remove_faction("att_fact_huns")
         self.assertTrue(rem["ok"])
-        self.assertEqual([r["key"] for r in rem["state"]["roster"]], ["att_fact_western_roman_empire"])
+        self.assertEqual([r["key"] for r in rem["state"]["roster"]], ["rom_aedui"])
 
     def test_prompt_library_crud_and_assignment(self) -> None:
         # Read existing prompt
@@ -263,19 +279,19 @@ class WebLauncherControllerTests(unittest.TestCase):
         self.assertTrue(cr_dup.get("needs_overwrite"))
 
         # Assign to faction
-        asg = self.ctrl.assign_prompt_to_faction("my_new_ruler.txt", "att_fact_western_roman_empire")
+        asg = self.ctrl.assign_prompt_to_faction("my_new_ruler.txt", "rom_aedui")
         self.assertTrue(asg["ok"])
-        self.assertEqual(self.ctrl.raw["factions"]["att_fact_western_roman_empire"]["prompt"], "my_new_ruler.txt")
+        self.assertEqual(self.ctrl.raw["factions"]["rom_aedui"]["prompt"], "my_new_ruler.txt")
 
         # Delete info mentions assigned faction
         dinfo = self.ctrl.get_prompt_delete_info("my_new_ruler.txt")
         self.assertTrue(dinfo["ok"])
-        self.assertIn("Western Roman Empire", dinfo["message"])
+        self.assertIn("Aedui", dinfo["message"])
 
         # Delete cleans up reference
         deleted = self.ctrl.delete_prompt("my_new_ruler.txt")
         self.assertTrue(deleted["ok"])
-        self.assertNotIn("prompt", self.ctrl.raw["factions"]["att_fact_western_roman_empire"])
+        self.assertNotIn("prompt", self.ctrl.raw["factions"]["rom_aedui"])
 
         # Protected prompt cannot be deleted
         prot = self.ctrl.delete_prompt("archetype_legend_of_total_war.txt")
@@ -283,7 +299,7 @@ class WebLauncherControllerTests(unittest.TestCase):
 
     def test_memory_viewer_and_limits(self) -> None:
         # Seed memory file for WRE
-        mem_file = self.memory_dir / web_app.DEFAULT_PROFILE / "att_fact_western_roman_empire.json"
+        mem_file = self.memory_dir / web_app.DEFAULT_PROFILE / "rom_aedui.json"
         mem_file.parent.mkdir(parents=True, exist_ok=True)
         mem_file.write_text(json.dumps({
             "last_turn": 5,
@@ -295,7 +311,7 @@ class WebLauncherControllerTests(unittest.TestCase):
         self.assertTrue(ov["ok"])
         self.assertIn("Defend Italy", ov["items"][0]["text"])
 
-        reset_res = self.ctrl.reset_faction_memory("att_fact_western_roman_empire")
+        reset_res = self.ctrl.reset_faction_memory("rom_aedui")
         self.assertTrue(reset_res["ok"])
         self.assertIn("No saved memory yet", reset_res["items"][0]["text"])
 
@@ -316,7 +332,7 @@ class WebLauncherControllerTests(unittest.TestCase):
             "event": "preflight",
             "attila_running": False,
             "checks": [
-                {"ok": False, "label": "Writer DLL", "detail": "missing"},
+                {"ok": False, "label": "ROME II bridge", "detail": "missing"},
             ],
         })
         st = self.ctrl.get_state()
@@ -334,12 +350,12 @@ class WebLauncherControllerTests(unittest.TestCase):
         self.ctrl.handle_event({
             "event": "session",
             "phase": "watching",
-            "faction_keys": ["att_fact_western_roman_empire"],
+            "faction_keys": ["rom_aedui"],
         })
         self.ctrl.handle_event({
             "event": "turn_report",
             "turn": 2,
-            "faction_key": "att_fact_western_roman_empire",
+            "faction_key": "rom_aedui",
             "valid_count": 2,
             "rejected_count": 0,
             "held_seconds": 4.2,
@@ -355,8 +371,8 @@ class WebLauncherControllerTests(unittest.TestCase):
         self.ctrl.set_active_tab("live")
         self.ctrl.handle_event({
             "event": "chat_history",
-            "faction_key": "att_fact_western_roman_empire",
-            "messages": [{"sender": "att_fact_western_roman_empire", "recipient": "player", "text": "Hail!", "turn": 2}],
+            "faction_key": "rom_aedui",
+            "messages": [{"sender": "rom_aedui", "recipient": "player", "text": "Hail!", "turn": 2}],
         })
         st3 = self.ctrl.get_state()
         self.assertEqual(st3["total_unread"], 1)
@@ -365,7 +381,7 @@ class WebLauncherControllerTests(unittest.TestCase):
         sent = self.ctrl.send_chat("Let us trade.")
         self.assertTrue(sent["ok"])
         self.assertEqual(self.client.sent[-1]["cmd"], "send_chat")
-        self.ctrl.handle_event({"event": "chat_sent", "faction_key": "att_fact_western_roman_empire"})
+        self.ctrl.handle_event({"event": "chat_sent", "faction_key": "rom_aedui"})
         self.assertTrue(self.ctrl.get_state()["chat_awaiting"])
 
         # Switching to chat tab clears unread
@@ -375,7 +391,7 @@ class WebLauncherControllerTests(unittest.TestCase):
         # Courts eliminated closes chat
         self.ctrl.handle_event({
             "event": "courts_eliminated",
-            "factions": ["att_fact_western_roman_empire"],
+            "factions": ["rom_aedui"],
             "all_eliminated": False,
         })
         self.assertFalse(self.ctrl.get_state()["can_send_chat"])
@@ -389,12 +405,12 @@ class WebLauncherControllerTests(unittest.TestCase):
             "player": "att_fact_eastern_roman_empire",
             "choices": [
                 {"key": "att_fact_eastern_roman_empire", "is_human": True},
-                {"key": "att_fact_western_roman_empire", "is_human": False},
+                {"key": "rom_aedui", "is_human": False},
             ],
         })
         # Huns was missing while WRE survived -> auto-pruned
         st = self.ctrl.get_state()
-        self.assertEqual([r["key"] for r in st["roster"]], ["att_fact_western_roman_empire"])
+        self.assertEqual([r["key"] for r in st["roster"]], ["rom_aedui"])
         self.assertIn("Cleared 1 dead/unavailable", st["choice_status"])
 
     def test_close_guard_dirty_and_clean(self) -> None:
@@ -420,8 +436,8 @@ class WebLauncherControllerTests(unittest.TestCase):
         self.assertEqual(ov_st["hint"], "Borderless applied (1920x1080).")
 
         seq_before = ov_st["chat_sent_seq"]
-        self.ctrl.handle_event({"event": "session", "phase": "watching", "faction_keys": ["att_fact_western_roman_empire"]})
-        self.ctrl.handle_event({"event": "chat_sent", "faction_key": "att_fact_western_roman_empire"})
+        self.ctrl.handle_event({"event": "session", "phase": "watching", "faction_keys": ["rom_aedui"]})
+        self.ctrl.handle_event({"event": "chat_sent", "faction_key": "rom_aedui"})
         self.assertEqual(self.ctrl.get_state()["chat_sent_seq"], seq_before + 1)
         self.assertEqual(self.ctrl.get_overlay_state()["chat_sent_seq"], seq_before + 1)
 
@@ -429,9 +445,9 @@ class WebLauncherControllerTests(unittest.TestCase):
         from campaign_data.launcher import overlay as overlay_mod
 
         fake_windows = [
-            (101, "ATTILA LLM AI", 99999, "attila_llm_ai.exe"),
-            (102, "ATTILA LLM AI — Diplomatic Court", 99999, "attila_llm_ai.exe"),
-            (103, "Total War: ATTILA", 88888, "attila.exe"),
+            (101, "ROME II LLM AI", 99999, "attila_llm_ai.exe"),
+            (102, "ROME II LLM AI — Diplomatic Court", 99999, "attila_llm_ai.exe"),
+            (103, "Total War: ROME II", 88888, "rome2.exe"),
         ]
 
         class _FakeUser32:
@@ -463,7 +479,7 @@ class WebLauncherControllerTests(unittest.TestCase):
 
         fake_windll = mock.Mock(user32=_FakeUser32())
         with mock.patch.object(overlay_mod.ctypes, "windll", fake_windll), \
-             mock.patch.object(overlay_mod, "_process_image_name", side_effect=lambda pid: "attila.exe" if pid == 88888 else "other.exe"):
+             mock.patch.object(overlay_mod, "_process_image_name", side_effect=lambda pid: "rome2.exe" if pid == 88888 else "other.exe"):
             self.assertEqual(overlay_mod.find_attila_hwnd(), 103)
 
         # Even if Attila isn't open, overlay window must never be returned

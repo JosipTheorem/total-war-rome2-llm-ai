@@ -378,3 +378,95 @@ guard in watch_block and recheck peace after each round, untested live. No restr
 on real player campaigns. Corrected earlier movement_percent interpretation.
 Stopped verified disposable PID 17552. Restored all 8 files in 20261222_142336,
 sha256_ok=True. No final save export.
+
+## 2026-12-22 14:41-14:46 - Windows desktop release tests
+
+Built the WebView launcher and Uninstall.exe with Python 3.12, PyInstaller 6.22.3
+and pywebview 6.2.1. Invoked the actual windowed executable with --worker over
+piped JSON lines, isolated ROME2_AI_DATA_DIR under research/rome2/dumps/frozen smoke.
+The install command completed and returned preflight and idle. The first external
+test harness timed out because it expected a phase event instead of session.
+Fixed the harness. No GUI, screenshot or mouse interaction.
+
+Rome Cesar in Gaul.save launched as a disposable copy using PID 16348. The pack
+core loaded, then the process exited before FirstTickAfterWorldCreated. The worker
+reported the failure and returned idle. Earlier runs also failed without this pack.
+Restored 20261222_144301 with all 8 hashes matching. No claim of live DLC support.
+
+Arverni_test.save PID 23248 backup 20261222_144442. Frozen worker started and
+read main_rome, Arverni, 115 factions. Armed rom_aedui at T1, then stop confirmed
+release. Attach reused the campaign ID. A local chat test from Arverni to the Aedui
+appeared in chat_history. Stopped before a model reply. Both hook checks showed
+one writer and zero pending. Terminated only the disposable PID. First restoration
+matched all seven saves, but preferences.script.txt differed. Repeated restoration
+after the process exited and all eight SHA-256 hashes matched. Added verification
+and retries, and moved backup before launcher recovery.
+
+## 2026-12-22 14:48-14:52 - Extracted ZIP campaign block
+
+Rebuilt after changing pack core to save the campaign ID and generating prices for
+all stock land records. ZIP integrity and exclusions passed. Extracted into a path
+with spaces outside the build folder. Packaged worker install, preflight and launch
+of Arverni_test succeeded, PID 10140, backup 20261222_144805. LoadingGame found
+no previous ID, campaign slot created. Saw SavingGame callbacks in hello.txt on
+all five turns. This verifies callback dispatch only. A reload is still needed
+to prove persistence. Start armed Aedui and stopped with release confirmed.
+
+Reattached with Codex gpt-6-luna low to play rom_aedui T1-5. Disposable observer
+peace verified. 5/5 released, 19 valid, 0 validation rejects, held seconds
+7.52/4.67/5.38/4.89/5.59. T6 player readback. Aedui 251 counted 4/7/10/13/15/18
+and treasury 2000/3907/3265/4352/2928/3029. Trade with Carnutes and Treverii
+present from T2. No territorial expansion. Billing failed to keep up. T2 and T5
+charged 700 and 1020. T1, T3 and T4 saw zero at the last retry despite eight
+deliveries confirmed in the snapshots. Stopped and released, one writer, pending 0.
+
+Switched to independent heartbeat and faction change checks via --lua-only plus
+reload_native. Pack still current. T6 targeted Carnutes 269 levy 19 to 20, real
+treasury 4443 to 4233. Arverni 10943 and Sequani 3804 unchanged. Evidence in
+ignored frozen smoke/smoke.jsonl, block.stderr, block_1.json to block_6.json.
+
+### 2026-12-22 14:53–14:56 — Treverii and the delivery deadline
+
+Reattached packaged worker to PID 10140, Arverni observer T6, 114 factions.
+Luna low released Treverii T6–9, valid orders 4/1/1/2, zero rejects.
+T6 323 had 12 units and T7–10 had 20. The increase includes native activity.
+Cannot isolate the three grants. The log closed billing at 0/3 and charged 0
+in the same second. Treasury T6–10 was 4760/5848/6790/7792/6719.
+T11 no Treverii in faction list, Nervii owned Arduenna Silva. Stopped on
+missing T10 report, 4/5 only. One writer and no pending commands.
+See frozen smoke/next_6.json through next_11.json.
+
+In a live Lua probe t=os.time() and t+6 both returned 1797947776 and compared
+equal. Replaced that deadline with heartbeat checks expiring after four faction
+transitions or turn rollover. Applied --lua-only and reload_native successfully.
+
+### 2026-12-22 14:57–15:01 — Windows 0.1.0, Iceni and cleanup
+
+Used the extracted release worker, same disposable Arverni session, Codex
+gpt-6-luna low. Iceni released T11–15 in 11.72/9.30/7.26/5.81/8.25 seconds.
+Valid orders 5/4/4/2/1. One T15 move_army validation rejection. Observer
+returned at T16. Test observer dismissed Mission Failed!, Votive Offering and
+Subject Gains Notoriety. See frozen smoke/final_11.json through final_16.json,
+final.stderr and smoke.jsonl. Native terrain map probe still unsupported.
+
+102 units 5/8/11/14/14/14. T11–13 each logged delivered 3/3, cost 890,
+charged 890. Treasury 4506/2827/3857/4149/3061/4136 includes other spending
+and income. Dumnonii trade appeared T12 and persisted. T14–16 102 moved
+(167,566) to (161,574) to (155,582). 103 moved from (102,564) T11 to
+(120,600) T15 and stayed there T16. No change in Iceni regions. Attack
+dispatch does not establish capture. Worker exited 0 after release, debug_hooks
+one writer, pending 0.
+
+Closed disposable PID 10140. Restored 20261222_144805. First hash check passed,
+later preferences.script.txt differed. Restored again after process shutdown
+settled and verified all eight backed up files by SHA-256 on delayed rechecks.
+Packaged worker removed the pack and mod list, preflight failed the bridge check
+as expected, reinstall restored it and passed. Installed again in normal mode,
+config.lua now uses %LOCALAPPDATA%/ROME II LLM AI. Use --install for source mode.
+Standalone uninstaller GUI and actual F9 keypress untested.
+
+ZIP CRC passed. Embedded rome2_native.lua, llm_bridge.lua and app.js matched
+source bytes. ZIP SHA-256 f6511ec737f933b26bed9a0039654944932924404e0325090c28939871f04e0c.
+118 targeted tests passed (11 runtime, 59 launcher, 16 web, 32 faction AI).
+JavaScript syntax passed. Offline DB coverage across seven campaigns does
+not verify live DLC compatibility.

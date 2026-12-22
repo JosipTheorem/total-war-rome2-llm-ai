@@ -34,8 +34,9 @@ STRATEGIC_TIMEOUT_S: float = 90.0
 STRATEGIC_PLAN_ASYNC: bool = True
 
 # Controlled AI faction and human player faction keys
-FACTION_KEY: str = "mk_fact_scotland"
-PLAYER_FACTION_KEY: str = "mk_fact_england"
+FACTION_KEY: str = "rom_aedui"
+ROME2_FACTION_PREFIXES = ("rom_", "gaul_", "pel_", "pun_", "emp_", "3c_", "inv_", "pro_")
+PLAYER_FACTION_KEY: str = "rom_arverni"
 # Optional protection for campaign test observers.
 PEACEFUL_OBSERVER_FACTION: str | None = None
 
