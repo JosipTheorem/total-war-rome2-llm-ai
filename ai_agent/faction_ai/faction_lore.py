@@ -1,4 +1,4 @@
-"""Read-only extractor for official in-game faction descriptions from Total War: ATTILA packs.
+"""Read-only extractor for official in-game faction descriptions from Total War: ROME II packs.
 
 Reads PFH4/PFH5 `.pack` archives (active mods from `used_mods.txt` plus vanilla fallback),
 maps `faction_key -> start_pos_factions_description_<id>` via `startpos.esf`, and resolves
@@ -14,7 +14,8 @@ import re
 import struct
 from typing import Any
 
-from game_controler.start_game_continue.launch_continue import DEFAULT_GAME_ROOT, parse_used_mods
+from game_controler.rome2_paths import default_game_root
+from game_controler.start_game_continue.launch_continue import parse_used_mods
 
 _FACTION_KEY_RE = re.compile(r"[a-z0-9_]{3,64}")
 _CACHE: dict[tuple[str, str, tuple[int, int] | None], dict[str, str]] = {}
@@ -193,7 +194,7 @@ def _resolve_active_mod_packs(game_root: Path) -> list[Path]:
     script_paths: list[Path] = [game_root / "used_mods.txt"]
     appdata = os.environ.get("APPDATA", "").strip()
     if appdata:
-        u_script = Path(appdata) / "The Creative Assembly" / "Attila" / "scripts" / "user.script.txt"
+        u_script = Path(appdata) / "The Creative Assembly" / "Rome2" / "scripts" / "user.script.txt"
         if u_script.is_file():
             script_paths.append(u_script)
     for sp in script_paths:
@@ -243,8 +244,8 @@ def _read_pack_member(pack_path: Path, offset: int, size: int) -> bytes:
 
 
 def load_campaign_faction_descriptions(
-    game_root: Path = DEFAULT_GAME_ROOT,
-    campaign_folder: str = "main_attila",
+    game_root: Path = default_game_root(),
+    campaign_folder: str = "main_rome",
 ) -> dict[str, str]:
     """Load `{faction_key: official_description}` from active mod packs and vanilla fallback."""
     root = Path(game_root)
@@ -254,7 +255,7 @@ def load_campaign_faction_descriptions(
         sig: tuple[int, int] | None = (st.st_mtime_ns, st.st_size)
     except OSError:
         sig = None
-    camp = (campaign_folder or "main_attila").strip().lower()
+    camp = (campaign_folder or "main_rome").strip().lower()
     cache_key = (str(root.resolve()), camp, sig)
     if cache_key in _CACHE:
         return dict(_CACHE[cache_key])
@@ -345,8 +346,8 @@ def load_campaign_faction_descriptions(
 def get_faction_description(
     faction_key: str,
     *,
-    game_root: Path = DEFAULT_GAME_ROOT,
-    campaign_folder: str = "main_attila",
+    game_root: Path = default_game_root(),
+    campaign_folder: str = "main_rome",
     max_chars: int = 750,
 ) -> str | None:
     """Return the cleaned official in-game description for `faction_key`, or None if unavailable."""

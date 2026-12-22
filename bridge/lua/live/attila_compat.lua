@@ -245,6 +245,13 @@ local function install_trigger_clear_hook()
 end
 
 function M.install(reader_dir, writer_dir)
+    -- campaign_name is a predicate in ROME II. Preserve the unknown marker on unrecognised maps.
+    local model = B.game_interface:model()
+    for _, key in ipairs({ "main_rome", "main_emperor", "main_gaul", "main_greek", "main_punic",
+                           "main_invasion", "prologue_01", "prologue_02", "prologue_03" }) do
+        local ok, matches = pcall(function() return model:campaign_name(key) end)
+        if ok and matches then cm_instance.name = key; break end
+    end
     install_print()
     install_trigger_clear_hook()
     local ok, res = pcall(M.apply_polyfills)

@@ -192,3 +192,30 @@ Run: `python -m ai_agent.faction_ai.watch_turns --agent claude --faction rom_aed
   Sequani, Treverii, Massilia, Pictones.
 - Writer acks: `faction_offers_peace_to_other_faction` -> "cm.faction_offers_peace_to_other_faction unavailable";
   `propose_deal` x4 -> "not supported on ROME II yet". These are the next Rome II gaps (AI-evaluated diplomacy).
+
+## 2026-12-22 10:23 - ROME II process check and Aedui block stopped on quota
+
+No running Rome2.exe. Lua-only sync reported current pack and no conflicts. Launcher recovery
+closed unmodded PID 4312 cleanly. Backup backups/20261222_102327, test PID 6816,
+llm_test_Arverni_test.save. Early ping during load timed out after 5 s. After FirstTick and
+successful autoboot, ping returned ticks=12. Reader showed rom_arverni, player turn 1,
+campaign_name=rome2_compat. Dry run detected the process. Overlay window lookup found the
+running game (window title Total War: ROME 2). No F9 interaction tested.
+
+Ran watch_turns with --agent claude --faction rom_aedui --player-faction rom_arverni
+--max-turns 5 --allow-native-diplomacy --auto-battle autoresolve --auto-diplomacy decline
+--construction native and isolated memory under research/rome2/dumps/block1. Default process
+check connected. Observer peace via make_peace removed rom_aedui from Arverni's at_war_with
+([rom_aedui] to [] on fresh read). End turn reached FactionAboutToEndTurn hold for rom_aedui.
+Lua log also showed partial_error on a treaty query and unsupported probe_terrain_map.
+Claude reported its five-hour limit, reset 12:40pm Europe/Zagreb. Stopped per live guide.
+Result status error, release_status released, turns_handled 0. No orders or multi-faction block.
+Events progressed to rom_ardhan, debug_hooks showed one writer hook and zero pending.
+Reader returned player turn 2. Closed test PID with taskkill /F (next launch needs recovery).
+Restored all 7 saves including 3 pre-existing llm_test saves and preferences.script.txt.
+SHA-256 matched all 8 backup files. Dry run after teardown detected no Rome2.exe.
+
+Post-run changes isolated the cached Rome2.exe check from legacy ATTILA launcher/installer
+defaults. Campaign-name predicate added to compat and synced via --lua-only while game closed,
+pending live verification. Offline Rome II tests 3/3. Controller tests 26/27, legacy ATTILA
+real-install dry run failed validation of empty used_mods.txt. No changes to that install.

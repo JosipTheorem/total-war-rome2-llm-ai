@@ -37,7 +37,7 @@ _ORIG_SUBPROCESS_POPEN = subprocess.Popen
 _PROBE_POPEN = subprocess.Popen
 
 GAME_INSTRUCTIONS = (
-    "You are a strategy AI for a faction in the game Total War: ATTILA. "
+    "You are a strategy AI for a faction in the game Total War: ROME II. "
     "Follow the user's instructions exactly. When asked for JSON, reply with only that JSON."
 )
 

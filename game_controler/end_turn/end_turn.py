@@ -26,7 +26,7 @@ START_GAME_DIR = REPO_ROOT / "game_controler" / "start_game_continue"
 
 import write as sw_write  # noqa: E402
 from launch_continue import (  # noqa: E402
-    is_attila_running,
+    is_rome2_running,
     read_campaign_state,
     summarize_campaign_state,
 )
@@ -81,7 +81,7 @@ def _hwnd_is_attila_exe(hwnd: int) -> bool:
             buf = ctypes.create_unicode_buffer(512)
             size = wt.DWORD(512)
             if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
-                return Path(buf.value).name.lower() == "attila.exe"
+                return Path(buf.value).name.lower() == "rome2.exe"
         finally:
             kernel32.CloseHandle(handle)
     except Exception:  # noqa: BLE001
@@ -106,7 +106,7 @@ def _find_attila_hwnd() -> int | None:
                 title = buf.value.strip().lower()
                 if title.startswith(("attila llm ai", "attila smart ai")):
                     return True
-                if title == "total war: attila" and _hwnd_is_attila_exe(hwnd):
+                if title == "total war: rome 2" and _hwnd_is_attila_exe(hwnd):
                     exact.append(hwnd)
                     return False
                 if _hwnd_is_attila_exe(hwnd):
@@ -389,7 +389,7 @@ def wait_for_next_turn(
     auto_battle: str | None = None,
     probe_fn: Callable[[float], tuple[dict[str, Any], dict[str, Any]]] | None = None,
     execute_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
-    is_running_fn: Callable[[], bool] = is_attila_running,
+    is_running_fn: Callable[[], bool] = is_rome2_running,
     read_state_fn: Callable[[], dict[str, Any]] | None = None,
     command_path: Path = sw_write.DEFAULT_COMMAND_PATH,
     result_path: Path = sw_write.DEFAULT_RESULT_PATH,
@@ -454,7 +454,7 @@ def wait_for_next_turn(
         if check_running and not is_running_fn():
             return {
                 "status": "game_exited",
-                "reason": "Attila.exe is no longer running",
+                "reason": "Rome2.exe is no longer running",
                 "start_turn": start_turn,
                 "last_snapshot": last_snap,
                 "diplomacy_responses": diplomacy_responses,
@@ -643,14 +643,14 @@ def run_end_turn(
     state_reader_dir: Path = STATE_READER_DIR,
     probe_fn: Callable[[float], tuple[dict[str, Any], dict[str, Any]]] | None = None,
     execute_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
-    is_running_fn: Callable[[], bool] = is_attila_running,
+    is_running_fn: Callable[[], bool] = is_rome2_running,
     read_state_fn: Callable[[], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Verify player turn + active End Turn button, click it safely, and wait for next turn."""
     if check_running and not is_running_fn():
         return {
             "status": "not_running",
-            "reason": "Attila.exe is not running",
+            "reason": "Rome2.exe is not running",
         }
 
     if probe_fn is not None:
@@ -820,7 +820,7 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=120.0, help="Seconds to wait for next player turn")
     parser.add_argument("--poll-interval", type=float, default=0.3, help="Seconds between live state polls while waiting")
     parser.add_argument("--skip-state-reader", action="store_true", help="Skip state_reader/read.py confirmation on the new turn")
-    parser.add_argument("--no-process-check", action="store_true", help="Skip Attila.exe tasklist check")
+    parser.add_argument("--no-process-check", action="store_true", help="Skip Rome2.exe tasklist check")
     args = parser.parse_args()
 
     out = run_end_turn(

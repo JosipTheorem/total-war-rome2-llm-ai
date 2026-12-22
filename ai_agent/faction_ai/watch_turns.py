@@ -1,8 +1,8 @@
-"""Automatic turn watcher for one or more AI factions in Total War: ATTILA.
+"""Automatic turn watcher for one or more AI factions in Total War: ROME II.
 
 Play your human faction normally and click End Turn whenever ready. This watcher
 queues a ``FactionTurnStart`` hold on the target AI faction (locking native CAI
-movement and calling ``disable_end_turn(true)``), waits until Attila settles at
+movement and calling ``disable_end_turn(true)``), waits until ROME II settles at
 ``FactionAboutToEndTurn``, pulls a fresh mid-turn snapshot via ``state_reader``,
 runs ``faction_ai`` in ``mid_turn=True`` mode, executes orders, saves memory,
 and releases the turn cleanly before re-arming for the next turn.
@@ -729,7 +729,7 @@ def handle_pending_diplomacy_request(
         and not any(type(amount) is int and amount > 0 for amount in gold_fields)
     )
     if unknown_payment:
-        policy_hit = (False, "Attila's diplomacy bridge could not verify the payment amount or who pays.")
+        policy_hit = (False, "ROME II's diplomacy bridge could not verify the payment amount or who pays.")
     if policy_hit is not None:
         p_accept, p_reason = policy_hit
         decision: dict[str, Any] = {
@@ -748,7 +748,7 @@ def handle_pending_diplomacy_request(
         personality = prompt_file.read_text(encoding="utf-8") if prompt_file.is_file() else f"You control {faction_key}."
         if include_faction_lore:
             try:
-                lore_kw: dict[str, Any] = {"campaign_folder": str((state_obj or {}).get("campaign_name") or "main_attila")}
+                lore_kw: dict[str, Any] = {"campaign_folder": str((state_obj or {}).get("campaign_name") or "main_rome")}
                 if game_root is not None:
                     lore_kw["game_root"] = game_root
                 personality = inject_faction_lore(personality, get_faction_description(faction_key, **lore_kw))
@@ -907,7 +907,7 @@ def handle_pending_player_chat(
     state: dict[str, Any] = prev_state
     if include_faction_lore:
         try:
-            lore_kw_chat: dict[str, Any] = {"campaign_folder": str(state.get("campaign_name") or "main_attila")}
+            lore_kw_chat: dict[str, Any] = {"campaign_folder": str(state.get("campaign_name") or "main_rome")}
             if game_root is not None:
                 lore_kw_chat["game_root"] = game_root
             personality = inject_faction_lore(personality, get_faction_description(faction_key, **lore_kw_chat))
@@ -1137,17 +1137,17 @@ def wait_for_hold_trigger(
     poll_interval_s: float = 0.03,
     max_wait_s: float | None = None,
     check_running: bool = True,
-    is_running_fn: Callable[[], bool] = lc_mod.is_attila_running,
+    is_running_fn: Callable[[], bool] = lc_mod.is_rome2_running,
     result_path: Path = sw_write.DEFAULT_RESULT_PATH,
     sleep_fn: Callable[[float], None] = time.sleep,
     tick_fn: Callable[[], Any] | None = None,
     pending: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Wait until `hold_cmd_id` executes on FactionTurnStart or Attila exits."""
+    """Wait until `hold_cmd_id` executes on FactionTurnStart or ROME II exits."""
     deadline = (time.monotonic() + max_wait_s) if max_wait_s is not None else None
     while True:
         if check_running and not is_running_fn():
-            return {"status": "game_exited", "reason": "Attila.exe is no longer running"}
+            return {"status": "game_exited", "reason": "Rome2.exe is no longer running"}
 
         for faction, command_id in (pending or {"": hold_cmd_id}).items():
             res = read_command_result(command_id, result_path)
@@ -1214,7 +1214,7 @@ _HUMAN_PRE_BATTLE_BUTTON_IDS = frozenset({
 
 
 def _is_non_interactive_ai_siege_popup(snap: dict[str, Any], faction_key: str) -> bool:
-    """Detect Attila's AI-turn siege encirclement panel (`popup_pre_battle`) with zero clickable human buttons."""
+    """Detect ROME II's AI-turn siege encirclement panel (`popup_pre_battle`) with zero clickable human buttons."""
     if not isinstance(snap, dict) or snap.get("is_player_turn") is not False:
         return False
     active_fac = snap.get("active_faction")
@@ -1341,7 +1341,7 @@ def wait_for_faction_about_to_end_turn(
     poll_interval_s: float = 0.25,
     probe_fn: Callable[[float], tuple[dict[str, Any], dict[str, Any]]] | None = None,
     check_running: bool = True,
-    is_running_fn: Callable[[], bool] = lc_mod.is_attila_running,
+    is_running_fn: Callable[[], bool] = lc_mod.is_rome2_running,
     command_path: Path = sw_write.DEFAULT_COMMAND_PATH,
     result_path: Path = sw_write.DEFAULT_RESULT_PATH,
     sleep_fn: Callable[[float], None] = time.sleep,
@@ -1352,7 +1352,7 @@ def wait_for_faction_about_to_end_turn(
     on_popup: Callable[[str], None] | None = None,
     expected_lua_session_id: str | None = None,
 ) -> dict[str, Any]:
-    """Wait until FactionBeginTurnPhaseNormal finishes and Attila rests at FactionAboutToEndTurn."""
+    """Wait until FactionBeginTurnPhaseNormal finishes and ROME II rests at FactionAboutToEndTurn."""
     deadline = time.monotonic() + timeout_s
     last_snap: dict[str, Any] | None = None
     last_probe_ts = (time.monotonic() + 2.15) if (prep_command_id and probe_fn is None) else float("-inf")
@@ -1371,7 +1371,7 @@ def wait_for_faction_about_to_end_turn(
         if check_cancel is not None:
             check_cancel()
         if check_running and not is_running_fn():
-            return {"status": "game_exited", "reason": "Attila.exe is no longer running", "snapshot": last_snap}
+            return {"status": "game_exited", "reason": "Rome2.exe is no longer running", "snapshot": last_snap}
 
         if prep_command_id:
             prep_res = read_command_result(prep_command_id, result_path)
@@ -1430,7 +1430,7 @@ def wait_for_faction_about_to_end_turn(
             if not cleared:
                 return {
                     "status": err_status or "game_exited",
-                    "reason": "Attila.exe exited while waiting for interactive popup",
+                    "reason": "Rome2.exe exited while waiting for interactive popup",
                     "snapshot": cur_snap,
                 }
             # Reset deadline after human battle/popup wait so AI phase still gets full timeout.
@@ -1483,12 +1483,12 @@ def release_faction_turn(
     command_path: Path = sw_write.DEFAULT_COMMAND_PATH,
     result_path: Path = sw_write.DEFAULT_RESULT_PATH,
     check_running: bool = True,
-    is_running_fn: Callable[[], bool] = lc_mod.is_attila_running,
+    is_running_fn: Callable[[], bool] = lc_mod.is_rome2_running,
     timeout_s: float = 10.0,
 ) -> dict[str, Any]:
     """Fail-safe cleanup/release: cancel pending holds, unlock movement, and unpause End Turn."""
     if check_running and not is_running_fn():
-        return {"status": "game_exited", "reason": "Attila.exe is no longer running"}
+        return {"status": "game_exited", "reason": "Rome2.exe is no longer running"}
 
     actions: list[dict[str, Any]] = []
     if clear_command_id:
@@ -1527,7 +1527,7 @@ def recover_faction_turns(
     advance_held_turn: bool = True,
     command_path: Path = sw_write.DEFAULT_COMMAND_PATH,
     result_path: Path = sw_write.DEFAULT_RESULT_PATH,
-    is_running_fn: Callable[[], bool] = lc_mod.is_attila_running,
+    is_running_fn: Callable[[], bool] = lc_mod.is_rome2_running,
 ) -> dict[str, Any]:
     """Clear queued commands, then release the verified hold in one game command."""
     if not is_running_fn():
@@ -1609,7 +1609,7 @@ PANEL_LESS_BATTLE_INTERACTIVE_WAIT_S = 9.0
 
 
 def _is_panel_less_pending_battle(snap: dict[str, Any] | None) -> bool:
-    """True when Attila reports a pending battle but shows no UI for it.
+    """True when ROME II reports a pending battle but shows no UI for it.
 
     That happens when an LLM faction attacks a force of another AI faction: no human takes part, so no
     pre-battle panel opens and the engine resolves the fight itself once the turn continues.
@@ -1699,7 +1699,7 @@ def watch_turns(
     check_running: bool = True,
     command_path: Path = sw_write.DEFAULT_COMMAND_PATH,
     result_path: Path = sw_write.DEFAULT_RESULT_PATH,
-    is_running_fn: Callable[[], bool] = lc_mod.is_attila_running,
+    is_running_fn: Callable[[], bool] = lc_mod.is_rome2_running,
     probe_fn: Callable[[float], tuple[dict[str, Any], dict[str, Any]]] | None = None,
     lock_diplomacy_fn: Callable[..., dict[str, Any]] = lock_faction_diplomacy,
     arm_fn: Callable[..., tuple[dict[str, Any], dict[str, Any]]] = arm_faction_hold,
@@ -1806,7 +1806,7 @@ def watch_turns(
             "auto_diplomacy": auto_diplomacy,
             "auto_battle": auto_battle,
             "interactive": interactive,
-            "attila_running": is_running_fn() if check_running else None,
+            "rome2_running": is_running_fn() if check_running else None,
             "planned_hold_command": sample_hold,
             **({"factions": {
                 key: {"prompt_file": str(prompt), "memory_file": str(memory), **asdict(ai_settings[key])}
@@ -1815,7 +1815,7 @@ def watch_turns(
         }
 
     if check_running and not is_running_fn():
-        return {"status": "not_running", "reason": "Attila.exe is not running", "turns_handled": 0, "turns": []}
+        return {"status": "not_running", "reason": "Rome2.exe is not running", "turns_handled": 0, "turns": []}
 
     # Stop before issuing even the first probe when the UI cancelled at startup.
     try:
@@ -1831,7 +1831,7 @@ def watch_turns(
     pending: dict[str, str] = {}
     roster = ", ".join(f"{key}={ai.agent}/{ai.model or 'default'}" for key, ai in ai_settings.items())
     _log(
-        f"Connected to Attila (turn={next_min_turn}, is_player_turn={snap_init.get('is_player_turn')}, "
+        f"Connected to ROME II (turn={next_min_turn}, is_player_turn={snap_init.get('is_player_turn')}, "
         f"factions={roster}, "
         f"lock_native_diplomacy={lock_native_diplomacy}, "
         f"construction={'native' if native_construction else 'llm'})."
@@ -1892,7 +1892,7 @@ def watch_turns(
                     return cname.strip()
             except (OSError, ValueError):
                 pass
-        return "main_attila"
+        return "main_rome"
 
     def _can_prewarm_faction(fkey: str, *, early: bool = False) -> bool:
         if run_turn_fn is not run_faction_turn:
@@ -2671,7 +2671,7 @@ def watch_turns(
                 if hold_wait["status"] == "game_exited":
                     final_status = "game_exited"
                     final_reason = hold_wait.get("reason")
-                    _log("Attila.exe closed while waiting for turn; stopping cleanly.")
+                    _log("Rome2.exe closed while waiting for turn; stopping cleanly.")
                     break
 
                 if hold_wait["status"] != "held":
@@ -2763,7 +2763,7 @@ def watch_turns(
                             on_popup=on_popup,
                         )
                         if not cleared:
-                            phase_res = {"status": err_status or "game_exited", "reason": "Attila.exe closed during popup"}
+                            phase_res = {"status": err_status or "game_exited", "reason": "Rome2.exe closed during popup"}
                         else:
                             phase_res = wait_phase_fn(faction_key, **phase_kw)
 
@@ -2771,7 +2771,7 @@ def watch_turns(
                     hold_active = False
                     final_status = "game_exited"
                     final_reason = phase_res.get("reason")
-                    _log("Attila.exe closed during turn hold; stopping cleanly.")
+                    _log("Rome2.exe closed during turn hold; stopping cleanly.")
                     break
 
                 if phase_res["status"] == "interrupted_popup":
@@ -3748,7 +3748,7 @@ def watch_turns(
                                     faction_key,
                                     include_faction_lore=include_faction_lore,
                                     game_root=game_root,
-                                    campaign_folder=str(brief_snap.get("campaign_name") or "main_attila"),
+                                    campaign_folder=str(brief_snap.get("campaign_name") or "main_rome"),
                                 )
                                 strat_timeout = max(float(timeout), config.STRATEGIC_TIMEOUT_S)
                                 ep_snap = reload_epoch["val"]
@@ -3800,8 +3800,8 @@ def watch_turns(
 
                 if interactive_exited:
                     final_status = "game_exited"
-                    final_reason = "Attila.exe closed while waiting for interactive popup"
-                    _log("Attila.exe closed while waiting for popup after orders; stopping cleanly.")
+                    final_reason = "Rome2.exe closed while waiting for interactive popup"
+                    _log("Rome2.exe closed while waiting for popup after orders; stopping cleanly.")
                     break
 
                 if popup_after:
@@ -3812,7 +3812,7 @@ def watch_turns(
 
             except _WatchInterrupted as exc:
                 final_status = str(exc)
-                final_reason = "Launcher requested cleanup" if final_status != "game_exited" else "Attila.exe exited"
+                final_reason = "Launcher requested cleanup" if final_status != "game_exited" else "Rome2.exe exited"
                 break
             except KeyboardInterrupt:
                 final_status = "interrupted_by_user"
@@ -3916,7 +3916,7 @@ def watch_turns(
 
     except _WatchInterrupted as exc:
         final_status = str(exc)
-        final_reason = "Launcher requested cleanup" if final_status != "game_exited" else "Attila.exe exited"
+        final_reason = "Launcher requested cleanup" if final_status != "game_exited" else "Rome2.exe exited"
     except KeyboardInterrupt:
         final_status = "interrupted_by_user"
         final_reason = "KeyboardInterrupt"
@@ -3927,7 +3927,7 @@ def watch_turns(
         if not controlled:
             raise
     finally:
-        # Stop the diplomacy RPC pipe/thread FIRST so if Attila's main thread is blocked inside
+        # Stop the diplomacy RPC pipe/thread FIRST so if ROME II's main thread is blocked inside
         # Hook_CAI_RespondToNeg waiting for a reply, it unblocks immediately before restore_native_diplomacy().
         rpc_stop.set()
         if rpc_pipe_server is not None:
@@ -4066,7 +4066,7 @@ def watch_turns(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Watch Attila turns and run faction_ai automatically.")
+    parser = argparse.ArgumentParser(description="Watch ROME II turns and run faction_ai automatically.")
     parser.add_argument("--agent", choices=config.AGENTS, help="Default AI CLI for factions without an assignment.")
     parser.add_argument("--model", help="Default model for factions without an assignment.")
     parser.add_argument("--thinking", help="Default reasoning effort for factions without an assignment.")
@@ -4084,7 +4084,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-turns", type=int, default=None, help="Maximum number of AI turns to handle before exiting.")
     parser.add_argument("--max-steps", type=int, default=config.MAX_TURN_STEPS,
                         help="Maximum planning calls per faction turn.")
-    parser.add_argument("--dry-run", action="store_true", help="Validate config and print planned hold command without touching Attila.")
+    parser.add_argument("--dry-run", action="store_true", help="Validate config and print planned hold command without touching ROME II.")
     parser.add_argument("--debug-reasons", action="store_true", default=config.DEBUG_ORDER_REASONS, help="Include per-order 'reason' fields in prompt schema.")
     parser.add_argument(
         "--imperial-mode",
@@ -4096,7 +4096,7 @@ def main(argv: list[str] | None = None) -> int:
         "--construction",
         choices=config.CONSTRUCTION_MODES,
         default=config.CONSTRUCTION_MODE,
-        help="Who builds in LLM factions' cities: llm (default) or native (Attila's own AI; the LLM skips construction).",
+        help="Who builds in LLM factions' cities: llm (default) or native (ROME II's own AI; the LLM skips construction).",
     )
     parser.add_argument("--timeout", type=float, default=config.TIMEOUT_S, help="AI CLI timeout in seconds.")
     parser.add_argument("--poll-interval", type=float, default=0.5, help="Seconds between turn-trigger polls.")
@@ -4122,7 +4122,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Pause cleanly when battle/diplomacy popups appear so the human player can resolve them, then resume automatically.",
     )
-    parser.add_argument("--no-process-check", action="store_true", help="Skip Attila.exe tasklist check.")
+    parser.add_argument("--no-process-check", action="store_true", help="Skip Rome2.exe tasklist check.")
     args = parser.parse_args(argv)
 
     try:

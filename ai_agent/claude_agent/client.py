@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 SYSTEM_PROMPT = (
-    "You are a strategy AI for a faction in the game Total War: ATTILA. "
+    "You are a strategy AI for a faction in the game Total War: ROME II. "
     "Follow the user's instructions exactly. When asked for JSON, reply with only that JSON."
 )
 # Safe cap below Windows CreateProcessW's 32,767-char command-line limit (checked after list2cmdline escaping).

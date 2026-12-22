@@ -67,6 +67,11 @@ def detect_game_root() -> Path | None:
     return None
 
 
+def default_game_root() -> Path:
+    """Path-valued default for ATTILA interfaces that require a Path even offline."""
+    return detect_game_root() or Path(r"C:\Program Files (x86)\Steam\steamapps\common") / GAME_FOLDER_NAME
+
+
 def user_data_dir() -> Path:
     appdata = os.environ.get("APPDATA")
     base = Path(appdata) if appdata else Path.home() / "AppData" / "Roaming"

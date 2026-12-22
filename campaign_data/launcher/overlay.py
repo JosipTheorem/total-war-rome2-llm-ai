@@ -107,7 +107,7 @@ def _configure_set_window_pos(user32: Any) -> None:
 
 
 def find_attila_hwnd() -> int:
-    """Return the main visible HWND owned by attila.exe, or 0 if not found."""
+    """Return the main visible HWND owned by rome2.exe, or 0 if not found."""
     if sys.platform != "win32":
         return 0
     try:
@@ -130,7 +130,7 @@ def find_attila_hwnd() -> int:
             if int(pid.value) == own_pid:
                 return True
             exe = _process_image_name(int(pid.value))
-            if exe == "attila.exe":
+            if exe == "rome2.exe":
                 by_exe.append(int(hwnd))
                 return False
             return True
@@ -138,11 +138,11 @@ def find_attila_hwnd() -> int:
         user32.EnumWindows(EnumWindowsProc(_enum), 0)
         if by_exe:
             return by_exe[0]
-        exact = int(user32.FindWindowW(None, "Total War: ATTILA") or 0)
+        exact = int(user32.FindWindowW(None, "Total War: ROME 2") or 0)
         if exact:
             pid = wintypes.DWORD()
             user32.GetWindowThreadProcessId(exact, ctypes.byref(pid))
-            if _process_image_name(int(pid.value)) == "attila.exe":
+            if _process_image_name(int(pid.value)) == "rome2.exe":
                 return exact
         return 0
     except Exception:  # noqa: BLE001
@@ -150,7 +150,7 @@ def find_attila_hwnd() -> int:
 
 
 def focus_attila() -> bool:
-    """Return keyboard focus cleanly to Total War: ATTILA if it is open."""
+    """Return keyboard focus cleanly to Total War: ROME II if it is open."""
     hwnd = find_attila_hwnd()
     if not hwnd or sys.platform != "win32":
         return False
@@ -208,7 +208,7 @@ def apply_borderless_attila() -> tuple[bool, str]:
         return False, "Borderless helper is Windows-only."
     hwnd = find_attila_hwnd()
     if not hwnd:
-        return False, "Total War: ATTILA window not found."
+        return False, "Total War: ROME II window not found."
     try:
         user32 = ctypes.windll.user32
         _configure_set_window_pos(user32)
@@ -263,7 +263,7 @@ def apply_borderless_attila() -> tuple[bool, str]:
 class GlobalHotkey:
     """Windows global hotkey listener using GetAsyncKeyState polling.
 
-    Works reliably even while DirectInput/Raw Input games like Total War: ATTILA
+    Works reliably even while DirectInput/Raw Input games like Total War: ROME II
     have foreground focus, and never fails with ERROR_HOTKEY_ALREADY_REGISTERED.
     """
 

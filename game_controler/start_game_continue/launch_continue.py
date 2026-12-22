@@ -230,6 +230,13 @@ def is_process_running(image_name: str) -> bool:
     return True
 
 
+def is_rome2_running() -> bool:
+    """Use the same cached Windows handle as the legacy watcher, keyed by game."""
+    from game_controler.rome2_paths import GAME_EXE_NAME
+
+    return is_process_running(GAME_EXE_NAME)
+
+
 def is_attila_running() -> bool:
     return is_process_running("Attila.exe")
 

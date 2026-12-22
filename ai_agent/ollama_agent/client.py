@@ -40,7 +40,7 @@ import urllib.request
 from typing import Any
 
 SYSTEM_PROMPT = (
-    "You are a strategy AI for a faction in the game Total War: ATTILA. "
+    "You are a strategy AI for a faction in the game Total War: ROME II. "
     "Follow the user's instructions exactly. Reply with only one valid JSON object."
 )
 DEFAULT_HOST = "http://127.0.0.1:11434"

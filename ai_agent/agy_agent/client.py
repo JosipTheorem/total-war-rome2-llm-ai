@@ -35,13 +35,13 @@ _PROBE_POPEN = subprocess.Popen
 
 GAME_AGENT_NAME = "tw_game"
 GAME_SYSTEM_PROMPT = (
-    "You are a strategy AI for a faction in the game Total War: ATTILA. "
+    "You are a strategy AI for a faction in the game Total War: ROME II. "
     "Follow the user's instructions exactly. When asked for JSON, reply with only that JSON."
 )
 GAME_AGENT_FILE = (
     "---\n"
     f"name: {GAME_AGENT_NAME}\n"
-    "description: Total War ATTILA faction strategy AI (no tools)\n"
+    "description: Total War ROME II faction strategy AI (no tools)\n"
     "tools: []\n"
     "mainAgent: true\n"
     "subagent: false\n"
@@ -192,7 +192,7 @@ def write_game_agent(folder: str | Path, *, system_prompt: str | None = None) ->
     content = (
         "---\n"
         f"name: {GAME_AGENT_NAME}\n"
-        "description: Total War ATTILA faction strategy AI (no tools)\n"
+        "description: Total War ROME II faction strategy AI (no tools)\n"
         "tools: []\n"
         "mainAgent: true\n"
         "subagent: false\n"

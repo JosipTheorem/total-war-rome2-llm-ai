@@ -84,9 +84,14 @@ def restore_user_data(backup: Path) -> list[str]:
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(file, dst)
                 restored.append(str(dst))
-    for disposable in save_dir().glob(f"{DISPOSABLE_PREFIX}*.save"):
-        disposable.unlink()
-        restored.append(f"removed {disposable}")
+    # Only remove the copy made by this launch. Older manifests have no ownership record.
+    manifest = backup / "manifest.json"
+    name = json.loads(manifest.read_text(encoding="utf-8")).get("disposable_save") if manifest.is_file() else None
+    if isinstance(name, str) and Path(name).name == name and name.startswith(DISPOSABLE_PREFIX) and name.endswith(".save"):
+        disposable = save_dir() / name
+        if disposable.is_file() and not (backup / "save_games" / name).exists():
+            disposable.unlink()
+            restored.append(f"removed {disposable}")
     return restored
 
 
@@ -240,6 +245,10 @@ def main(argv: list[str] | None = None) -> int:
     stamp = time.strftime("%Y%m%d_%H%M%S")
     backup = backup_user_data(stamp)
     disposable = make_disposable_save(args.save)
+    manifest = backup / "manifest.json"
+    metadata = json.loads(manifest.read_text(encoding="utf-8"))
+    metadata["disposable_save"] = disposable
+    manifest.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     hello = game_root / IPC_DIR_NAME / "hello.txt"
     hello_start = hello.stat().st_size if hello.is_file() else 0
     heartbeat = game_root / IPC_DIR_NAME / "heartbeat.txt"

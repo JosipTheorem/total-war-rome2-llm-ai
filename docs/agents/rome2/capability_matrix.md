@@ -25,7 +25,7 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | `raise_army`, `merge_units`, `transfer_units`, `disband_unit`, `appoint_general` | stub | |
 | Siege: `initiate_siege_assault`, `maintain_siege`, `build_siege_equipment` | stub | |
 | Human-side popups during AI turns (`--auto-battle`, `--auto-diplomacy`) | untested via watch_turns | flows verified with bridge/ui_actions.py |
-| 5-turn watch_turns block | not run yet | required by HOW_TO_RUN_LIVE_TESTS |
+| 5-turn watch_turns block | blocked | 2026-12-22 process check and hold passed, Claude quota before first plan, 0/5 |
 
 ## B. ROME II command layer and UI checks (human faction, earlier work)
 

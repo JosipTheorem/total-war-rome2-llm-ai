@@ -13,7 +13,7 @@ import re
 import struct
 from typing import Any
 
-from game_controler.start_game_continue.launch_continue import detect_game_root
+from game_controler.rome2_paths import default_game_root
 
 MAGIC = b"TWTERR01"
 HEADER_STRUCT = struct.Struct("<8s7I")
@@ -283,9 +283,9 @@ def _active_mods_signature(used_mods_path: Path | None = None) -> str:
         candidates.append(used_mods_path)
     appdata = os.environ.get("APPDATA")
     if appdata:
-        candidates.append(Path(appdata) / "The Creative Assembly" / "Attila" / "scripts" / "used_mods.txt")
-    game_root = detect_game_root()
-    candidates.append(game_root / "used_mods.txt")
+        candidates.append(Path(appdata) / "The Creative Assembly" / "Rome2" / "scripts" / "used_mods.txt")
+    game_root = default_game_root()
+    candidates.append(game_root / "llm_bridge_mods.txt")
     for p in candidates:
         try:
             if p.is_file():

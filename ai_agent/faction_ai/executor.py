@@ -51,8 +51,8 @@ ARMY_ORDER_TYPES = (
     "transfer_units",
 )
 CITY_ORDER_TYPES = ("construct_building", "repair_building", "dismantle_building")
-# Rejection reason for city orders when Attila's own AI manages construction (no follow-up call is spent on it).
-NATIVE_CONSTRUCTION_REJECT_REASON = "construction is managed by Attila's native AI for this faction"
+# Rejection reason for city orders when ROME II's own AI manages construction (no follow-up call is spent on it).
+NATIVE_CONSTRUCTION_REJECT_REASON = "construction is managed by ROME II's native AI for this faction"
 FORCE_ORDER_TYPES = ("raise_army",)
 
 
@@ -1718,7 +1718,7 @@ def build_state_writer_batches(
     protect_next_turn: int | None = None,
     protect_existing_cqis: set[int] | list[int] | None = None,
 ) -> list[dict[str, Any]]:
-    """Build verified Attila state_writer command batches for validated orders.
+    """Build verified ROME II state_writer command batches for validated orders.
 
     When ``mid_turn=False`` (pre-turn mode during the player's turn), army orders
     are scheduled across ``FactionTurnStart``, ``FactionBeginTurnPhaseNormal``, and

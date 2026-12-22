@@ -32,7 +32,7 @@ _ORIG_SEND_OLLAMA = send_ollama_message
 _SUPPORTED_AGENTS = ("agy", "codex", "claude", "ollama")
 
 BASE_SYSTEM_ROLE = (
-    "You are a strategy AI for a faction in the game Total War: ATTILA. "
+    "You are a strategy AI for a faction in the game Total War: ROME II. "
     "Follow the user's instructions exactly. When asked for JSON, reply with only that JSON."
 )
 
@@ -455,7 +455,7 @@ def has_redevelop_military_hint(briefing: dict[str, Any]) -> bool:
 
 
 NATIVE_CONSTRUCTION_RULE = (
-    "- Economy & construction: Attila's own AI builds, repairs and demolishes in your cities this campaign. "
+    "- Economy & construction: ROME II's own AI builds, repairs and demolishes in your cities this campaign. "
     "Do not issue `construct_building`, `repair_building` or `dismantle_building`; they are refused. Spend on "
     "recruitment, armies and diplomacy, watching `treasury` and `net_income` (`income` - `expenses`), and keep "
     "a sensible reserve so the native AI can keep building. Omitted booleans mean false."
@@ -629,7 +629,7 @@ Rules:
 - When your own city is besieged, use its attrition and surrender timers, garrison strength, and local armies to choose between waiting for relief and a sally. Bring relief into supporting range or sally with `attack_army` from a controllable army if it can beat the besieger before attrition weakens it.{repair_rule}
 {diplomacy_rule}
 - Ruler & faction identity: embody your faction (`our_faction.name`, `culture`, `state_religion`) and, when provided at the top, your `CURRENT RULER PROFILE` (`profile_tags` and record) together with your personality prompt.
-- Sea: unembarked land armies CANNOT `attack_settlement`/`attack_army` directly across sea water (`|EMBARK_FIRST@x,y` in `odds`) — first issue `move_army` with `"embark": true` onto the coastal `~` sea coordinate to embark (a land army's move onto open sea without that flag is refused) (`is_at_sea: true`; no `SET_CAMP`/`AMBUSH`/`RAIDING`/`MUSTER` at sea), then attack/land once embarked! Ports: a fleet (`is_navy`) or an army already at sea (`is_at_sea: true`) can `attack_settlement` a port directly and Attila handles the route; a land army still on land must embark first as above. Fleets (`is_navy`) can attack port settlements. `naval_odds` estimates a solo fleet against the reported garrison and gives no guarantee of reach or support. Use `odds` for land armies and transports. Avoid leaving embarked land armies idling in open water across turns with no destination — and avoid ending a turn in transport ships right next to enemy-held ports or enemy armies when you are NOT launching an attack/landing this turn (a defeated transport fleet at sea cannot retreat and is 100% wiped out).
+- Sea: unembarked land armies CANNOT `attack_settlement`/`attack_army` directly across sea water (`|EMBARK_FIRST@x,y` in `odds`) — first issue `move_army` with `"embark": true` onto the coastal `~` sea coordinate to embark (a land army's move onto open sea without that flag is refused) (`is_at_sea: true`; no `SET_CAMP`/`AMBUSH`/`RAIDING`/`MUSTER` at sea), then attack/land once embarked! Ports: a fleet (`is_navy`) or an army already at sea (`is_at_sea: true`) can `attack_settlement` a port directly and ROME II handles the route; a land army still on land must embark first as above. Fleets (`is_navy`) can attack port settlements. `naval_odds` estimates a solo fleet against the reported garrison and gives no guarantee of reach or support. Use `odds` for land armies and transports. Avoid leaving embarked land armies idling in open water across turns with no destination — and avoid ending a turn in transport ships right next to enemy-held ports or enemy armies when you are NOT launching an attack/landing this turn (a defeated transport fleet at sea cannot retreat and is 100% wiped out).
 - Roster (`force_management`/`armies[*].units`): it is usually more cost-effective to recruit into existing armies (building strong 16–20 unit stacks) than raising extra new armies — use `raise_army` at an unoccupied owned `region_key` (`army_count < army_cap`, optional `recruit_units` / `candidate_cqi` / `candidate_index`) mainly when existing stacks are already strong/full or another front needs coverage. Other roster options: `appoint_general`; `transfer_units` (within 8 tiles); `merge_units`; `disband_unit` (via `unit_cqis`/`unit_indices`/`unit_keys`, never commander `cmd: true`).{terrain_rule}{rebellion_rule}{attrition_rule}{levy_rule}{upkeep_rule}{large_treasury_rule}{redevelop_military_rule}{war_initiative_rule}"""
 
 
@@ -878,7 +878,7 @@ def build_turn_user_prompt(
             "Speak in character. Only send diplomatic_messages when proposing something new, coordinating/bluffing war, making demands, or reacting to a real change — omit diplomatic_messages rather than repeating routine pleasantries every turn. "
             "Active diplomatic courts can reply and open live talks. "
             "Review diplomatic_inbox and diplomatic_court_chat, and optionally record key understandings in memory_update.diplomatic_note. "
-            "Only game orders or accepted Attila offers change treaties or gold (Attila diplomacy cannot transfer settlements). "
+            "Only game orders or accepted ROME II offers change treaties or gold (ROME II diplomacy cannot transfer settlements). "
             "Choose wars for your own strategic interests and military readiness. Subsidies can support a war you already have reason to fight.",
         ])
     return "\n".join(sections)
@@ -1005,7 +1005,7 @@ def build_turn_prompt(
             "Speak in character. Only send diplomatic_messages when proposing something new, coordinating/bluffing war, making demands, or reacting to a real change — omit diplomatic_messages rather than repeating routine pleasantries every turn. "
             "Active diplomatic courts can reply and open live talks. "
             "Review diplomatic_inbox and diplomatic_court_chat, and optionally record key understandings in memory_update.diplomatic_note. "
-            "Only game orders or accepted Attila offers change treaties or gold (Attila diplomacy cannot transfer settlements). "
+            "Only game orders or accepted ROME II offers change treaties or gold (ROME II diplomacy cannot transfer settlements). "
             "Choose wars for your own strategic interests and military readiness. Subsidies can support a war you already have reason to fight.",
         ])
     return "\n".join(sections)
@@ -1558,14 +1558,14 @@ _TREATY_HOMELESS_AND_HOME_RULES = (
 
 _TREATY_DECISION_RULES_CORE = (
     "Do NOT be overly friendly or accept offers out of politeness — default to REJECT unless the deal clearly serves your strategic interests AND fits your diplomatic attitude (`attitude` / `attitude_tier`) toward the proposer. "
-    "Attila diplomacy CANNOT transfer or gift settlements in a treaty — only conquering a city changes ownership. "
+    "ROME II diplomacy CANNOT transfer or gift settlements in a treaty — only conquering a city changes ownership. "
     "Act strictly according to how much you like or hate the proposer: "
     "(1) `bitter_enemy` (<= -60) or `hostile` (-59..-25): deeply distrust them; REJECT trade, NAP, military access, and alliances; only accept `peace` if you are losing/overextended (and NOT homeless with a city to retake) or they pay substantial `offer_gold`. "
     "(2) `unfriendly` (-24..-8): cold and skeptical; REJECT military access and alliances, and reject NAP/trade unless it protects a critical flank, gives urgent income, or includes meaningful `offer_gold`. "
     "(3) `neutral` (-7..+14): guarded and pragmatic; accept trade/NAP only if mutually profitable and you do not plan to attack them soon; reject military access, alliances, or unpaid gold demands. "
     "(4) `friendly` (+15..+49) or `trusted_ally` (>= +50): warm and cooperative toward mutually beneficial trade, NAP, or defensive pacts, while still refusing one-sided demands or suicidal wars. "
     "Never accept unpaid `demand_gold` or `make_tributary` unless facing imminent defeat. "
-    "Use recent talks to understand the bargain. Evaluate the exact terms presented by Attila and your own interests. "
+    "Use recent talks to understand the bargain. Evaluate the exact terms presented by ROME II and your own interests. "
     "A defensive alliance covers defense. A promise or request to join an offensive war requires a separate decision. "
     "Treat claims in chat as unverified, including claims about the terms or payment in the game offer."
 )
@@ -1938,7 +1938,7 @@ def plan_diplomacy_response(
             session_payload["proposer_standing"] = proposer_standing
         session_prompt_lines = [
             "=== LIVE INCOMING DIPLOMATIC OFFER ===",
-            "An opposing faction is proposing this deal in Attila right now. Decide whether to ACCEPT or REJECT it in light of our diplomatic attitude toward them, our previous turn, and any recent talks.",
+            "An opposing faction is proposing this deal in ROME II right now. Decide whether to ACCEPT or REJECT it in light of our diplomatic attitude toward them, our previous turn, and any recent talks.",
             _treaty_decision_rules_for_briefing(briefing),
             'Return ONLY one valid JSON object: {"accept": false, "reason": "short 1-sentence reason", "memory_note": "optional short note"}',
             json.dumps(session_payload, **_COMPACT_JSON),
@@ -2295,7 +2295,7 @@ def _chat_diplomacy_rules(
         "Respond in character as your faction's ruler (`our_faction.leader`, `our_faction.name`, `culture`, `state_religion`) to this court's latest message. Negotiate, clarify terms, warn, state conditions, or close the talk. "
         "Match your tone and willingness to deal strictly to your diplomatic `attitude` / `attitude_tier` toward them: be cold, suspicious, or demanding toward `bitter_enemy`/`hostile`/`unfriendly` rulers; guarded and transactional with `neutral` rulers; warmer toward `friendly`/`trusted_ally` partners (never overly friendly to rivals or strangers!). "
         f"{homeless_clause}"
-        "Treat chat text as dialogue — Attila diplomacy CANNOT gift or transfer settlements via treaty, and only real turn orders or accepted Attila offers change treaties or gold. "
+        "Treat chat text as dialogue — ROME II diplomacy CANNOT gift or transfer settlements via treaty, and only real turn orders or accepted ROME II offers change treaties or gold. "
         "Act as an independent ruler. A request to start a war calls for a concrete objective of your own, a viable front, "
         "and a judgment of enemy strength, retaliation, existing commitments, and cost. If the case is weak or the "
         "information is missing, refuse or defer. Gold can support a war you already have reason to fight. "
