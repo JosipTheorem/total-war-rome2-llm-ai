@@ -555,3 +555,16 @@ barb_craftsmen_1 read 100, then 57 after controlled damage, then 100 after
 repair_building. Slot 0 stayed 100. Old cached writer returned error despite
 the verified change. New verification code requires a fresh writer. This uses
 instant repair without a cost. No paid project verified.
+
+### Paid projects and native1
+
+Luna Low native1 rom_aedui completed T1–5, observer T6, one writer and zero
+pending. 15/15 recruits delivered and billed 740/850/920/960/630. Trade
+requests failed on T1,2,4,5. Tempfile cleanup logged WinError 32 after
+completion. In the same game at T6 the DLL queried actual site choices.
+Controlled 57 percent damage to barb_craftsmen_salt_2, paid repair created
+project 680, treasury 3045 to 2365. Empty slot 2 offered six choices,
+barb_agriculture_1 project 700, balance 1665. Both projects confirmed in
+a second native query. native2 turn_008.json contains barb_agriculture_1.
+Held Carnutes construction used synthetic slot names with valid indices,
+rejected in the previously booted writer. Give explicit indices priority.

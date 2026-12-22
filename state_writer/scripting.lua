@@ -1207,7 +1207,7 @@ local function find_region_slot(world, region_key, slot_index, slot_name)
     local ok_sl, slots = pcall(region.slot_list, region)
     if not ok_sl or not slots then return region, nil, nil, "slot_list unavailable" end
     local count = slots:num_items()
-    if type(slot_name) == "string" and slot_name ~= "" then
+    if type(slot_index) ~= "number" and type(slot_name) == "string" and slot_name ~= "" then
         for i = 0, count - 1 do
             local s = slots:item_at(i)
             if safe_interface_exists(s) and type(s.name) == "function" and s:name() == slot_name then
@@ -4286,7 +4286,12 @@ local function collect_faction_prep_data(cm, model, world, target_fk, prep)
                                                 if ok_bj and type(blist) == "table" then
                                                     buildable_by_slot[skey] = blist
                                                     has_buildables = true
-                                                    if has_twase_bld then
+                                                    if n_info.options then
+                                                        for key, meta in pairs(n_info.options) do
+                                                            buildable_meta[key] = meta
+                                                            has_buildable_meta = true
+                                                        end
+                                                    elseif has_twase_bld then
                                                         for _, bk in ipairs(blist) do
                                                             if type(bk) == "string" and bk ~= "" and buildable_meta[bk] == nil then
                                                                 local cached = M.bld_level_cache[bk]

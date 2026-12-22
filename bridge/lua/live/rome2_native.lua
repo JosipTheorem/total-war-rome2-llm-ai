@@ -7,8 +7,9 @@ local M = {}
 local dir = LLM_BRIDGE.dir .. "/lua/"
 local json = dofile(dir .. "json.lua")
 local loaded, dll = pcall(dofile, dir .. "native_path.lua")
-local health
+local health, project
 if loaded and type(dll) == "string" and dll:match("^rome2_%x+%.dll$") and package and package.loadlib then
+    project = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "slot_project")
     health = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "building_health")
 end
 
@@ -400,37 +401,65 @@ function M.probe_siege(model, object, kind)
     return false, "unknown siege target"
 end
 
--- The ROME II script interface exposes building identity but no health getter.
+-- Only occupied sites and legal choices returned by the current campaign.
 function M.probe_slot(model, slot)
     local result = { slot_name = slot:name(), region_key = slot:region():name(),
-                     has_building = slot:has_building() }
+                     has_building = slot:has_building(), options = {} }
     if result.has_building then
         local building = slot:building()
         result.building_key = building:name()
         result.health_pct = building_health(building)
     end
-    return true, json.encode(result)
+    if not project then return false, "native site query unavailable" end
+    local data = project(slot)
+    result.has_site = data ~= nil
+    result.is_constructing = data and data:sub(1,1) == "@" or false
+    if result.is_constructing then
+        result.project_cost = tonumber(data:sub(2))
+    elseif data then
+        local keys = json.array()
+        for key, cost, turns in data:gmatch("([^:,]+):(%d+):(%d+),") do
+            keys[#keys+1] = key
+            result.options[key] = {create_cost=tonumber(cost), create_time=tonumber(turns)}
+        end
+        result.probed_buildables = true
+        result.buildable_json = json.encode(keys)
+    end
+    return true, result
+end
+
+local function start_project(model, slot, key)
+    local r = slot:region()
+    local f = r:owning_faction()
+    if f:is_human() or r:garrison_residence():is_under_siege() then
+        return false, "requires AI settlement outside a siege"
+    end
+    local ok, info = M.probe_slot(model, slot)
+    if not ok then return false, info end
+    if info.is_constructing or not info.has_site then return false, "busy or unavailable site" end
+    local budget = available(f)
+    if not key then
+        if not info.health_pct or info.health_pct >= 100 then return false, "no damaged building" end
+    elseif not info.options[key] or info.options[key].create_cost > budget then
+        return false, "building unavailable or unaffordable"
+    end
+    local before = f:treasury()
+    local started = project(slot, key or "@repair", tostring(budget))
+    if not started then return false, "engine declined project" end
+    local cost = tonumber(started:match("^@(%d+)$"))
+    if not cost or project(slot) ~= started or before - f:treasury() ~= cost then
+        return false, "project or treasury mismatch, refresh before retrying"
+    end
+    return true, "started " .. (key or "repair") .. " project cost=" .. cost
+end
+
+function M.construct_building(model, slot, key)
+    if type(key) ~= "string" then return false, "missing building key" end
+    return start_project(model, slot, key)
 end
 
 function M.repair_building(model, slot)
-    local r = slot:region()
-    if r:owning_faction():is_human() or not slot:has_building() or r:garrison_residence():is_under_siege() then
-        return false, "requires occupied AI building outside a siege"
-    end
-    local before = building_health(slot:building())
-    if not before then return false, "building health unavailable" end
-    if before >= 100 then return false, "already at full health" end
-    local key = slot:building():name()
-    local slots, matches = r:slot_list(), 0
-    for i = 0, slots:num_items() - 1 do
-        local other = slots:item_at(i)
-        if other:has_building() and other:building():name() == key then matches = matches + 1 end
-    end
-    if matches ~= 1 then return false, "ambiguous regional building key" end
-    local ret = gi():instant_set_building_health_percent(r:name(), key, 100)
-    local after = building_health(slot:building())
-    if ret == false or not after or after <= before then return false, "repair did not improve health" end
-    return true, "instant repair " .. before .. " to " .. after .. " percent (no treasury cost)"
+    return start_project(model, slot)
 end
 
 function M.attack_garrison(model, ch, gar)
@@ -445,7 +474,7 @@ function M.attack_garrison(model, ch, gar)
 end
 
 for _, name in ipairs({
-    "construct_building", "merge_units", "transfer_units",
+    "merge_units", "transfer_units",
     "disband_unit", "appoint_general", "build_siege_equipment", "initiate_siege_assault", "maintain_siege",
     "probe_terrain_map", "probe_negotiation",
     "probe_faction_finance", "save_experiment_checkpoint",

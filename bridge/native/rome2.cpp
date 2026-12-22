@@ -3,6 +3,7 @@
 #include <bcrypt.h>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 static_assert(sizeof(void*) == 4, "ROME II uses x86");
@@ -112,3 +113,82 @@ extern "C" __declspec(dllexport) int building_health(void* L) {
         return 1;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
+
+namespace {
+struct Choice {
+    uintptr_t record;
+    unsigned flags, cost, turns, extra[4];
+};
+struct Choices { unsigned capacity, count; Choice* data; };
+
+// Match the eligibility query used by CCQ_BUILDING_CONSTRUCT (8279B0).
+// Only select a record from this site's current list, never a caller address.
+uintptr_t choices(uintptr_t base, uintptr_t site, const char* wanted, char* out, size_t size) {
+    auto slot = read<uintptr_t>(site + 4);
+    auto world = reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t)>(
+        read<uintptr_t>(read<uintptr_t>(slot) + 0x14))(slot);
+    auto context = reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t)>(base + 0x849520)(world + 12);
+    Choices list{};
+    auto query = reinterpret_cast<void(__thiscall*)(uintptr_t, Choices*, uintptr_t, int, int, int)>(
+        base + 0x8c8bd0);
+    query(site, &list, context, 1, 1, 0);
+    uintptr_t selected = 0;
+    size_t pos = 0;
+    if (list.data && list.count <= list.capacity && list.count <= 256) {
+        for (unsigned i = 0; i < list.count; ++i) {
+            auto& item = list.data[i];
+            unsigned len = read<unsigned>(item.record + 4);
+            auto key = read<const char*>(item.record + 12);
+            if (!key || !len || len >= 128 || strnlen(key, len + 1) != len) continue;
+            if (wanted && !strcmp(key, wanted)) selected = item.record;
+            if (pos + len + 40 < size)
+                pos += snprintf(out + pos, size - pos, "%s:%u:%u,", key, item.cost, item.turns);
+        }
+    }
+    if (list.data) reinterpret_cast<void(__cdecl*)(void*)>(base + 0xff7f0)(list.data);
+    return selected;
+}
+}
+
+// slot_project(slot [, building_key | "@repair", treasury]) returns the
+// current project price, available choices or nil when the site is unavailable.
+extern "C" __declspec(dllexport) int slot_project(void* L) {
+    static const uintptr_t base = engine();
+    if (!base) return 0;
+    __try {
+        auto slot = object(base, L, 1, 0x17f7854);
+        if (!slot) return 0;
+        auto site = read<uintptr_t>(slot + 0x1dc);
+        if (!site || read<uintptr_t>(site + 4) != slot) return 0;
+        auto gettop = reinterpret_cast<int(__cdecl*)(void*)>(base + 0xf4ad20);
+        auto string = reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base + 0xf4b9d0);
+        auto push = reinterpret_cast<void(__cdecl*)(void*,const char*)>(base + 0xf4b2f0);
+        int argc = gettop(L);
+        const char* key = argc == 3 ? string(L, 2, nullptr) : nullptr;
+        auto project = read<uintptr_t>(site + 12);
+        if (key && project) return 0;
+        char result[8192] = {};
+        if (!project && key && !strcmp(key, "@repair")) {
+            auto building = read<uintptr_t>(site + 8);
+            if (!building) return 0;
+            float hp = read<float>(building + 0x18);
+            if (!(hp >= 0 && hp < read<float>(building + 0x1c))) return 0;
+            auto cost = reinterpret_cast<int(__thiscall*)(uintptr_t,int,int,int)>(
+                base + 0x8ca520)(site, 1, hp == 0, 0);
+            auto budget = string(L, 3, nullptr);
+            if (!budget || cost < 0 || cost > atoi(budget)) return 0;
+            reinterpret_cast<void(__thiscall*)(uintptr_t)>(base + 0x8ca7c0)(site);
+        } else if (!project) {
+            auto selected = choices(base, site, key, result, sizeof(result));
+            if (key && !selected) return 0;
+            if (selected)
+                reinterpret_cast<void(__thiscall*)(uintptr_t,uintptr_t)>(base + 0x8c7d20)(site, selected);
+        }
+        project = read<uintptr_t>(site + 12);
+        if (key && !project) return 0;
+        if (project) snprintf(result, sizeof(result), "@%u", read<unsigned>(project + 0x14));
+        push(L, result);
+        return 1;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+

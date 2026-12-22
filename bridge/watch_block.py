@@ -28,7 +28,7 @@ def snapshot(folder):
     return state
 
 
-def run(folder, keys, prior=None):
+def run(folder, keys, prior=None, *, llm_construction=False):
     launch = json.loads((ipc_dir() / "last_launch.json").read_text())
     if launch["save"] != "llm_test_Arverni_test.save" or launch["clean_exit"]:
         raise RuntimeError("requires launch_rome2.py --save Arverni_test.save")
@@ -76,7 +76,7 @@ def run(folder, keys, prior=None):
             player_faction_key=PLAYER, max_turns=5 * len(keys), stop_event=stop,
             memory_file=memory / (keys[0] + ".json"), prompt_file=wt.config.default_prompt_path(keys[0]),
             additional_factions={k: (wt.config.default_prompt_path(k), memory / (k + ".json")) for k in keys[1:]},
-            native_construction=True, lock_native_diplomacy=False, directed_movement=True,
+            native_construction=not llm_construction, lock_native_diplomacy=False, directed_movement=True,
             auto_diplomacy="decline", on_event_fn=event, on_turn_fn=lambda r: record("turns.jsonl", r),
             on_audit_fn=lambda r: record("audit.jsonl", r)))
         print("watcher", result.get("status"), result.get("reason"), result.get("turns_handled"))
@@ -145,7 +145,8 @@ if __name__ == "__main__":
     parser.add_argument("label")
     parser.add_argument("factions", nargs="+")
     parser.add_argument("--prior", type=Path)
+    parser.add_argument("--llm-construction", action="store_true")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", args.label):
         parser.error("Use a new label with letters, digits, underscores or hyphens.")
-    run(ROOT / "research/rome2/dumps" / args.label, args.factions, args.prior)
+    run(ROOT / "research/rome2/dumps" / args.label, args.factions, args.prior, llm_construction=args.llm_construction)
