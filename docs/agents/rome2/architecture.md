@@ -93,3 +93,21 @@ ROME II process
 - ROME II Lua has no `math.huge`. `character_type(key)`, `campaign_name(key)`, `forename/surname` are boolean
   checks taking a key.
 - `action_points_remaining_percent` is not a reliable "can move" signal yet (ATTILA: 0 = full, 100 = spent).
+
+## Fresh campaigns and diplomacy in 0.1.1
+
+The launch menu supports saved campaigns and an allowlist of new campaign
+and player pairs in game_controler/rome2_paths.py. Fresh sessions use
+game_startup_mode campaign <campaign> <player> with the bridge mod list.
+They back up scripts and saves and skip creating a disposable save file.
+The worker checks both observed keys before arming any hold. Wait for the
+first tick and heartbeat. A first Gaul start took over 100 seconds.
+
+For a proposal between two watched rivals, the watcher calls the recipient's
+existing offer handler before writing the batch. The decision must match
+the request ID. The writer forwards that decision to the ROME II Lua
+backend. A refusal stops the transaction before payment. Unassigned rivals
+use a simplified attitude rule. Native CAI negotiations remain independent.
+Payments use a stock-price incident and treasury_mod. The planner limits
+offers to 1000 and demands to 500 in steps of 100. Payment and treaty
+are separate engine calls. Check both balances and reciprocal treaties.

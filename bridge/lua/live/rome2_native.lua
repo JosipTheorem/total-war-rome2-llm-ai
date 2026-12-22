@@ -114,29 +114,6 @@ function cm:faction_offers_peace_to_other_faction(source, target)
     return "pending player consent: " .. id
 end
 
--- Interim AI-only policy. Never force a human decision or apply a subset of a package.
-function M.propose_deal(model, a, b, spec, offer, demand)
-    if a:is_human() or b:is_human() or a:name() == b:name() then
-        return false, "requires distinct AI factions; human consent unavailable"
-    end
-    if tonumber(offer) ~= 0 or tonumber(demand) ~= 0 or (spec ~= "peace" and spec ~= "trade_agreement") then
-        return false, "ROME II emulation supports only single-term peace or trade without payments"
-    end
-    local attitude = b:faction_attitudes()[a:name()]
-    if type(attitude) ~= "number" then return false, "no diplomatic contact" end
-    if spec == "peace" then
-        if not a:at_war_with(b) then return false, "already at peace" end
-        if attitude < -25 then return false, "emulated refusal: hostile attitude" end
-        gi():force_make_peace(a:name(), b:name())
-    else
-        if a:at_war_with(b) or a:is_trading_with(b) or a:trade_route_limit_reached()
-            or b:trade_route_limit_reached() then return false, "trade unavailable" end
-        if attitude < 0 then return false, "emulated refusal: negative attitude" end
-        gi():force_make_trade_agreement(a:name(), b:name())
-    end
-    return true, "ROME II emulated acceptance, treaty queued: " .. spec
-end
-
 local function contains(list, value)
     for _, v in ipairs(list) do if value == v then return true end end
     return false
@@ -197,6 +174,60 @@ local function available(f)
         if row.faction == f:name() then balance = balance - row.cost end
     end
     return math.max(0, balance)
+end
+
+-- Use a single existing stock debit incident for the exact sum. Credit only
+-- after a matching treasury delta. Human deals go through the consent UI.
+local prices = {}
+for _, unit in pairs(db.units) do prices[unit.recruitment_cost] = true end
+function M.propose_deal(model, a, b, spec, offer, demand, consent)
+    if consent == false then return false, "recipient court declined" end
+    if a:is_human() or b:is_human() or a:name() == b:name() then
+        return false, "requires distinct AI factions"
+    end
+    offer, demand = tonumber(offer), tonumber(demand)
+    if not offer or not demand or offer < 0 or demand < 0 or (offer > 0 and demand > 0) then
+        return false, "invalid gold amounts"
+    end
+    local amount = offer + demand
+    local term
+    for action in (spec .. ","):gmatch("(.-),") do
+        if action == "payments" then
+            if amount == 0 then return false, "payments requires gold" end
+        elseif action == "peace" or action == "trade_agreement" then
+            if term then return false, "only one treaty per proposal" end
+            term = action
+        elseif action ~= "" or spec ~= "" then return false, "unsupported term " .. action end
+    end
+    if not term and offer == 0 then return false, "requires treaty or gift" end
+    if amount > 0 and not prices[amount] then return false, "unsupported gold denomination" end
+    local attitude = b:faction_attitudes()[a:name()]
+    if type(attitude) ~= "number" then return false, "no diplomatic contact" end
+    if term == "peace" then
+        if not a:at_war_with(b) then return false, "already at peace" end
+    elseif a:at_war_with(b) then return false, "at war"
+    elseif term and (a:is_trading_with(b) or a:trade_route_limit_reached()
+            or b:trade_route_limit_reached()) then return false, "trade unavailable" end
+    local payer, recipient = a, b
+    if demand > 0 then payer, recipient = b, a end
+    if amount > available(payer) then return false, "insufficient funds" end
+    if consent ~= true and demand > 0 and demand > math.min(500, math.floor(available(b) / 10)) then
+        return false, "emulated refusal: demand too high"
+    end
+    local score = attitude + math.min(25, math.floor(offer / 20)) - math.ceil(demand / 10)
+    if consent ~= true and term and score < (term == "peace" and -25 or 0) then return false, "emulated refusal: attitude" end
+    if amount > 0 then
+        local before = recipient:treasury()
+        if debit(payer, amount) ~= amount then return false, "payment debit failed" end
+        pcall(function() gi():treasury_mod(recipient:name(), amount) end)
+        if recipient:treasury() ~= before + amount then
+            if recipient:treasury() == before then gi():treasury_mod(payer:name(), amount) end
+            return false, "payment credit mismatch, verify balances"
+        end
+    end
+    if term == "peace" then gi():force_make_peace(a:name(), b:name())
+    elseif term then gi():force_make_trade_agreement(a:name(), b:name()) end
+    return true, (consent and "recipient court accepted " or "ROME II emulated acceptance ") .. (term or "gift") .. " gold=" .. amount
 end
 
 local function armies(f)
@@ -359,10 +390,45 @@ function M.probe_siege(model, object, kind)
     return false, "unknown siege target"
 end
 
+-- The ROME II script interface exposes building identity but no health getter.
+function M.probe_slot(model, slot)
+    local result = { slot_name = slot:name(), region_key = slot:region():name(),
+                     has_building = slot:has_building() }
+    if result.has_building then result.building_key = slot:building():name() end
+    return true, json.encode(result)
+end
+
+function M.repair_building(model, slot)
+    local r = slot:region()
+    if r:owning_faction():is_human() or not slot:has_building() or r:garrison_residence():is_under_siege() then
+        return false, "requires occupied AI building outside a siege"
+    end
+    local key = slot:building():name()
+    local slots, matches = r:slot_list(), 0
+    for i = 0, slots:num_items() - 1 do
+        local other = slots:item_at(i)
+        if other:has_building() and other:building():name() == key then matches = matches + 1 end
+    end
+    if matches ~= 1 then return false, "ambiguous regional building key" end
+    local ret = gi():instant_set_building_health_percent(r:name(), key, 100)
+    return ret ~= false, "instant health command dispatched, outcome unverified"
+end
+
+function M.attack_garrison(model, ch, gar)
+    local f, r = ch:faction(), gar:region()
+    if f:is_human() or not ch:has_military_force() or not gar:is_settlement()
+        or not f:at_war_with(r:owning_faction()) then return false, "invalid settlement target" end
+    local address = cm:rome2_settlement_address(r:name())
+    if not address then return false, "unknown settlement" end
+    local who = "faction:" .. f:name() .. ",character_cqi:" .. ch:cqi()
+    local result = gi():attack(who, address, false)
+    return result ~= false, "settlement attack dispatched to " .. address
+end
+
 for _, name in ipairs({
-    "construct_building", "repair_building", "merge_units", "transfer_units",
+    "construct_building", "merge_units", "transfer_units",
     "disband_unit", "appoint_general", "build_siege_equipment", "initiate_siege_assault", "maintain_siege",
-    "attack_garrison", "probe_slot", "probe_terrain_map", "probe_negotiation",
+    "probe_terrain_map", "probe_negotiation",
     "probe_faction_finance", "save_experiment_checkpoint",
 }) do
     M[name] = function() return false, name .. ": " .. UNSUPPORTED end

@@ -27,7 +27,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from bridge.install import IPC_DIR_NAME, MOD_LIST_NAME, status as bridge_status  # noqa: E402
 from game_controler.rome2_paths import (  # noqa: E402
-    EXPECTED_STEAM_APPID,
+    EXPECTED_STEAM_APPID, NEW_CAMPAIGNS,
     GAME_EXE_NAME,
     detect_game_root,
     is_process_running,
@@ -45,6 +45,10 @@ BACKUP_ROOT = app_paths.data_root() / "backups"
 
 def build_launch_command(game_root: Path, save_name: str) -> list[str]:
     """Same CA command-line form ATTILA uses (strings verified in Rome II's empire.retail.dll)."""
+    if save_name in NEW_CAMPAIGNS:
+        campaign, player = NEW_CAMPAIGNS[save_name]
+        return [str(game_root / GAME_EXE_NAME), "game_startup_mode", "campaign",
+                campaign, player, ";", f"{MOD_LIST_NAME};"]
     return [
         str(game_root / GAME_EXE_NAME),
         "game_startup_mode",
@@ -238,7 +242,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def launch_campaign(game_root: Path | None, save: str, wait: float = 240.0) -> dict:
-    if Path(save).name != save or not save.lower().endswith(".save") or not (save_dir() / save).is_file():
+    fresh = save in NEW_CAMPAIGNS
+    if not fresh and (Path(save).name != save or not save.lower().endswith(".save") or not (save_dir() / save).is_file()):
         raise ValueError("Select an existing ROME II save filename.")
     if game_root is None:
         raise RuntimeError("ROME II not found; pass --game-root or set ROME2_GAME_ROOT")
@@ -273,7 +278,7 @@ def launch_campaign(game_root: Path | None, save: str, wait: float = 240.0) -> d
         if stale.is_file():
             stale.unlink()
 
-    disposable = make_disposable_save(save)
+    disposable = None if fresh else make_disposable_save(save)
     manifest = backup / "manifest.json"
     metadata = json.loads(manifest.read_text(encoding="utf-8"))
     metadata["disposable_save"] = disposable
@@ -284,13 +289,13 @@ def launch_campaign(game_root: Path | None, save: str, wait: float = 240.0) -> d
     if heartbeat.is_file():
         heartbeat.unlink()
 
-    argv_cmd = build_launch_command(game_root, disposable)
+    argv_cmd = build_launch_command(game_root, disposable or save)
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     proc = subprocess.Popen(
         argv_cmd, cwd=str(game_root), creationflags=flags if os.name == "nt" else 0,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
-    last_launch_path.write_text(json.dumps({"time": time.time(), "pid": proc.pid, "save": disposable,
+    last_launch_path.write_text(json.dumps({"time": time.time(), "pid": proc.pid, "save": disposable, "new_campaign": save if fresh else None,
                                             "clean_exit": False}), encoding="utf-8")
     result = {
         "recovery": recovery,

@@ -88,13 +88,16 @@ class TestLongRangeAttackStaging(unittest.TestCase):
         self.assertEqual(len(valid), 1)
         self.assertEqual(valid[0]["type"], "attack_settlement")
 
-    def test_missing_terrain_map_falls_back_to_raw_attack_settlement(self) -> None:
+    def test_missing_terrain_map_stages_rome2_attack(self) -> None:
         briefing = _make_briefing((5, 20), (65, 20))
         orders = [{"type": "attack_settlement", "cqi": 683, "target_region_key": "rom_reg_anorien_cair_andros"}]
         valid, rejected = executor.validate_orders(orders, briefing, terrain_map=None)
         self.assertEqual(rejected, [])
         self.assertEqual(len(valid), 1)
-        self.assertEqual(valid[0]["type"], "attack_settlement")
+        self.assertEqual(valid[0]["type"], "move_army")
+        self.assertEqual(valid[0]["routed_from_attack_settlement"], orders[0]["target_region_key"])
+        self.assertGreater(valid[0]["x"], 5)
+        self.assertLess(valid[0]["x"], 65)
 
     def test_blocked_land_path_falls_back_to_raw_attack_settlement(self) -> None:
         tmap = _open_land_map(80, 40)

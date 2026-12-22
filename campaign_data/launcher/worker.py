@@ -140,7 +140,7 @@ def preflight(profile: profiles.Profile, *, starting: bool) -> tuple[dict[str, A
     present = executable.is_file() and (root / "data" / install.STOCK_SOURCE_PACK).is_file()
     info = install.status(root) if present else {}
     env = {"attila_running": rome2_paths.is_rome2_running(), "used_mods": {"mods": [install.PACK_NAME]}}
-    if starting and profile.save_name:
+    if starting and profile.save_name and profile.save_name not in rome2_paths.NEW_CAMPAIGNS:
         env["target_save"] = {"path": str(profile.save_dir / profile.save_name)}
     checks = []
 
@@ -153,7 +153,12 @@ def preflight(profile: profiles.Profile, *, starting: bool) -> tuple[dict[str, A
         "live_lua_up_to_date")), "Use Fix / Install Bridge with ROME II closed if this check fails.")
     if starting:
         save = profile.save_dir / (profile.save_name or "")
-        add("Selected save", save.is_file(), str(save))
+        fresh = rome2_paths.NEW_CAMPAIGNS.get(profile.save_name)
+        if fresh:
+            startpos = root / "data" / "campaigns" / fresh[0] / "startpos.esf"
+            add("New campaign", startpos.is_file(), str(startpos))
+        else:
+            add("Selected save", save.is_file(), str(save))
         add("ROME II saves", profile.save_dir == rome2_paths.save_dir().resolve(), str(profile.save_dir))
         add("Steam client", rome2_paths.is_process_running("steam.exe"), "Steam must be running.")
     agents = [faction.ai.agent for faction in profile.factions]
@@ -550,7 +555,7 @@ class SessionWorker:
         if starting:
             if env["attila_running"]:
                 raise RuntimeError("ROME II is already running. Use Attach or exit ROME II first.")
-            if profile.backup:
+            if profile.backup and "target_save" in env:
                 backup = profiles.backup_selected_save(
                     Path(env["target_save"]["path"]), profile.folder(self.data_dir) / "backups",
                 )
@@ -563,6 +568,10 @@ class SessionWorker:
         else:
             self.process = GameProcess(profile.game_root)
         state = self._attach_snapshot(require_writer=True)
+        if starting and profile.save_name in rome2_paths.NEW_CAMPAIGNS:
+            expected = rome2_paths.NEW_CAMPAIGNS[profile.save_name]
+            if (state.get("campaign_name"), state.get("player_faction")) != expected:
+                raise RuntimeError("Unexpected campaign or human faction. No AI turns were armed.")
         if profile.preset == "mk1212" and profile.player is None:
             # Option 1 leaves the detected human court under player control.
             factions = tuple(faction for faction in profile.factions if faction.key != state.get("player_faction"))

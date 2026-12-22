@@ -1,4 +1,4 @@
-"""Construction mode "native": Attila's own AI builds, the LLM plays everything else."""
+"""Construction mode "native": ROME II's own AI builds, the LLM plays everything else."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ CITY_ORDERS = [
 
 
 def _briefing() -> dict:
-    return br.build_briefing(_sample_state(), config.FACTION_KEY)
+    return br.build_briefing(_sample_state(), "mk_fact_scotland")
 
 
 class BriefingTests(unittest.TestCase):
@@ -120,7 +120,7 @@ class PromptTests(unittest.TestCase):
         self.assertTrue(gov["native_construction"])
         prompt = imperial.build_governor_prompt("Persona", {}, gov)
         self.assertNotIn('"type":"construct_building"', prompt)
-        self.assertIn("Attila's own AI builds and repairs here", prompt)
+        self.assertIn("ROME II's own AI builds and repairs here", prompt)
         emperor = imperial.build_emperor_prompt("Persona", {}, native, [], emperor_budget=100)
         self.assertNotIn('"type":"construct_building"', emperor)
 
@@ -138,12 +138,12 @@ class RunTurnTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             state_path = Path(td) / "state.json"
             state_path.write_text(json.dumps(_sample_state()), encoding="utf-8")
-            preview = rt.run_faction_turn(state_file=state_path, memory_file=Path(td) / "m.json", no_ai=True,
+            preview = rt.run_faction_turn(faction_key="mk_fact_scotland", state_file=state_path, memory_file=Path(td) / "m.json", no_ai=True,
                                           native_construction=True)
             self.assertNotIn("build_options", preview["prompt"])
             self.assertNotIn('"type":"construct_building"', preview["prompt"])
             with mock.patch.object(rt.TurnSession, "plan_prompt", fake_plan):
-                out = rt.run_faction_turn(agent="codex", state_file=state_path, memory_file=Path(td) / "m.json",
+                out = rt.run_faction_turn(faction_key="mk_fact_scotland", agent="codex", state_file=state_path, memory_file=Path(td) / "m.json",
                                           max_steps=1, strategic_review=False, native_construction=True)
         self.assertEqual(out["construction"], "native")
         self.assertEqual([o["type"] for o in out["valid_orders"]], ["move_army"])
@@ -156,9 +156,9 @@ class RunTurnTests(unittest.TestCase):
 class ProfileTests(unittest.TestCase):
     def test_default_old_profiles_and_validation(self) -> None:
         raw = profiles.builtin_profile("custom")
-        self.assertEqual(profiles.resolve_profile(raw).construction, "llm")
+        self.assertEqual(profiles.resolve_profile(raw).construction, "native")
         legacy = {k: v for k, v in raw.items() if k != "construction"}
-        self.assertEqual(profiles.resolve_profile(legacy).construction, "llm")
+        self.assertEqual(profiles.resolve_profile(legacy).construction, "native")
         self.assertEqual(profiles.resolve_profile({**raw, "construction": "native"}).construction, "native")
         with self.assertRaisesRegex(ValueError, "Construction"):
             profiles.resolve_profile({**raw, "construction": "governors"})

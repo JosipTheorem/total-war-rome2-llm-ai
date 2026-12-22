@@ -470,3 +470,78 @@ source bytes. ZIP SHA-256 f6511ec737f933b26bed9a0039654944932924404e0325090c2893
 118 targeted tests passed (11 runtime, 59 launcher, 16 web, 32 faction AI).
 JavaScript syntax passed. Offline DB coverage across seven campaigns does
 not verify live DLC compatibility.
+
+### 2026-12-22 15:09–15:32 and 19:53–19:58 — fresh Caesar in Gaul
+
+Tested game_startup_mode campaign main_gaul gaul_rome with our mod list,
+using the launcher's backup and clean-exit recovery and substituting the command
+in a local test harness. No existing save loaded. PID 6512, backup 20261222_150934.
+The first 95 s wait expired at UICreated. FirstTick actually arrived 15:12:02.
+The reader recorded main_gaul, gaul_rome, T1 player turn and 47 factions.
+The process was gone at resumption after quota interruption. Only preferences
+differed. Restored and checked all eight backed up files by SHA-256.
+
+After --lua-only, relaunched the fresh campaign with a 260 s timeout. PID 21992,
+backup 20261222_195350. FirstTick 19:55:17 and heartbeat. T1 player snapshot.
+AI gift 200 via propose_deal from gaul_arverni to gaul_aedui. Readback 2000 to
+1800 and 1000 to 1200, Rome and Suebi unchanged at 2000. Installed loose Lua and
+reload_native. probe_slot reported barb_artisan_1 in gaul_gergovia_nemossos
+slot 1 before and after repair_building. Writer reported engine rejection.
+No health getter or evidence of repair. Keep this out of planner choices.
+
+Attached source worker with Codex gpt-6-luna low to gaul_arverni. Test observer
+gaul_rome made peace with Helvetii (read back) and dismissed Objective Issued.
+Released T1–5, 5/5, 24 valid, one rejected rally_with T4. Times 5.11/4.89/7.52/
+10.66/12.38 s. T6 player readback. Arverni treasury 1800/2661/3061/4480/5899/4749.
+126 delivered 2/2 for 700, 3/3 for 980, counts 8 T2 and 11 T3. Trade with
+Allobroges by T2. Some proposals failed on T1, T2 and T4. No region gained.
+T3–6 general 10 moved (237,130) to (235,122), (238,131), (233,123).
+126 moved (237,135), (232,126), (236,132), (235,122). Stuck-move retries
+on T3–5. Terrain probe still unsupported. Released, 1 writer, pending 0.
+
+T6 targeted paid trade Arverni to Aedui, 500. Read reciprocal trade,
+4749 to 4249 and 3146 to 3646. Rome 11030 unchanged. Closed PID 21992,
+restored all eight files, SHA-256 matched including delayed check.
+Evidence in ignored frozen smoke/gaul.jsonl, gaul.stderr, gaul_1.json
+through gaul_6.json and paid_t6.json.
+
+### 2026-12-22 20:00–20:06 — packaged Imperator Augustus
+
+Built 0.1.1 using Python 3.12 and PyInstaller. Archive CRC passed, extracted
+under a path with spaces. Embedded reader, writer, JavaScript, bridge core and
+native Lua matched source. SHA-256 of both the release and delivered ZIP
+6e495eced17f88f91f85a2a1738a54c06cb7c72e9656f49ac4507832a7f3ba22.
+
+Extracted worker installed bridge and started New - Imperator Augustus
+(Octavian), PID 20512, backup 20261222_200015. No input save. Verified
+main_emperor and emp_octavian, 75 factions, 187 regions. Codex gpt-6-luna
+low, emp_antony, five releases and observer T6. Valid 15/12/14/15/10,
+3 rejected recruit orders T2. Held 12.05/16.20/16.94/19.76/13.17 s.
+Treasury 5000/11925/14923/19564/22332/22119. Added trade with Cappadocia
+and Judea T2, Nabatea T3 and Thrace T4. Proposals failed on T4 and T5.
+Lost Thapsacus to Parthia by T3, still Parthian at T6. No observed siege
+for Antony at checkpoints. T3 and T4 triggered stuck_move. Pompey at war
+with Octavian on T6. No claim that attack acknowledgements succeeded.
+
+Delivery logs confirmed 12/9/6/6/3 recruits billed 7200 total. T1–6 force
+counts for 12 were 6/9/9/8/7/7, 13 had 8/11/14/17/20/20, 18 had
+5/8/11/14/17/20 and 20 had 7/10/13/13/13/13. Frozen worker exited 0.
+After stop, tested the Python court resolver and live packaged Lua writer
+directly with two targeted trade requests from Antony to Scordisci. Real
+Codex Luna low declined 200, no trade, balances 22119 and 7008 unchanged.
+Accepted 1000, reciprocal trade, balances 21119 and 8008. Human 35734
+unchanged throughout. Probe inputs were supplied by the harness. No native
+engine offer interception or spontaneous two-watcher exchange verified.
+
+One writer, pending 0. Closed PID 20512. Restored eight files and verified
+SHA-256 again after packaged worker install to normal LocalAppData, preflight
+bridge passed. Evidence in frozen smoke/aug.jsonl, aug.stderr, aug_1.json
+through aug_6.json, aug_after_offer.json and aug_after_counter.json.
+
+150 targeted checks passed including 15 runtime, 59 launcher, 16 web, 32
+faction AI, 12 campaign slots, 9 construction mode, 4 staging and 3 VM reset.
+Updated stale fixture assumptions for native construction and short approach
+staging. node --check passed. Additional legacy test_universal_bridge.py
+and test_state_writer.py combined 15 passed, 10 failed or errored and 42
+skipped. These still expect ATTILA DLL installation, TWASE and ATTILA
+preflight diagnostics. No ATTILA DLL was built or installed.

@@ -19,13 +19,15 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Stances | unresolved | Writer receipts alone are inconclusive |
 | War, peace and trade | pass for tested paths | Helvetii war and consented peace with Arverni, reciprocal Aedui trade with Treverii |
 | Player peace offer | emulated | Queue tested for decline, acceptance and replay rejection |
-| AI proposals | partial | Attitude rule for single-term peace or trade without payments. No native negotiation |
-| Incoming AI offers and native diplomacy lock | stub | No interception |
+| AI proposals | partial | Gaul gift 200 and paid trade 500 verified. Luna recipient declined 200 and accepted 1000 in Augustus, both read back. Other AI decisions use an attitude rule |
+| Incoming native AI offers and diplomacy lock | stub | No engine interception. Court routing only covers bridge proposals |
 | Settlement recruitment | partial | Real DB price debits verified. Iceni 9/9 delivered and billed after switching to faction transitions. Field recruitment unverified |
 | Raise army | partial | Carnutes 572 with explicit levy and Slingers cost 490. General automatic |
 | Siege detection | partial | Negative readback verified. Positive case and siege orders outstanding |
-| Construction, repair, merge, transfer, disband and general selection | stub | Native construction left to game AI |
+| Slot inspection and repair | partial | Nemossos probe read barb_artisan_1. Health setter unverified, writer rejected repair |
+| Construction, merge, transfer, disband and general selection | stub | Native construction left to game AI |
 | Popup handling | partial | Test watcher declined and dismissed a negotiation reply. Observer dismissed info events |
+| Fresh campaign start | partial | Gaul Arverni 5/5, packaged Augustus Antony 5/5. Fresh Grand Campaign menu entry untested |
 | Launcher and F9 | partial | Windows worker installed, launched, attached, watched and cleaned up. F9 tested programmatically only |
 
 ## B. ROME II command layer and UI checks (human faction, earlier work)

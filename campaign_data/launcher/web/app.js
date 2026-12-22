@@ -341,7 +341,7 @@
 
     setSelectOptions(
       $("sel-save"),
-      [{ value: "", label: "— Select save —" }, ...state.saves.map((sv) => ({ value: sv, label: sv }))],
+      [{ value: "", label: "— Select save or new campaign —" }, ...state.saves.map((sv) => ({ value: sv, label: sv }))],
       state.settings.save_name || ""
     );
 

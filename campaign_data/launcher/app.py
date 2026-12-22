@@ -882,7 +882,7 @@ class Launcher:
         self.save_profile_btn = ttk.Button(fields, text="Save", command=self._save_current_profile)
         self.save_profile_btn.grid(row=0, column=2, padx=(0, 4))
         ttk.Button(fields, text="Save As…", command=self._save_profile_as).grid(row=0, column=3, padx=(0, 10))
-        self.save_picker = self._field(fields, 0, 4, "Save (Launch only)", self.vars["save_name"], (), card=True)
+        self.save_picker = self._field(fields, 0, 4, "Save or campaign", self.vars["save_name"], (), card=True)
         self.save_picker.bind("<<ComboboxSelected>>", lambda _: self._on_save_selected())
         ttk.Button(fields, text="Refresh", command=self._refresh_and_check).grid(row=0, column=6)
 
@@ -2041,6 +2041,10 @@ class Launcher:
         self._refresh_roster(self._selected_faction())
 
     def _on_save_selected(self) -> None:
+        starter = profiles.starter_rival(self.raw, self.vars["save_name"].get())
+        if starter:
+            self.raw["watched"] = [starter]
+            self._refresh_roster(select=starter)
         self._mark_profile_dirty()
         self._refresh_env_indicators()
         self._sync_overlay_hotkey()
@@ -2139,6 +2143,7 @@ class Launcher:
         self.current_save_dir = self.vars["save_dir"].get()
         try:
             saves = profiles.discover_saves(Path(self.current_save_dir)) if self.current_save_dir.strip() else []
+            saves.extend(profiles.NEW_CAMPAIGNS)
             self.save_picker.configure(values=saves)
             if self.vars["save_name"].get() not in saves:
                 self.vars["save_name"].set("")

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
+from contextvars import ContextVar
+from uuid import uuid4
 import math
 import sys
 import time
@@ -581,6 +583,14 @@ def validate_orders(
                 if offer_gold > 0 and demand_gold > 0:
                     rejected.append({"order": order, "reason": "cannot both offer_gold and demand_gold in one deal"})
                     continue
+                if str(own_key).startswith(config.ROME2_FACTION_PREFIXES):
+                    terms = set(norm_acts) - {"payments"}
+                    if target == player_key or terms - {"peace", "trade_agreement"} or len(terms) > 1:
+                        rejected.append({"order": order, "reason": "Use offer_peace for the player. AI deals allow peace or trade."})
+                        continue
+                    if (offer_gold + demand_gold) % 100 or offer_gold > 1000 or demand_gold > 500 or (demand_gold and not terms):
+                        rejected.append({"order": order, "reason": "Use multiples of 100. Offer up to 1000 or demand up to 500 with a treaty."})
+                        continue
                 if "payments" in norm_acts and offer_gold == 0 and demand_gold == 0:
                     rejected.append({"order": order, "reason": "payments requires a positive offer_gold or demand_gold"})
                     continue
@@ -2462,6 +2472,26 @@ def _submit_recruitment_after_muster(
     }
 
 
+# Scoped to the current held turn. Ask the other court before publishing
+# commands, outside the file writer lock and without blocking the game thread.
+rome2_offer_resolver = ContextVar("rome2_offer_resolver", default=None)
+
+
+def resolve_rome2_deals(batches, source, recipients, decide):
+    for batch in batches:
+        for action in batch.get("actions", []):
+            target = action.get("target_faction_key")
+            if (action.get("type") != "propose_deal" or action.get("faction_key") != source
+                    or target == source or target not in recipients):
+                continue
+            offer = dict(request_id="rome2-" + uuid4().hex, proposer=source, recipient=target,
+                         actions=action.get("actions", ""), offer_gold=action.get("offer_gold", 0),
+                         demand_gold=action.get("demand_gold", 0))
+            response = decide(offer, write_response_file=False)
+            action["rome2_consent"] = bool(response and response.get("request_id") == offer["request_id"]
+                                             and response.get("accept") is True)
+
+
 def submit_batches(
     batches: list[dict[str, Any]],
     *,
@@ -2477,6 +2507,9 @@ def submit_batches(
     timing_step: int | None = None,
 ) -> list[dict[str, Any]]:
     """Queue validated command batches into state_writer/command.json (bundling eligible batches)."""
+    resolver = rome2_offer_resolver.get()
+    if resolver is not None:
+        resolver(batches)
     # Multi-faction LLM-to-LLM deals block Attila inside Hook_CAI_RespondToNeg (up to 45s per deal)
     # while the target LLM decides; extend the default IPC wait so we don't time out prematurely at 15s.
     if timeout_s >= 15.0:

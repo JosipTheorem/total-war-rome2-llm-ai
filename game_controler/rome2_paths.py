@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+# Display labels double as profile values. Never pass arbitrary profile text to the
+# game's command parser as a campaign or faction.
+NEW_CAMPAIGNS = {
+    "New - Caesar in Gaul (Rome)": ("main_gaul", "gaul_rome"),
+    "New - Imperator Augustus (Octavian)": ("main_emperor", "emp_octavian"),
+    "New - Grand Campaign (Rome)": ("main_rome", "rom_rome"),
+}
+
+
 import os
 import re
 import subprocess

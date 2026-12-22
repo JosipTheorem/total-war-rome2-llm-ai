@@ -38,7 +38,7 @@ import end_turn as et_mod  # noqa: E402
 import launch_continue as lc_mod  # noqa: E402
 import write as sw_write  # noqa: E402
 
-from . import config, diplomatic_chat  # noqa: E402
+from . import config, diplomatic_chat, executor  # noqa: E402
 from . import run_turn as _rt_mod  # noqa: E402
 from .briefing import build_briefing, proposer_diplomatic_standing
 from .split_turn import matches_held_turn
@@ -3394,7 +3394,16 @@ def watch_turns(
                     emit("planning_started", faction_key=faction_key, turn=held_turn_num, **asdict(faction_ai))
                     check_cancel()
                     if run_turn_fn is run_faction_turn:
-                        turn_res = run_turn_fn(**turn_kwargs)
+                        def resolve_deals(batches):
+                            executor.resolve_rome2_deals(batches, faction_key, profiles, _resolve_offer_obj)
+                            check_cancel()
+
+                        resolver = resolve_deals if multi and faction_key.startswith(config.ROME2_FACTION_PREFIXES) else None
+                        token = executor.rome2_offer_resolver.set(resolver)
+                        try:
+                            turn_res = run_turn_fn(**turn_kwargs)
+                        finally:
+                            executor.rome2_offer_resolver.reset(token)
                     else:
                         with timing.measure("turn_handler"):
                             turn_res = run_turn_fn(**turn_kwargs)

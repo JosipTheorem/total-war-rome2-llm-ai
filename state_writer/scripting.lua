@@ -2156,7 +2156,12 @@ local function run_single_action(cm, model, world, action)
                             pcall(cm.force_diplomacy, cm, action.faction_key, action.target_faction_key, dname, true, true)
                         end
                     end
-                    local ok_pd, ret_ok, ret_msg = pcall(nat.propose_deal, model, fac_a, fac_b, spec, offer_g, demand_g)
+                    local ok_pd, ret_ok, ret_msg
+                    if nat == _G.STATE_WRITER_NATIVE_MOCK and type(action.rome2_consent) == "boolean" then
+                        ok_pd, ret_ok, ret_msg = pcall(nat.propose_deal, model, fac_a, fac_b, spec, offer_g, demand_g, action.rome2_consent)
+                    else
+                        ok_pd, ret_ok, ret_msg = pcall(nat.propose_deal, model, fac_a, fac_b, spec, offer_g, demand_g)
+                    end
                     if relock_types then
                         for _, dname in ipairs(relock_types) do
                             pcall(cm.force_diplomacy, cm, action.faction_key, action.target_faction_key, dname, false, true)

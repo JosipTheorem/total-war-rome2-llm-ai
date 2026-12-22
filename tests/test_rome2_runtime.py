@@ -12,6 +12,83 @@ from game_controler import launch_rome2 as launch, rome2_paths
 
 
 class Rome2RuntimeTests(unittest.TestCase):
+    def test_fresh_campaign_launch(self):
+        from campaign_data.launcher import app, profiles
+        raw = app._profile_template("vanilla-codex")
+        for label, (campaign, player) in rome2_paths.NEW_CAMPAIGNS.items():
+            rival = profiles.starter_rival(raw, label)
+            self.assertTrue(rival and rival != player)
+            profile = profiles.resolve_profile(dict(raw, save_name=label, watched=[rival]))
+            cmd = launch.build_launch_command(Path("game"), profile.save_name)
+            self.assertEqual(cmd[1:6], ["game_startup_mode", "campaign", campaign, player, ";"])
+            self.assertIsNone(profiles.starter_rival(dict(raw, watched=["rom_iceni"]), label))
+            self.assertIsNone(profiles.starter_rival(dict(raw, factions={rival: {}}), label))
+            with self.assertRaises(ValueError):
+                profiles.resolve_profile(dict(raw, save_name=label + ";"))
+        self.assertEqual(launch.build_launch_command(Path("game"), "sample.save")[2], "campaign_load")
+
+    def test_watched_offer_consent_is_bound_to_request(self):
+        from ai_agent.faction_ai.executor import resolve_rome2_deals
+        def decide(offer, *, write_response_file):
+            self.assertFalse(write_response_file)
+            self.assertEqual(offer["recipient"], "gaul_aedui")
+            self.assertEqual(offer["proposer"], "gaul_arverni")
+            self.assertEqual(offer["offer_gold"], 200)
+            return {"request_id": offer["request_id"], "accept": True}
+
+        action = dict(type="propose_deal", faction_key="gaul_arverni",
+                      target_faction_key="gaul_aedui", actions="peace,payments", offer_gold=200)
+        other = dict(action, target_faction_key="gaul_rome")
+        batches = [{"actions": [action, other]}]
+        args = (batches, "gaul_arverni", {"gaul_aedui", "gaul_arverni"})
+        resolve_rome2_deals(*args, decide)
+        self.assertIs(action["rome2_consent"], True)
+        self.assertNotIn("rome2_consent", other)
+        for response in (None, {"request_id": "wrong", "accept": True}):
+            resolve_rome2_deals(*args, lambda *a, **kw: response)
+            self.assertIs(action["rome2_consent"], False)
+
+    def test_bridge_install_refuses_foreign_pack_and_mod_list(self):
+        from bridge import install
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(install, "is_rome2_running", return_value=False):
+            root = Path(tmp)
+            (root / "data").mkdir()
+            pack = root / "data" / install.PACK_NAME
+            mods = root / install.MOD_LIST_NAME
+            pack.write_bytes(b"foreign")
+            for operation in (install.install, install.uninstall):
+                with self.assertRaises(RuntimeError):
+                    operation(root)
+                self.assertEqual(pack.read_bytes(), b"foreign")
+            pack.unlink()
+            mods.write_bytes(b"other mods")
+            with self.assertRaises(RuntimeError):
+                install.install(root)
+            self.assertEqual(mods.read_bytes(), b"other mods")
+            self.assertFalse(pack.exists())
+
+    def test_bridge_failure_restores_config_and_loose_files(self):
+        from bridge import install
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(install, "is_rome2_running", return_value=False):
+            root = Path(tmp)
+            ipc = root / install.IPC_DIR_NAME
+            (ipc / "lua").mkdir(parents=True)
+            cfg = ipc / "config.lua"
+            cfg.write_bytes(b"previous")
+            generated = ipc / "lua" / "recruitment.lua"
+
+            def partial_install(game_root):
+                cfg.write_bytes(b"replacement")
+                generated.write_bytes(b"partial")
+                raise OSError("simulated failure")
+
+            with mock.patch.object(install, "build_bridge_pack", return_value=b"test"), mock.patch.object(
+                install, "install_live_lua", side_effect=partial_install
+            ), self.assertRaisesRegex(OSError, "simulated failure"):
+                install.install(root)
+            self.assertEqual(cfg.read_bytes(), b"previous")
+            self.assertFalse(generated.exists())
+
     def test_watcher_process_default(self):
         check = inspect.signature(watcher.watch_turns).parameters["is_running_fn"].default
         with mock.patch.object(watcher.lc_mod, "is_process_running", return_value=True) as running:

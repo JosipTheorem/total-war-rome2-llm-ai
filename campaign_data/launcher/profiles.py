@@ -16,7 +16,7 @@ from typing import Any
 import app_paths
 from ai_agent.faction_ai import config
 from .overlay import OVERLAY_HOTKEYS
-from game_controler.rome2_paths import default_game_root, save_dir as default_save_dir
+from game_controler.rome2_paths import NEW_CAMPAIGNS, default_game_root, save_dir as default_save_dir
 
 DEFAULT_GAME_ROOT = default_game_root()
 STATE_READER_DIR = app_paths.state_reader_dir()
@@ -293,7 +293,7 @@ def resolve_profile(raw: dict[str, Any]) -> Profile:
         factions.append(Faction(key, ai, prompt))
     save = values["save_name"]
     if save is not None and (
-        not isinstance(save, str) or not save.lower().endswith(".save")
+        not isinstance(save, str) or (save not in NEW_CAMPAIGNS and not save.lower().endswith(".save"))
         or any(char in save for char in '/\\:*?"<>|') or Path(save).name != save
     ):
         raise ValueError("Choose a .save filename in the ROME II saves folder.")
@@ -377,6 +377,17 @@ def load_profile(name: str, base: Path = DATA_DIR) -> dict[str, Any]:
     if resolve_profile(raw).name != name:
         raise ValueError(f"Profile name does not match {path.name}.")
     return raw
+
+
+def starter_rival(raw: dict[str, Any], selection: str) -> str | None:
+    """Adapt only an uncustomized single starter when selecting a new campaign."""
+    choices = {"main_gaul": "gaul_arverni", "main_emperor": "emp_antony", "main_rome": "rom_aedui"}
+    if selection not in NEW_CAMPAIGNS or raw.get("player") or raw.get("factions"):
+        return None
+    watched = raw.get("watched") or []
+    if len(watched) == 1 and watched[0] in choices.values():
+        return choices.get(NEW_CAMPAIGNS[selection][0])
+    return None
 
 
 def discover_saves(folder: Path) -> list[str]:

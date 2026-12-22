@@ -713,6 +713,12 @@ class WebLauncherController:
                     elif cur_model and efforts and self.vars["thinking"] not in (CLI_DEFAULT, *efforts):
                         self.vars["thinking"] = CLI_DEFAULT
 
+            if "save_name" in patch:
+                starter = profiles.starter_rival(self.raw, self.vars["save_name"])
+                if starter:
+                    self.raw["watched"] = [starter]
+                    self.selected_faction = starter
+                    self._ensure_valid_court_unlocked()
             if self.vars["save_dir"] != prev_save_dir:
                 self._refresh_saves_unlocked()
             if self.vars["game_root"] != prev_game_root or "save_name" in patch:
@@ -801,6 +807,7 @@ class WebLauncherController:
         self.current_save_dir = self.vars["save_dir"]
         try:
             saves = profiles.discover_saves(Path(self.current_save_dir)) if self.current_save_dir.strip() else []
+            saves.extend(profiles.NEW_CAMPAIGNS)
             self.saves = saves
             if self.vars["save_name"] not in saves:
                 self.vars["save_name"] = ""

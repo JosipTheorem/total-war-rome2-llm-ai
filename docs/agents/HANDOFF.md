@@ -47,7 +47,7 @@ invent results; verify by readback and log real outcomes.
 ## Current status and remaining campaign work
 
 Process checks and one-, two- and three-rival five-turn blocks passed with Codex
-gpt-6-luna low. See experiment-log through Windows 0.1.0. Battles are excluded by user request.
+gpt-6-luna low. See experiment-log through packaged Imperator Augustus 0.1.1. Battles are excluded by user request.
 The last test session is closed and its backup restored. See README for the player launcher.
 
 The extracted Windows worker completed five Iceni turns with 9/9 deliveries
@@ -57,7 +57,8 @@ hashes after Steam finishes syncing. Verify campaign ID on reload in the next se
 
 1. Verify short attack approaches and occupied-town protection in fresh holds.
    luna8 confirmed entry and movement out. Check attack outcomes and the test observer guard.
-2. AI peace and trade use emulated rules. Implement incoming AI offers, wider terms
+2. Paid trade and gifts passed. The bridge asks a watched recipient before publishing.
+   Verify spontaneous multi-court deals. Implement incoming native AI offers, wider terms
    and native evaluation. Keep explicit player consent.
 3. Local recruitment and automatic-general army creation work. Explicit rosters and
    real treasury deductions work via generated incidents. Test delayed charges and field recruitment.

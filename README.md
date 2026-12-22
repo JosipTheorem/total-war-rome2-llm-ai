@@ -11,10 +11,14 @@ Battle automation is outside the port.
 2. With ROME II closed, run **ROME II LLM AI.exe**. Check the game folder in Settings
    and use **Fix / Install Bridge**. Repeat this step after updating or switching between
    the source checkout and an installed build. The app builds the pack from your local game.
-3. Pick a current, unmodded campaign save. **Play** backs up saves and scripts and loads a
-   disposable copy. The app supplies its own mod list. A campaign launched directly from
+3. Pick a current, unmodded save or choose a **New** campaign from the same menu.
+   New starts use Rome in Grand Campaign or Caesar in Gaul and Octavian in Imperator
+   Augustus. Install the relevant campaign first. Allow several minutes for its intro.
+   **Play** backs up saves and scripts and loads existing saves from a disposable copy. The app supplies its own mod list. A campaign launched directly from
    Steam won't have the bridge. Save progress under a fresh name outside the llm_test_ prefix.
-4. The starter profile uses the Aedui with Codex Luna low. For other campaigns, scan the
+4. The Codex Luna low starter watches Aedui in Grand Campaign. New starts can switch
+   the starter to Arverni in Gaul or Antony in Augustus. Check the roster before Play.
+   For other campaigns, scan the
    running bridge game and select living rival factions. Remove any unavailable entries.
    The launcher rejects the human faction. Save a separate profile for each campaign.
 5. Attach to the running campaign if necessary. Wait until the watcher is ready before
@@ -28,14 +32,16 @@ backups and personal data. Normal Steam launches omit the bridge mod list.
 
 ## Compatibility
 
-Grand Campaign on Steam has live readbacks. Other campaign databases are supported
-where stock tables provide the relevant keys. DLC play and arbitrary mod compatibility
+Grand Campaign and fresh Caesar in Gaul starts have live readbacks. Other campaign databases are supported
+where stock tables provide the relevant keys. Other DLC and arbitrary mod compatibility
 remain unverified. An older Caesar in Gaul save exited before the campaign loaded.
 Use a fresh save made on your current build.
 
 Recruitment is instant at eligible settlements and charges stock prices on delivery.
 Late deliveries can escape billing. The game manages construction. AI trade and peace
-use simplified rules. Incoming native AI negotiations, fine-grained army management
+use simplified rules for unassigned rivals. Watched courts can answer each other's
+offers. Gold gifts and payments use multiples of 100 up to 1000, with demands capped
+at 500. Incoming native AI negotiations, fine-grained army management
 and siege orders remain incomplete. Acknowledged attacks may have no effect.
 
 ## Source and build
