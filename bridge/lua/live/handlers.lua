@@ -145,6 +145,39 @@ function M.dispatch(B, req_id, op, args)
         if type(pf) == "table" then pf = json.array(pf) end
         return respond(req_id, { loaded = loaded, polyfills = pf, listeners = json.array(compat.listener_names()) })
     end
+    if op == "peace_offers" then
+        local model = gi:model()
+        local player_turn = model:is_player_turn()
+        local offers = json.array()
+        for id, offer in pairs(B.peace_offers or {}) do
+            local a = model:world():faction_by_key(offer.source)
+            local b = model:world():faction_by_key(offer.target)
+            if model:turn_number() > offer.turn + 1 or a:is_human() or not b:is_human() or not a:at_war_with(b) then
+                B.peace_offers[id] = nil
+            elseif player_turn then
+                if opts.id == id and (opts.decision == "accept" or opts.decision == "decline") then
+                    if opts.decision == "accept" then gi:force_make_peace(offer.source, offer.target) end
+                    B.peace_offers[id] = nil
+                    return respond(req_id, { decision = opts.decision, id = id })
+                end
+                offers[#offers + 1] = offer
+            end
+        end
+        if opts.id then return respond(req_id, { ok = false, error = "offer unavailable" }) end
+        return respond(req_id, { offers = offers })
+    end
+    if op == "turn_status" then
+        local model = gi:model()
+        return respond(req_id, { turn = model:turn_number(), is_player_turn = model:is_player_turn() })
+    end
+    if op == "reload_native" then
+        -- The writer caches this table. Replace methods without reinstalling its event callbacks.
+        local current = rawget(_G, "STATE_WRITER_NATIVE_MOCK")
+        if type(current) ~= "table" then return respond(req_id, { ok = false, error = "writer not loaded" }) end
+        local updated = dofile(DIR .. "/lua/rome2_native.lua")
+        for key, value in pairs(updated) do current[key] = value end
+        return respond(req_id, { reloaded = true })
+    end
     if op == "debug_hooks" then
         local evs = rawget(_G, "events")
         local pkg = package.loaded["data.lua_scripts.events"]

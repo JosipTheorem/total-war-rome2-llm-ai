@@ -11,21 +11,21 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | ATTILA action / feature | ROME II status | Evidence / note |
 |---|---|---|
 | `state_reader` snapshot (`read.py`) | pass | 782 KB state.json, 77 ms |
-| Turn hold (FactionTurnStart -> held at FactionAboutToEndTurn -> release) | pass | 2 manual + 1 watch_turns turn |
-| Full `watch_turns` turn with `claude` | pass (1 turn) | 6 valid orders, released, exit 0 |
-| `move_to` (writer) | pass | army 71 (198,450)->(196,448) |
-| `move_to` for a held AI faction | pass (prototype ops) | Aedui 622, 846 moved while held; not yet via a watch_turns order |
-| `attack`, `join_garrison`, `leave_garrison`, stances | untested via writer | ROME II quirks in architecture.md |
-| `force_declare_war`, `force_make_peace`, `force_make_trade_agreement` | untested via writer | pass via the ROME II command layer |
-| `faction_offers_peace_to_other_faction` | fail | "cm.faction_offers_peace_to_other_faction unavailable" (no ROME II method) |
-| `propose_deal` (AI-evaluated diplomacy) | stub | ATTILA uses a native hook; ROME II needs a new route |
-| `pop_incoming_offers` / diplomacy hook | stub | always empty; AI->LLM offers not captured |
-| `recruit_unit` | untested | stand-in uses `grant_unit` (instant, free) - needs live check + cost charge |
-| `construct_building`, `repair_building` | stub | no Lua API; UI popup is hover-only |
-| `raise_army`, `merge_units`, `transfer_units`, `disband_unit`, `appoint_general` | stub | |
-| Siege: `initiate_siege_assault`, `maintain_siege`, `build_siege_equipment` | stub | |
-| Human-side popups during AI turns (`--auto-battle`, `--auto-diplomacy`) | untested via watch_turns | flows verified with bridge/ui_actions.py |
-| 5-turn watch_turns block | blocked | 2026-12-22 process check and hold passed, Claude quota before first plan, 0/5 |
+| Turn hold and release | pass | Luna low completed 5/5, 10/10 and 15/15 in separate five-turn blocks with normal process checks |
+| Claude | pass (1 turn) | 6 valid orders, later quota limit |
+| Held AI movement | pass | T12 reader confirmed exact moves for Carnutes 269 and Sequani 319 |
+| Attack settlement | partial | Three ACKs without capture or siege at Nemetocenna. New distance guard tested offline |
+| Join, leave and stances | unresolved | Occupied target and exhausted movement complicate readback. Stance receipts alone are inconclusive |
+| War, peace and trade | pass for tested paths | Helvetii war and consented peace with Arverni, reciprocal Aedui trade with Treverii |
+| Player peace offer | emulated | Queue tested for decline, acceptance and replay rejection |
+| AI proposals | partial | Attitude rule for single-term peace or trade without payments. No native negotiation |
+| Incoming AI offers and native diplomacy lock | stub | No interception |
+| Settlement recruitment | partial | 27 units delivered across two armies. DB costs debit a session budget, engine cash unchanged |
+| Raise army | partial | Carnutes 626 created with levy and automatic general. Explicit roster unverified |
+| Siege detection | partial | Negative readback verified. Positive case and siege orders outstanding |
+| Construction, repair, merge, transfer, disband and general selection | stub | Native construction left to game AI |
+| Popup handling | partial | Test watcher declined and dismissed a negotiation reply. Observer dismissed info events |
+| Launcher and F9 | partial | Live profile validation passed. Interactive companion untested |
 
 ## B. ROME II command layer and UI checks (human faction, earlier work)
 

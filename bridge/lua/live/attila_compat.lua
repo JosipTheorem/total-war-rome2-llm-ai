@@ -103,6 +103,25 @@ function CM:set_saved_value(key, value) saved[key] = value end
 -- ATTILA's force_end_turn/end_turn take no argument; ROME II's end_turn takes a bool.
 function CM:end_turn() return B.game_interface:end_turn(true) end
 
+-- ROME II ignores bare settlement:region lookups. Keep fully qualified addresses intact.
+local ui = dofile(B.dir .. "/lua/ui.lua")
+function CM:rome2_settlement_address(region)
+    local key = ui.settlement_keys()[region]
+    if not key then return nil end
+    return "settlement:" .. region .. ":" .. key
+end
+
+function CM:join_garrison(who, address)
+    local region = address:match("^settlement:([%w_]+)$")
+    if region then address = self:rome2_settlement_address(region) end
+    if not address then return false end
+    return B.game_interface:join_garrison(who, address)
+end
+
+function CM:leave_garrison(who, x, y)
+    return B.game_interface:move_to(who, x, y, true)
+end
+
 setmetatable(CM, {
     __index = function(_, key)
         local gi = B.game_interface

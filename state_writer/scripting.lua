@@ -1586,6 +1586,10 @@ local function run_single_action(cm, model, world, action)
             detail = "attacker character not found: " .. tostring(cqi)
         else
             local target_lookup = action.target_lookup
+            if not target_lookup and not action.target_character_cqi and action.target_region_key
+                and type(cm.rome2_settlement_address) == "function" then
+                target_lookup = cm:rome2_settlement_address(action.target_region_key)
+            end
             local resolved_target_cqi = action.target_character_cqi
             local resolved_target_owner = nil
             local target_resolve_err = nil
@@ -3517,7 +3521,7 @@ local function run_single_action(cm, model, world, action)
                 if cerr then
                     detail = cerr
                 else
-                    local ok_p, n_ok, n_json = pcall(nat.raise_army, model, fac_obj, settle_obj, cand_arg)
+                    local ok_p, n_ok, n_json = pcall(nat.raise_army, model, fac_obj, settle_obj, cand_arg, action.recruit_units)
                     if not ok_p then
                         detail = "native raise_army error: " .. tostring(n_ok)
                     else
@@ -3536,7 +3540,7 @@ local function run_single_action(cm, model, world, action)
                             end
                         end
                         if ok_call and type(dec) == "table" and type(dec.character_cqi) == "number"
-                            and type(action.recruit_units) == "table" and #action.recruit_units > 0
+                            and not dec.initial_roster and type(action.recruit_units) == "table" and #action.recruit_units > 0
                             and type(nat.recruit_unit) == "function" then
                             local ok_rc, rch_obj = pcall(model.character_for_command_queue_index, model, dec.character_cqi)
                             if ok_rc and safe_interface_exists(rch_obj) then

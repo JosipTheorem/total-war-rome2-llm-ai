@@ -1511,7 +1511,7 @@ class TestMidTurnAndWatchTurns(unittest.TestCase):
             self.assertEqual(len(submitted_batches), 2)
             self.assertEqual(len(out["valid_orders"]), 2)
             self.assertEqual(out["valid_orders"][1]["building_key"], "mk_bld_weskingdoms_castle_2")
-            receipt = "Construction results — 1 started, 1 rejected by Attila (affected slots: att_reg_eildon:1)."
+            receipt = "Construction results — 1 started, 1 rejected by ROME II (affected slots: att_reg_eildon:1)."
             self.assertEqual(out["thought_summary"], f"{receipt} Model plan — Queued industry in slot 1")
             saved_mem = mem.load_memory(mem_path, "mk_fact_scotland")
             self.assertTrue(saved_mem["recent_history"][-1].endswith(f"{receipt} Unverified planner note — Queued both projects"))

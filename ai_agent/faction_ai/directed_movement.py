@@ -158,7 +158,8 @@ def resolve_orders(
                 continue
 
         center, start = _xy(anchor), _xy(army)
-        if not terrain or center is None or start is None:
+        engine_route = terrain is None and own_key.startswith("rom_")
+        if (not terrain and not engine_route) or center is None or start is None:
             rejected.append({"order": order, "reason": "rally requires known army positions and a terrain map"})
             continue
         reach = _reach(kind, goal.get("target_owner"), own_key, briefing.get("campaign_name"))
@@ -177,13 +178,16 @@ def resolve_orders(
             key=lambda tile: (math.dist(start, tile), math.dist(center, tile)),
         )
         excluded = blocked | zoc | reserved | city_tiles
-        free = [p for p in candidates if p not in excluded and terrain.is_land_passable(*p) and not terrain.is_water(*p)]
+        free = [p for p in candidates if p not in excluded and (
+            engine_route or (terrain.is_land_passable(*p) and not terrain.is_water(*p))
+        )]
         # Winter/attrition tiles are allowed (a staging order is never refused for them); a dry tile is
         # only preferred when one exists, nearest first.
-        free.sort(key=lambda p: exposed_move_tile(terrain, briefing, p))
+        if not engine_route:
+            free.sort(key=lambda p: exposed_move_tile(terrain, briefing, p))
         for tile in free[:8]:
             # A missing cached path is not proof of no path; the engine routes the raw tile itself.
-            path = route_move_waypoints(terrain, briefing, own_key, start, tile) or []
+            path = [] if engine_route else route_move_waypoints(terrain, briefing, own_key, start, tile) or []
             if not reserved.intersection(path):
                 reserved.add(tile)
                 reserved.update(path)

@@ -4,6 +4,23 @@
 -- the planner sees the failure instead of a fake success.
 
 local M = {}
+local dir = LLM_BRIDGE.dir .. "/lua/"
+local json = dofile(dir .. "json.lua")
+local db = dofile(dir .. "recruitment.lua")
+_G.twase = _G.twase or {}
+_G.twase.unit = function(key)
+    local u = db.units[key]
+    if u then return { recruitment_cost = u.recruitment_cost, upkeep_cost = u.upkeep_cost, create_time = u.create_time } end
+end
+_G.twase.faction_attitude = function(f, other)
+    local tick = LLM_BRIDGE.ticks
+    if LLM_BRIDGE.attitude_tick ~= tick then
+        LLM_BRIDGE.attitude_tick, LLM_BRIDGE.attitudes = tick, {}
+    end
+    local cache, key = LLM_BRIDGE.attitudes, f:name()
+    cache[key] = cache[key] or f:faction_attitudes()
+    return cache[key][other:name()]
+end
 local UNSUPPORTED = "not supported on ROME II yet (no Lua API; native port pending)"
 
 local function gi() return LLM_BRIDGE and LLM_BRIDGE.game_interface end
@@ -28,6 +45,47 @@ end
 function M.query_treaty(fa, fb)
     local ok, details = pcall(function() return fa:treaty_details() end)
     if not ok or type(details) ~= "table" then return false, "treaty_details unavailable" end
+    if not fb then
+        local fields = {
+            current_treaty_non_aggression_pact = "non_aggression_pacts_with",
+            current_treaty_military_alliance = "military_allies_with",
+            current_treaty_defensive_alliance = "defensive_allies_with",
+            current_treaty_military_access = "military_access_with",
+        }
+        local result = {}
+        for _, name in pairs(fields) do result[name] = json.array() end
+        for other, entries in pairs(details) do
+            if type(entries) == "table" then
+                for _, t in ipairs(entries) do
+                    local name = fields[t]
+                    if name then table.insert(result[name], other) end
+                end
+            end
+        end
+        -- Limit emulated trade to known AI neighbours with a spare trade route.
+        local partners = json.array()
+        local contacts = fa:faction_attitudes()
+        local seen = {}
+        local regions = fa:region_list()
+        if not fa:trade_route_limit_reached() then
+            for i = 0, regions:num_items() - 1 do
+                local adj = regions:item_at(i):adjacent_region_list()
+                for j = 0, adj:num_items() - 1 do
+                    local other = adj:item_at(j):owning_faction()
+                    local key = other:name()
+                    if not seen[key] and key ~= fa:name() and contacts[key] and not other:is_human()
+                        and not fa:at_war_with(other) and not fa:is_trading_with(other)
+                        and not other:trade_route_limit_reached() then
+                        seen[key] = true
+                        partners[#partners + 1] = key
+                    end
+                end
+            end
+        end
+        table.sort(partners)
+        result.can_trade = partners
+        return true, json.encode(result)
+    end
     local okn, key = pcall(function() return fb:name() end)
     local list = okn and details[key] or nil
     local out = {}
@@ -42,24 +100,242 @@ function M.pop_incoming_offers() return true, "[]" end
 function M.enable_diplomacy_hook() return true, "rome2: no native diplomacy hook (offers not intercepted)" end
 function M.disable_diplomacy_hook() return true, "rome2: no native diplomacy hook" end
 
--- recruit_unit(model, character, unit_key): ROME II game_interface:grant_unit adds the unit to the
--- character's force immediately. Verified status: see docs/agents/rome2/capability_matrix.md.
+-- The companion presents these offers on the next player turn. No treaty is
+-- changed until a matching, unexpired offer is explicitly accepted.
+function cm:faction_offers_peace_to_other_faction(source, target)
+    local bridge = LLM_BRIDGE
+    local model = gi():model()
+    local a, b = model:world():faction_by_key(source), model:world():faction_by_key(target)
+    if a:is_human() or not b:is_human() or not a:at_war_with(b) then error("invalid peace offer") end
+    bridge.peace_offers = bridge.peace_offers or {}
+    bridge.peace_seq = (bridge.peace_seq or 0) + 1
+    local id = bridge.load_id .. "-" .. source .. "-" .. model:turn_number() .. "-" .. bridge.peace_seq
+    bridge.peace_offers[id] = { id = id, source = source, target = target, turn = model:turn_number() }
+    return "pending player consent: " .. id
+end
+
+-- Interim AI-only policy. Never force a human decision or apply a subset of a package.
+function M.propose_deal(model, a, b, spec, offer, demand)
+    if a:is_human() or b:is_human() or a:name() == b:name() then
+        return false, "requires distinct AI factions; human consent unavailable"
+    end
+    if tonumber(offer) ~= 0 or tonumber(demand) ~= 0 or (spec ~= "peace" and spec ~= "trade_agreement") then
+        return false, "ROME II emulation supports only single-term peace or trade without payments"
+    end
+    local attitude = b:faction_attitudes()[a:name()]
+    if type(attitude) ~= "number" then return false, "no diplomatic contact" end
+    if spec == "peace" then
+        if not a:at_war_with(b) then return false, "already at peace" end
+        if attitude < -25 then return false, "emulated refusal: hostile attitude" end
+        gi():force_make_peace(a:name(), b:name())
+    else
+        if a:at_war_with(b) or a:is_trading_with(b) or a:trade_route_limit_reached()
+            or b:trade_route_limit_reached() then return false, "trade unavailable" end
+        if attitude < 0 then return false, "emulated refusal: negative attitude" end
+        gi():force_make_trade_agreement(a:name(), b:name())
+    end
+    return true, "ROME II emulated acceptance, treaty queued: " .. spec
+end
+
+local function contains(list, value)
+    for _, v in ipairs(list) do if value == v then return true end end
+    return false
+end
+
+-- Stock local land pool, limited to buildings in the army's own region.
+local function local_units(f, r)
+    local key = f:name()
+    local group = db.groups[key]
+    local result, seen = {}, {}
+    if not group or f:is_human() or r:owning_faction():name() ~= key
+        or r:garrison_residence():is_under_siege() then return result end
+    local slots = r:slot_list()
+    for i = 0, slots:num_items() - 1 do
+        local slot = slots:item_at(i)
+        if slot:has_building() then
+            for _, k in ipairs(db.buildings[slot:building():name()] or {}) do
+                local u = db.units[k]
+                if not seen[k] and contains(u.groups, group) and not contains(u.denied, key)
+                    and (#u.allowed == 0 or contains(u.allowed, key)) then
+                    seen[k] = true
+                    result[#result + 1] = { key = k, cost = u.recruitment_cost, flags = 0, instant = true }
+                end
+            end
+        end
+    end
+    return result
+end
+
+local function pool(ch)
+    if not ch:in_settlement() or ch:character_type("colonel") or not ch:has_region()
+        or not ch:has_military_force() or not ch:military_force():is_army()
+        or ch:military_force():unit_list():num_items() >= 20 then return {} end
+    return local_units(ch:faction(), ch:region())
+end
+
+-- This build ignores negative treasury_mod. Keep the actual engine treasury intact and
+-- debit the LLM budget for verified deliveries only. Session-local until save hooks exist.
+local b = LLM_BRIDGE
+b.recruit_debits = b.recruit_debits or {}
+local function debit(key, amount)
+    b.recruit_debits[key] = (b.recruit_debits[key] or 0) + amount
+end
+
+local function available(f)
+    local balance = f:treasury() - (b.recruit_debits[f:name()] or 0)
+    for _, row in pairs(b.recruit_pending or {}) do
+        if row.faction == f:name() then balance = balance - row.cost end
+    end
+    return math.max(0, balance)
+end
+
+local function armies(f)
+    local list, ids, count = f:military_force_list(), {}, 0
+    for i = 0, list:num_items() - 1 do
+        local force = list:item_at(i)
+        if force:is_army() then
+            local gen = force:general_character()
+            if gen and not gen:character_type("colonel") then
+                ids[gen:cqi()] = true
+                count = count + 1
+            end
+        end
+    end
+    return ids, count
+end
+
+local function army_cap(f)
+    if cm.name == "main_rome" then return db.army_caps[f:imperium_level()] end
+end
+
+function M.probe_force_management(model, f)
+    local _, n = armies(f)
+    local cap = army_cap(f)
+    return true, json.encode({ army_count = n, army_cap = cap, can_raise_army = cap ~= nil and n < cap,
+        rome2_available_gold = available(f), engine_treasury = f:treasury(), general_selection = "automatic" })
+end
+
+function M.raise_army(model, f, settlement, candidate, requested)
+    if candidate then return false, "ROME II assigns the general automatically" end
+    local region = settlement:region()
+    local options = local_units(f, region)
+    if #options == 0 then return false, "no eligible local units" end
+    local before, count = armies(f)
+    local cap = army_cap(f)
+    if not cap or count >= cap then return false, "army cap reached or unavailable" end
+    table.sort(options, function(x,y) return x.cost < y.cost end)
+    local keys = requested or {}
+    if #keys == 0 then keys = { options[1].key } end
+    if #keys > 3 then return false, "at most three initial recruits" end
+    local prices, cost = {}, 0
+    for _, o in ipairs(options) do prices[o.key] = o.cost end
+    for _, k in ipairs(keys) do
+        if not prices[k] then return false, "invalid initial unit" end
+        cost = cost + prices[k]
+    end
+    if cost > available(f) then return false, "insufficient recruitment budget" end
+    local tag = "llm_" .. f:name() .. "_" .. model:turn_number() .. "_" .. count
+    gi():create_force(f:name(), table.concat(keys, ","), region:name(), settlement:logical_position_x(),
+                      settlement:logical_position_y(), tag, false)
+    local after = armies(f)
+    for id in pairs(after) do
+        if not before[id] then
+            debit(f:name(), cost)
+            return true, json.encode({ force_cqi = id, character_cqi = id, cost = cost, initial_roster = true })
+        end
+    end
+    return false, "no new force observed"
+end
+
+function M.probe_character_recruit(model, ch)
+    local b = LLM_BRIDGE
+    if b.recruit_turn == model:turn_number() and (b.recruits[ch:cqi()] or 0) >= 3 then
+        return true, { status = "local recruitment slots used", pool_json = "[]" }
+    end
+    return true, { status = "rome2_local_land", pool = pool(ch) }
+end
+
+local function unit_count(ch, key)
+    local list, count = ch:military_force():unit_list(), 0
+    for i = 0, list:num_items() - 1 do
+        if list:item_at(i):unit_key() == key then count = count + 1 end
+    end
+    return count
+end
+
+-- Engine grants run after the current Lua call. Reacquire interfaces on the next timer
+-- and only bill units that appeared in the intended army. Reserve money across a bundle.
+local function settle_recruits()
+    local b = LLM_BRIDGE
+    local model = gi():model()
+    for id, pending in pairs(b.recruit_pending) do
+        local ch = model:character_for_command_queue_index(id)
+        local total, delivered = 0, 0
+        if ch and ch:has_military_force() and ch:faction():name() == pending.faction then
+            for key, row in pairs(pending.units) do
+                local n = math.max(0, math.min(row.quantity, unit_count(ch, key) - row.before))
+                total, delivered = total + n * row.cost, delivered + n
+            end
+        end
+        pending.attempts = (pending.attempts or 0) + 1
+        if delivered == pending.count or pending.attempts >= 5 then
+            b.recruit_pending[id] = nil
+            b.recruits[id] = (b.recruits[id] or 0) + delivered
+            debit(pending.faction, total)
+            print("[ROME2] recruit cqi=" .. id .. " delivered=" .. delivered .. "/" .. pending.count .. " cost=" .. total)
+        end
+    end
+    if next(b.recruit_pending) then
+        local timer = "rome2_recruit_check"
+        cm:add_listener(timer, "TimeTrigger", function(ctx) return ctx.string == timer end, settle_recruits, false)
+        cm:add_time_trigger(timer, 0.3)
+    end
+end
+
 function M.recruit_unit(model, ch, unit_key)
-    local g = gi()
-    if not g then return false, "no game_interface" end
-    local okc, cqi = pcall(function() return ch:cqi() end)
-    if not okc then return false, "character cqi unavailable" end
-    local lookup = "character_cqi:" .. tostring(cqi)
-    local ok, err = pcall(g.grant_unit, g, lookup, unit_key)
-    if not ok then return false, "grant_unit failed: " .. tostring(err) end
-    return true, "grant_unit " .. tostring(unit_key) .. " -> " .. lookup .. " (instant, ROME II emulation)"
+    local f, cost = ch:faction(), nil
+    for _, entry in ipairs(pool(ch)) do if entry.key == unit_key then cost = entry.cost end end
+    if not cost then return false, "unit unavailable in local recruitment pool" end
+    local b = LLM_BRIDGE
+    if b.recruit_turn ~= model:turn_number() then b.recruit_turn, b.recruits = model:turn_number(), {} end
+    b.recruit_pending = b.recruit_pending or {}
+    local id = ch:cqi()
+    local pending = b.recruit_pending[id] or { faction = f:name(), count = 0, units = {}, cost = 0 }
+    if available(f) < cost then return false, "insufficient recruitment budget" end
+    if (b.recruits[id] or 0) + pending.count >= 3 then return false, "three recruits per army this turn" end
+    if ch:military_force():unit_list():num_items() + pending.count >= 20 then return false, "army full" end
+    local address = cm:rome2_settlement_address(ch:region():name())
+    if not address then return false, "missing settlement address" end
+    local row = pending.units[unit_key] or { before = unit_count(ch, unit_key), quantity = 0, cost = cost }
+    if not next(b.recruit_pending) then
+        local timer = "rome2_recruit_check"
+        if not cm:add_listener(timer, "TimeTrigger", function(ctx) return ctx.string == timer end,
+            settle_recruits, false) then return false, "recruit timer unavailable" end
+        cm:add_time_trigger(timer, 0.2)
+    end
+    gi():grant_unit(address, unit_key)
+    row.quantity = row.quantity + 1
+    pending.units[unit_key] = row
+    pending.count, pending.cost = pending.count + 1, pending.cost + cost
+    b.recruit_pending[id] = pending
+    return true, "ROME II settlement grant queued " .. unit_key .. " cost on delivery=" .. cost
+end
+
+-- ROME II exposes siege presence but no equipment/assault eligibility getter.
+function M.probe_siege(model, object, kind)
+    if kind == "character" then
+        return true, json.encode({ has_siege = object:is_besieging() })
+    elseif kind == "garrison" then
+        return true, json.encode({ has_siege = object:is_under_siege() })
+    end
+    return false, "unknown siege target"
 end
 
 for _, name in ipairs({
-    "construct_building", "repair_building", "propose_deal", "raise_army", "merge_units", "transfer_units",
+    "construct_building", "repair_building", "merge_units", "transfer_units",
     "disband_unit", "appoint_general", "build_siege_equipment", "initiate_siege_assault", "maintain_siege",
-    "attack_garrison", "probe_slot", "probe_siege", "probe_terrain_map", "probe_negotiation",
-    "probe_force_management", "probe_faction_finance", "probe_character_recruit", "save_experiment_checkpoint",
+    "attack_garrison", "probe_slot", "probe_terrain_map", "probe_negotiation",
+    "probe_faction_finance", "save_experiment_checkpoint",
 }) do
     M[name] = function() return false, name .. ": " .. UNSUPPORTED end
 end

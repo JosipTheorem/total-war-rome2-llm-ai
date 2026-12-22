@@ -1,4 +1,4 @@
-"""Single-faction AI turn runner (dry-run by default; --execute queues orders in Attila)."""
+"""Single-faction AI turn runner (dry-run by default; --execute queues orders in ROME II)."""
 
 from __future__ import annotations
 
@@ -172,7 +172,7 @@ def refresh_live_state(
             except OSError:
                 pass
         time.sleep(0.02)
-    raise RuntimeError("state_reader timeout waiting for game. Make sure Attila is running with a loaded campaign.")
+    raise RuntimeError("state_reader timeout waiting for game. Make sure ROME II is running with a loaded campaign.")
 
 
 _ORIG_REFRESH_LIVE_STATE = refresh_live_state
@@ -758,7 +758,7 @@ def _load_personality_text(
     if not include_faction_lore:
         return base
     try:
-        kwargs: dict[str, Any] = {"campaign_folder": campaign_folder or "main_attila"}
+        kwargs: dict[str, Any] = {"campaign_folder": campaign_folder or "main_rome"}
         if game_root is not None:
             kwargs["game_root"] = game_root
         desc = get_faction_description(faction_key, **kwargs)
@@ -799,7 +799,7 @@ def speculative_plan_step1(
         faction_key,
         include_faction_lore=include_faction_lore,
         game_root=game_root,
-        campaign_folder=str(state.get("campaign_name") or "main_attila"),
+        campaign_folder=str(state.get("campaign_name") or "main_rome"),
     )
     memory = load_memory(memory_file, faction_key)
     turn_num_raw = int(state.get("turn") or 0)
@@ -1018,7 +1018,7 @@ def _order_receipt_summary(
         counts = [f"{confirmed} {success}"]
         if skipped or action == "recruit_unit":
             counts.append(f"{skipped} skipped")
-        counts.append(f"{len(failures) - skipped} rejected by Attila")
+        counts.append(f"{len(failures) - skipped} rejected by ROME II")
         failed_slots = list(dict.fromkeys(result["slot_name"] for result in failures if result.get("slot_name")))
         locations = f" (affected slots: {', '.join(failed_slots)})" if failed_slots else ""
         summaries.append(f"{label} results — {', '.join(counts)}{locations}.")
@@ -2483,7 +2483,7 @@ def _court_reply(
         prompt_file,
         recipient,
         include_faction_lore=include_leader_profile,
-        campaign_folder=str(state.get("campaign_name") or "main_attila"),
+        campaign_folder=str(state.get("campaign_name") or "main_rome"),
     )
     conv = [message for message in history if {message["sender"], message["recipient"]} == pair]
     with (court_lock if court_lock is not None else contextlib.nullcontext()):
@@ -2696,7 +2696,7 @@ def run_faction_turn(
 ) -> dict[str, Any]:
     """Run one strategic turn (with bounded intra-turn follow-up steps in one session).
 
-    `native_construction`: Attila's own AI keeps building; the model sees no construction choices and
+    `native_construction`: ROME II's own AI keeps building; the model sees no construction choices and
     its construct/repair/dismantle orders are refused.
     """
     timing = timing or TurnTiming()
@@ -2746,7 +2746,7 @@ def run_faction_turn(
         faction_key,
         include_faction_lore=include_faction_lore,
         game_root=game_root,
-        campaign_folder=str(state.get("campaign_name") or "main_attila"),
+        campaign_folder=str(state.get("campaign_name") or "main_rome"),
     )
     terrain_map = load_or_probe_terrain_map(state, refresh_state=False)
     if isinstance(prev_treasury, (int, float)) and isinstance((briefing.get("our_faction") or {}).get("treasury"), (int, float)):
@@ -4066,7 +4066,7 @@ def run_faction_turn(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run one strategic AI turn for a single Attila faction.")
+    parser = argparse.ArgumentParser(description="Run one strategic AI turn for a single ROME II faction.")
     parser.add_argument("--agent", choices=config.AGENTS, help="Default AI CLI for factions without an assignment.")
     parser.add_argument("--model", help="Default model for factions without an assignment.")
     parser.add_argument("--thinking", help="Default reasoning effort for factions without an assignment.")
@@ -4075,10 +4075,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--prompt-file", type=Path, help="Override the faction's configured personality prompt.")
     parser.add_argument("--memory-file", type=Path, default=None, help="Override memory JSON path.")
     parser.add_argument("--state-file", type=Path, default=DEFAULT_STATE_FILE, help="Path to state_reader/state.json.")
-    parser.add_argument("--refresh-state", action="store_true", help="Pull fresh state.json from running Attila first.")
+    parser.add_argument("--refresh-state", action="store_true", help="Pull fresh state.json from running ROME II first.")
     parser.add_argument("--no-ai", action="store_true", help="Only build and print the briefing/prompt without calling AI.")
     parser.add_argument("--save-memory", action="store_true", help="Save updated memory file even in dry-run mode.")
-    parser.add_argument("--execute", action="store_true", help="Actually send commands to running Attila via state_writer.")
+    parser.add_argument("--execute", action="store_true", help="Actually send commands to running ROME II via state_writer.")
     parser.add_argument("--mid-turn", action="store_true", help="Schedule all orders immediate (use when already paused inside faction turn).")
     parser.add_argument("--max-steps", type=int, default=config.MAX_TURN_STEPS, help="Max intra-turn planning steps per turn.")
     parser.add_argument("--debug-reasons", action="store_true", default=config.DEBUG_ORDER_REASONS, help="Include per-order 'reason' fields in prompt schema.")
@@ -4092,7 +4092,7 @@ def main(argv: list[str] | None = None) -> int:
         "--construction",
         choices=config.CONSTRUCTION_MODES,
         default=config.CONSTRUCTION_MODE,
-        help="Who builds in the faction's cities: llm (default) or native (Attila's own AI; the LLM skips construction).",
+        help="Who builds in the faction's cities: llm (default) or native (ROME II's own AI; the LLM skips construction).",
     )
     parser.add_argument("--strategic-review", dest="strategic_review", action="store_true", help="Force a higher-thinking grand strategy review on this turn.")
     parser.add_argument("--no-strategic-review", dest="strategic_review", action="store_false", help="Skip the higher-thinking grand strategy review on this turn.")

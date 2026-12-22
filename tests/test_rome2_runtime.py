@@ -43,3 +43,67 @@ class Rome2RuntimeTests(unittest.TestCase):
                     self.assertEqual((saves / existing).read_bytes(), b"original")
                     self.assertTrue((saves / "llm_test_other.save").exists())
                     self.assertEqual((saves / "llm_test_created.save").exists(), name != "llm_test_created.save")
+
+class Rome2OrdersTests(unittest.TestCase):
+    def test_mobile_army_with_unreported_stance_can_stage_without_terrain(self):
+        from ai_agent.faction_ai import briefing, directed_movement, executor
+        faction = {"key": "rom_test", "characters": [
+            {"cqi": 9, "is_general": True, "region": "home", "x": 20, "y": 20, "in_settlement": True},
+        ], "forces": [{"is_army": True, "general_cqi": 9, "force_cqi": 9, "units": [{"key": "inf"}]}]}
+        armies = briefing._extract_mobile_armies(faction, {})
+        self.assertTrue(armies[0]["can_move"])
+        self.assertEqual(armies[0]["stance"], "UNKNOWN")
+        view = {"campaign_name": "main_rome", "our_faction": {"key": "rom_test", "armies": armies,
+                "regions": [{"key": "home", "x": 20, "y": 20}]}, "notable_factions": [
+                    {"key": "rom_other", "nearby_regions": [{"key": "there", "x": 70, "y": 20}]}]}
+        raw = [{"type": "stage_near_settlement", "cqi": 9, "target_region_key": "there"}]
+        moves, rejected, goals = directed_movement.resolve_orders(raw, view, None, {}, resume=False)
+        self.assertFalse(rejected)
+        valid, rejected = executor.validate_orders(moves, view)
+        self.assertFalse(rejected)
+        self.assertLessEqual(valid[0]["x"], 30)
+        self.assertIn(9, directed_movement.validated_goals(goals, valid))
+        view["our_faction"]["key"] = "att_fact_test"
+        self.assertFalse(directed_movement.resolve_orders(raw, view, None, {}, resume=False)[0])
+
+    def test_rome_attack_approach_and_occupied_town(self):
+        from ai_agent.faction_ai import executor
+        army = dict(cqi=1, x=21, y=20, can_move=True, stance="DEFAULT", region_key="home")
+        guard = dict(army, cqi=2, x=20, in_settlement=True)
+        view = {"campaign_name": "main_rome", "our_faction": {"key": "rom_test",
+                "at_war_with": ["rom_other"], "armies": [army, guard],
+                "regions": [{"key": "home", "x": 20, "y": 20}]}, "notable_factions": [
+                    {"key": "rom_other", "nearby_regions": [{"key": "there", "x": 70, "y": 20}]}]}
+        attack = dict(type="attack_settlement", target_region_key="there", cqi=1)
+        valid, rejected = executor.validate_orders([attack], view)
+        self.assertFalse(rejected)
+        self.assertEqual((valid[0]["type"], valid[0]["x"]), ("move_army", 31))
+        join = dict(type="move_army", cqi=1, x=20, y=20, target_region_key="home")
+        valid, rejected = executor.validate_orders([join], view)
+        self.assertFalse(valid)
+        self.assertIn("already has a field army", rejected[0]["reason"])
+        guard["in_settlement"] = False
+        valid, rejected = executor.validate_orders([join], view)
+        self.assertFalse(rejected)
+        self.assertTrue(valid[0]["join_settlement"])
+
+    def test_player_cannot_be_a_rival(self):
+        from campaign_data.launcher.rome2 import rivals
+        state = {"player_faction": "rom_a", "factions": [
+            {"key": "rom_a", "is_human": True}, {"key": "rom_b", "is_human": False}]}
+        self.assertEqual(rivals(state, ["rom_b"]), "rom_a")
+        for keys in ([], ["rom_a"], ["rom_b", "rom_b"], ["rom_missing"]):
+            with self.assertRaises(ValueError):
+                rivals(state, keys)
+
+    def test_stock_roster_when_installed(self):
+        from bridge.recruitment import recruitment_lua
+        from bridge.install import STOCK_SOURCE_PACK
+        root = rome2_paths.detect_game_root()
+        if not root or not (root / "data" / STOCK_SOURCE_PACK).exists():
+            self.skipTest("ROME II data pack unavailable")
+        lua = recruitment_lua(root / "data" / STOCK_SOURCE_PACK)
+        self.assertIn('["rom_aedui"]="gallic"', lua)
+        self.assertIn('["Cel_Slingers"]={recruitment_cost=280,', lua)
+        self.assertIn('["Cel_Youths"]={recruitment_cost=320,', lua)
+        self.assertIn('[0]=2,', lua)

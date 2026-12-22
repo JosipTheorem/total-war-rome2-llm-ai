@@ -305,6 +305,15 @@ LONG_RANGE_ATTACK_STRAIGHT_DIST = 30.0
 LONG_RANGE_ATTACK_PATH_DIST = 35.0
 
 
+def _rome2_approach(start: tuple[int, int], target: tuple[int, int]) -> tuple[int, int]:
+    """Take a short engine-routed step. Rome II ignores some distant coordinates."""
+    distance = math.dist(start, target)
+    if distance <= 10:
+        return target
+    return (round(start[0] + (target[0] - start[0]) * 10 / distance),
+            round(start[1] + (target[1] - start[1]) * 10 / distance))
+
+
 def _stage_long_range_attack_settlement(
     terrain_map: TerrainMap,
     briefing: dict[str, Any],
@@ -1443,6 +1452,14 @@ def validate_orders(
                 rejected.append({"order": order, "reason": f"army {cqi} is already at {destination}"})
                 continue
             join_city = bool(target_city and start and math.dist(start, destination) <= 6)
+            if join_city and str(own_key).startswith("rom_"):
+                occupant = next((other for other, info in own_armies.items()
+                                 if other != cqi and info.get("in_settlement") and not info.get("is_navy")
+                                 and info.get("region_key") == target_city and other not in moved_cqis), None)
+                if occupant is not None or any(v.get("join_settlement") and v.get("target_region_key") == target_city
+                                               for v in valid):
+                    rejected.append({"order": order, "reason": f"{target_city} already has a field army. Stage nearby."})
+                    continue
             routed_waypoints: list[tuple[int, int]] | None = None
             fallback = None
             if terrain_map is not None and land_army and start and not join_city and not terrain_map.is_open_sea(ix, iy):
@@ -1454,6 +1471,12 @@ def validate_orders(
                         rejected.append({"order": order, "reason": f"Land destination {destination} is blocked. The terrain map shows no nearby passable approach."})
                         continue
                     routed_waypoints = [fallback]
+            if terrain_map is None and land_army and start and str(own_key).startswith("rom_"):
+                # Long Rome II field moves can return success without leaving the town.
+                # Dispatch a short approach and retain the original goal for the next turn.
+                step = _rome2_approach(start, destination)
+                if step != destination and step not in city_at and step not in target_region_coords.values():
+                    routed_waypoints = [step]
             if directed_goal_cqis and cqi in directed_goal_cqis and not join_city:
                 # No cached path is not proof of no path: the cache lacks some river crossings the
                 # engine uses, so the raw destination goes to the engine, as for a coordinate move.
@@ -1535,6 +1558,18 @@ def validate_orders(
             if support_error:
                 rejected.append({"order": order, "reason": support_error})
                 continue
+            if (terrain_map is None and str(own_key).startswith("rom_") and rc_check
+                    and not already_besieging_target and not army.get("is_navy") and not army.get("is_at_sea")
+                    and _is_number(army.get("x")) and _is_number(army.get("y"))):
+                start_xy = (round(army["x"]), round(army["y"]))
+                if math.dist(start_xy, rc_check) > 18:
+                    step = _rome2_approach(start_xy, rc_check)
+                    if step not in city_at and step not in target_region_coords.values():
+                        seen_cqis.add(cqi)
+                        moved_or_attacked_cqis.add(cqi)
+                        valid.append({"type": "move_army", "cqi": cqi, "x": step[0], "y": step[1],
+                                      "routed_from_attack_settlement": reg_key, "reason": order.get("reason", "")})
+                        continue
             if (
                 not already_besieging_target
                 and terrain_map is not None

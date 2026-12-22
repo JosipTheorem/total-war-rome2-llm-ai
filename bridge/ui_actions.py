@@ -173,9 +173,9 @@ def read_event() -> dict[str, Any] | None:
         nid = node.get("id")
         if nid in ("dy_title", "tx_title") and node.get("text"):
             titles.append(node["text"])
-        if nid == "button_accept" and node.get("state") == "active":
+        if nid == "button_accept" and node.get("state") in ("active", "hover"):
             has_accept = True
-        if nid in EVENT_CHOICE_IDS and node.get("state") == "active":
+        if nid in EVENT_CHOICE_IDS and node.get("state") in ("active", "hover"):
             texts = []
 
             def collect(n: dict[str, Any]) -> None:
@@ -261,6 +261,18 @@ def read_diplomacy_offer() -> dict[str, Any] | None:
         "they_offer": _list_items(dump("their_offers", depth=8, max_children=30)),
         "speech": speech.get("text"),
     }
+
+
+def acknowledge_war_declaration() -> str | None:
+    """A declaration has two successive pages sharing the same OK button."""
+    panel = "diplomacy_dropdown/subpanel_group/war_declared"
+    if not (dump(panel) or {}).get("visible"):
+        return None
+    state = (dump(panel + "/tx_header") or {}).get("state")
+    if state not in ("declare_war", "war_declared"):
+        return None
+    click(panel + "/button_ok_war_declared")
+    return state
 
 
 def dismiss_diplomacy_reply() -> str | None:

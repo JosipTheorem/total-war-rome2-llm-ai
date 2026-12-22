@@ -14,7 +14,7 @@ DIR = app_paths.state_reader_dir()
 REQ = DIR / "request.txt"
 STATE = DIR / "state.json"
 
-parser = argparse.ArgumentParser(description="Request and print a campaign state snapshot from Attila.")
+parser = argparse.ArgumentParser(description="Request and print a campaign state snapshot from ROME II.")
 parser.add_argument("--full", action="store_true", help="Include full engine/UI introspection tables.")
 parser.add_argument("--focus", default="", help="Comma-separated focus faction keys.")
 args = parser.parse_args()
@@ -69,4 +69,4 @@ while time.monotonic() < deadline:
             pass
     time.sleep(0.02)
 
-raise SystemExit("Timed out waiting for game. Make sure Attila is running with a loaded campaign.")
+raise SystemExit("Timed out waiting for game. Make sure ROME II is running with a loaded campaign.")

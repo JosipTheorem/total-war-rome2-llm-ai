@@ -219,3 +219,116 @@ Post-run changes isolated the cached Rome2.exe check from legacy ATTILA launcher
 defaults. Campaign-name predicate added to compat and synced via --lua-only while game closed,
 pending live verification. Offline Rome II tests 3/3. Controller tests 26/27, legacy ATTILA
 real-install dry run failed validation of empty used_mods.txt. No changes to that install.
+
+## 2026-12-22 10:45–10:53 — First five Aedui turns with Codex Luna low
+
+Fresh Arverni_test disposable session PID 10416 after clean recovery, backup 20261222_104545.
+Used bridge/watch_block.py luna1 rom_aedui with gpt-6-luna low, native construction, native
+diplomacy enabled, directed movement, and observer peace verified via reader. Campaign name
+now main_rome. Watcher completed 5/5, all five releases executed. Held seconds 2.98, 4.89,
+4.07, 3.57, 4.02. Six valid orders, none rejected by validation. T1 no orders, T2 two
+unsupported non-aggression proposals (Helvetii and Treverii) plus hold, T3–5 hold. No
+movement claimed. Aedui treasury at successive observer readbacks 4022, 4344, 6380, 5721,
+7810. T6 retained Lugdunensis and at war with Namnetes.
+
+After the last release a Vivisci declaration of war blocked the human transition. Found two
+pages via UI tree, war_declared/tx_header states declare_war then war_declared. Both use
+button_ok_war_declared. Concurrent manual bridge probes and the observer driver collided
+(ui_dump and ui_click timeouts), watcher joined with pending_count 0. Completed the second
+acknowledgement via Lua and saved a fresh reader snapshot at Arverni T6, at war with Vivisci.
+Added handler to test driver. Avoid competing for the single request.txt slot.
+
+Live reload_native preserved one writer hook. T6 reader saw 243 unit DB records and nine
+Aedui attitudes. query_treaty(all) identified military alliance with Carnutes. Probe cqi 251
+returned Cel_Levy_Freemen 210, Cel_Slingers 280, Cel_Youths 320, Cel_Skirm 350.
+Two-argument grant_unit with character_cqi:251 or faction-qualified character lookup left
+4 units and 7810 gold. A third boolean argument corrupted subsequent model reads (function
+values instead of numbers), reader timed out, heartbeat stopped, debug_hooks timed out.
+Removed that call. Terminated dirty session and restored all eight files, SHA-256 verified.
+
+## 2026-12-22 10:54–10:56 — Deferred settlement grants and trade
+
+Clean recovery, disposable Arverni_test PID 15160, backup 20261222_105401. Live native reload.
+On observer T1 grant_unit with full Aedui settlement address added Cel_Slingers to general
+251 (4 to 5) by next reader snapshot. Immediate read failed to see it, treasury 2000.
+AI-only trade proposal from Aedui to Carnutes under an emulated attitude rule also returned
+an immediate false negative, then appeared in both factions' trading_with on fresh read.
+Changed queued dispatch reporting. A timer verified delivery of 1 Youths + 2 Slingers (5 to 8)
+and requested treasury_mod -880. Aedui still had 2000 on both readers, human 4000.
+Do not count billing as verified. This save state is the start of the multi-faction block.
+
+## 2026-12-22 10:56–11:01 — Two rivals and cost isolation
+
+luna2 (Codex gpt-6-luna low). Arverni observer at peace, Aedui and Sequani, T1 through T5,
+readback T6. 10/10 releases executed, average hold 4.81 s. 33 valid orders, 1 transfer
+rejected by validation. Writer accepted 27 recruits, refused 3 Aedui T1 recruits because
+the manual probe had consumed all three slots, and failed 3 proposals. Army 251 grew
+8/8/11/14/17/20 and 319 grew 4/7/10/13/16/19. Final treasuries 3713/4166. T3 early
+grant timers saw 0/3 for both despite the next snapshot confirming +3. Added delayed
+retries and hid exhausted pools. Watcher joined, one writer, no pending commands.
+
+T6 probe on Sequani 319 grew 19 to 20 with Cel_Levy_Freemen. Timer verified one delivery,
+but treasury remained 4166 after requesting -210. Independent live treasury_mod test
+added 100 to Aedui (3713 to 3813), ignored -100 for Sequani (4166 to 4166). Human 10943.
+Replaced the failed debit with a session-only recruitment budget, explicitly distinct
+from engine cash. Probe of create_force at Helvetii home coordinates with one levy created
+624 (Oathsworn + levy, 3314 unchanged). Empty list for Carnutes did not add an army.
+Writer raise_army in Lutetia created Carnutes 626 (Spear Nobles and Levy Freemen).
+Force probe before 1/2, after 2/2, AI budget 3840 to 3630, engine 3840. No specific
+general selection or separate general fee. Explicit initial roster forwarding was added
+to writer source after boot and is not verified in this session.
+
+## 2026-12-22 11:01–11:06 — Three-rival short runs, popup and movement fixes
+
+Same PID 15160. Luna low, directed movement, native construction. All three interrupted
+runs joined and reported one writer, pending_count 0. No full block claimed for these.
+- luna3 T6: Aedui, Carnutes, Sequani released, 3 valid proposals failed, 1 staging
+  order rejected without terrain map. Observer read T7. Plain Peace Negotiated event
+  had button_accept in hover state. Stopped on apparent choice, Windows temporary
+  last-message.txt cleanup also reported WinError 32. Allowed hover for event buttons,
+  dismissed Peace Negotiated and Mission Issued, no remaining choice.
+- luna4 T7: missing active_stance no longer blocks all movement. Allow engine-routed
+  staging without a terrain map. 3 releases, 8 valid, 0 validation rejects. Two long
+  moves and two attacks did not take the cities. Both join_garrison calls targeted
+  towns still occupied on T8. Competing observer and writer diplomacy handlers caused
+  a missing offers_list_panel. Writer log confirmed decline and reply acknowledgement.
+  T8 verified after stopping. Assigned negotiation replies to watcher while active.
+- luna5 T8: 3 releases, 7 valid, 0 rejected. Short approaches moved 269 from (182,492)
+  to (186,501), 319 from (245,493) to (253,498) exactly on T9 readback. 626 and 589
+  were now inside their towns, but delayed T7 joins cannot be distinguished from native
+  movement. A T9 diplomacy reply after declining interrupted the next hold. Acknowledged
+  button_set3 via Lua, verified observer T10. Added bounded follow-up responses to watcher.
+
+## 2026-12-22 11:06-11:10 - Three rivals, complete five-turn block
+
+PID 15160, python -u bridge/watch_block.py luna6 rom_aedui rom_sequani rom_carnutes
+--prior research/rome2/dumps/luna5. Codex gpt-6-luna low T10-14, Arverni T15 readback.
+15/15 releases executed, mean hold 8.80 s. 49 valid orders and one validation rejection.
+Top-level writer acknowledgements included 14 moves, 13 stances, 7 recruits, 3 attacks
+and 2 joins. Four proposals failed. T11 to T12 confirmed exact moves of Carnutes 269
+(189,522) to (194,530) and Sequani 319 (248,494) to (252,503). T10/12/14 attacks
+by 269 on Nemetocenna (202,540) neither took the city nor established a siege.
+T14 position (191,520). Added short approaches for attacks beyond 18 tiles and blocked
+occupied joins after this block. Only regression-tested those two changes offline.
+Watcher declined T10 diplomacy and acknowledged reply via button_accept. Dismissed
+Votive Offering T12 and Mission Failed! T13 via Lua. T15 treasury Aedui 9290,
+Carnutes 3656, Sequani 6600. Worker joined, one writer hook and zero pending commands.
+
+## 2026-12-22 - T15 isolated probes and teardown
+
+Launcher --check passed on main_rome, Arverni and the three rivals, Codex Luna low.
+No interactive F9 test. Reader returned 271 DB units and 9 Aedui attitudes.
+After reload_native the treaty query returned alliance with Carnutes and five candidate
+AI trade neighbours (Artebartes, Massilia, Pictones, Sequani and Treverii). Aedui
+propose_deal trade with Treverii (+4) accepted by emulated rule, both trading_with
+lists confirmed. In this disposable session only, forced Helvetii war with Arverni
+brought Nori and Raeti against Arverni and Pictones and Suebi against Helvetii.
+Writer peace offer queued. Declining through peace_offers preserved war. Accepting a
+second offer cleared bilateral war on both sides and left other wars intact. Both
+consumed IDs refused replay. Added sequence to IDs afterwards. Hot-reloaded probe_siege
+on 269 and rom_belgica_silva_carbonaria both returned has_siege=false.
+Carnutes 626 was inside Lutetia at (182,492) on the player turn with exhausted movement.
+Writer leave_garrison to (181,493) acknowledged but unchanged after a second. Follow-up
+join_garrison also unchanged, already inside. This does not verify a successful entry.
+Terminated only launcher PID 15160 after checking last_launch.json and disposable save.
+Restored 8 files from backups/20261222_105401 and matched every manifest SHA-256.

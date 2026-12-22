@@ -32,7 +32,7 @@ invent results; verify by readback and log real outcomes.
    via our mod list on the CA command line (`game_controler/launch_rome2.py`). Campaign Lua has io/os.
 2. File IPC core (`bridge/lua/llm_bridge.lua`, in the pack) + hot-reloaded loose Lua in `<game>/llm_bridge/lua/`
    (`python bridge/install.py --lua-only`, no restart).
-3. ATTILA's unmodified `state_reader` and `state_writer` Lua run on ROME II via
+3. ATTILA's adapted `state_reader` and `state_writer` Lua run on ROME II via
    `bridge/lua/live/attila_compat.lua` (`cm` shim, forwarding to `game_interface`, interface polyfills) and
    `bridge/lua/live/rome2_native.lua` (stand-in for ATTILA's native DLL). The core autoboots them once per
    session. `python state_reader/read.py` and `python state_writer/write.py` work against ROME II.
@@ -44,31 +44,22 @@ invent results; verify by readback and log real outcomes.
    (`bridge/ui_tool.py`, `bridge/ui_actions.py`) with verified flows for recruitment, research, events, AI
    offers to the player, pre-battle autoresolve and battle results (human faction UI only).
 
-## What has to be done (in order)
+## Current status and remaining campaign work
 
-1. **ATTILA-specific Python spots** (~45 hits: `Attila.exe`, app id 325610, `Total War Attila`,
-   `ATTILA_GAME_ROOT`, wording in prompts/briefing): add ROME II support so `watch_turns` runs without
-   `--no-process-check`, the launcher/overlay find `Rome2.exe`, and prompts/briefings say ROME II. Keep the
-   ATTILA tests passing where they still apply (`python -m unittest discover -s tests -v` only when asked or
-   for safety-relevant changes).
-2. **Run 5-turn `watch_turns` blocks** on `rom_aedui` (then 2-3 factions) per HOW_TO_RUN_LIVE_TESTS, fixing what
-   breaks: movement/attack/join_garrison via the writer for held factions (watch the ROME II quirks in
-   architecture.md: no move onto foreign settlement tiles, `attack` out of reach is ignored,
-   `settlement:<region>:<settlement_key>` addresses), human-side popups during AI turns
-   (`--auto-battle`, `--auto-diplomacy`; ROME II panel ids are in experiment-log).
-3. **Diplomacy for AI factions** (biggest gap): `propose_deal` and `faction_offers_peace_to_other_faction`
-   are stubs; AI->LLM offers (`pop_incoming_offers`) are never captured; native diplomacy cannot be locked.
-   Options: forced treaties (`force_make_peace`, `force_make_trade_agreement`, `force_make_vassal`) with a
-   Python-side acceptance rule as an interim; real AI-evaluated negotiation needs a native route (Phase 5:
-   own DLL, AOB scanning, see port plan).
-4. **AI recruitment:** stand-in `recruit_unit` uses `game_interface:grant_unit` (unverified, instant, free).
-   Verify live; charge the real cost with `treasury_mod` (costs from the DB `main_units` table, generated at
-   install like `settlement_keys.lua`); respect recruitment slots/turns as far as possible. Also
-   `raise_army` (maybe `create_force` + cost).
-5. **Construction / repair, merge/transfer/disband, sieges, appoint_general:** no Lua API found; UI route works
-   only for the human. Needs native work (Phase 5) or acceptable emulation; record each decision.
-6. Launcher/overlay (`campaign_data/launcher/`) for ROME II profiles and the F9 chat, then docs for humans.
-7. Battles (Phase 8) last.
+Process checks and one-, two- and three-rival five-turn blocks passed with Codex
+gpt-6-luna low. See experiment-log through luna6. Battles are excluded by user request.
+The last test session is closed and its backup restored. See README for the player launcher.
+
+1. Verify short attack approaches and occupied-town protection in fresh holds.
+   Recheck join and leave on an army with movement and an empty destination.
+2. AI peace and trade use emulated rules. Implement incoming AI offers, wider terms
+   and native evaluation. Keep explicit player consent.
+3. Local recruitment and automatic-general army creation work. Verify explicit roster,
+   field recruitment and real treasury charging. Negative treasury_mod was ignored.
+4. Construction, repair, merge, transfer, disband, general selection and siege orders
+   remain unresolved. The human UI cannot target rival factions.
+5. Exercise launcher profile persistence, F9 chat and peace buttons interactively
+   only if user restrictions allow it.
 
 ## Dev loop cheat sheet
 

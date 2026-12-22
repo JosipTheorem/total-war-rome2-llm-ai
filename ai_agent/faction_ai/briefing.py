@@ -1141,7 +1141,10 @@ def _extract_mobile_armies(
             or (not reg_key and not in_settlement)
             or on_water_tile
         )
-        can_move = remaining_pct > 0 and stance in ("DEFAULT", "MARCH")
+        # ROME II exposes no active_stance. Keep UNKNOWN visible and allow the
+        # engine to evaluate a move, with position readback deciding the result.
+        unknown_rome = stance == "UNKNOWN" and str(faction.get("key", "")).startswith("rom_")
+        can_move = remaining_pct > 0 and (stance in ("DEFAULT", "MARCH") or unknown_rome)
         entry: dict[str, Any] = {
             "cqi": gen_cqi,
             "force_cqi": force.get("force_cqi"),
@@ -2256,6 +2259,8 @@ def build_briefing(
         db_buildings = db_buildings_raw
         by_chain = base_by_chain
     treasury = int(own.get("treasury") or 0)
+    if isinstance(force_management, dict) and "rome2_available_gold" in force_management:
+        treasury = min(treasury, max(0, int(force_management["rome2_available_gold"])))
     is_winter = _is_winter_season(state.get("season"))
     climate_phase = int(state.get("climate_phase_index") or 0)
     campaign_name = state.get("campaign_name")

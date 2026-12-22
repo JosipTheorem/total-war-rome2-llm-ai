@@ -1634,7 +1634,10 @@ def _clear_configured_popups(
     check_cancel: Callable[[], None] | None = None,
 ) -> tuple[dict[str, Any], str | None]:
     """Dismiss configured diplomacy/battle popups using the provided snapshot."""
-    if auto_diplomacy and et_mod._is_only_diplomacy_popup(snap):
+    # ROME II can follow an offer with a separate acknowledgement page.
+    for _ in range(3):
+        if not auto_diplomacy or not et_mod._is_only_diplomacy_popup(snap):
+            break
         if check_cancel is not None:
             check_cancel()
         respond_diplomacy_fn(choice=auto_diplomacy, command_path=command_path, result_path=result_path)
@@ -2742,7 +2745,11 @@ def watch_turns(
                     phase_res = wait_phase_fn(faction_key, **phase_kw)
                     check_cancel()
 
-                    if phase_res["status"] == "interrupted_popup" and auto_diplomacy and et_mod._is_only_diplomacy_popup(phase_res.get("snapshot") or {}):
+                    for _ in range(3):
+                        if (phase_res["status"] != "interrupted_popup" or not auto_diplomacy
+                                or not et_mod._is_only_diplomacy_popup(phase_res.get("snapshot") or {})):
+                            break
+                        check_cancel()
                         respond_diplomacy_fn(choice=auto_diplomacy, command_path=command_path, result_path=result_path)
                         sleep_fn(poll_interval_s)
                         phase_res = wait_phase_fn(faction_key, **phase_kw)

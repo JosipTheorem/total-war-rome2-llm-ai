@@ -1,9 +1,7 @@
 # ROME II control architecture
 
 Goal: run the ATTILA LLM project (copied 1:1 into this repo) on Total War: ROME II. The human plays their
-own faction; LLMs play selected rival AI factions during those factions' turns. Only the game-control
-layer is new; the Python side (`ai_agent/faction_ai/`, `state_reader/read.py`, `state_writer/write.py`,
-launcher, overlay, prompts, memory) is ATTILA's code and talks to ROME II through the same files.
+own faction; LLMs play selected rival AI factions during those factions' turns. The adapted watcher, launcher and bridge retain ATTILA's file protocol.
 
 Read with: `docs/agents/experiment-log.md` (what was verified, with evidence),
 `docs/agents/rome2/capability_matrix.md` (status per capability), `docs/agents/attila/` (ATTILA docs).
@@ -11,7 +9,7 @@ Read with: `docs/agents/experiment-log.md` (what was verified, with evidence),
 ## Layers
 
 ```
-ATTILA Python (unchanged)            state_reader/request.txt -> state_reader/state.json
+Adapted Python watcher               state_reader/request.txt -> state_reader/state.json
   watch_turns / executor / planner   state_writer/command.json -> state_writer/result.json (+ results/)
         |  plain files in <repo>/state_reader and <repo>/state_writer (dev mode, app_paths.py)
 ROME II process
@@ -25,7 +23,7 @@ ROME II process
     lua/attila_compat.lua             `cm` shim + engine polyfills for the ATTILA Lua
     lua/rome2_native.lua              stand-in for ATTILA's state_writer.dll
     lua/attila/state_reader.lua       copies of ATTILA's state_reader/scripting.lua (unmodified)
-    lua/attila/state_writer.lua       copies of ATTILA's state_writer/scripting.lua (unmodified)
+    lua/attila/state_writer.lua       adapted state_writer/scripting.lua
     lua/settlement_keys.lua           generated from the local data_rome2.pack DB (never committed)
     hello.txt, heartbeat.txt, attila_log.txt (all ATTILA print() output), request.txt/response.json
 ```
@@ -49,10 +47,13 @@ ROME II process
   `model.military_force_for_command_queue_index`, `military_force.command_queue_index` (force id = general cqi;
   ROME II forces have no cqi), `faction.at_war_with/is_trading_with` (from `treaty_details`), `faction.is_horde`
   (false), `character.is_politician` (ROME II spells it `is_polititian`).
-- **Native stand-in (`rome2_native.lua`):** loaded via the writer's `_G.STATE_WRITER_NATIVE_MOCK` hook. `version`,
-  `query_treaty`, `pop_incoming_offers` (always empty), diplomacy-hook no-ops, `recruit_unit` via
-  `game_interface:grant_unit` (unverified, free/instant). Every other native call returns ok=false
-  "not supported on ROME II yet".
+- **Native stand-in** loads through the writer's _G.STATE_WRITER_NATIVE_MOCK hook.
+  Use reload_native after installing loose Lua changes to this module. Avoid duplicate writer boots.
+  Stock pack data generates recruitment.lua locally. Settlement grants use full settlement
+  addresses and delayed unit counts. Verified deliveries reduce a session-only AI budget.
+  Engine cash is unchanged. Army creation uses create_force and automatic general assignment.
+  The AI policy allows payment-free peace at attitude >= -25 and trade at >= 0 subject to
+  eligibility. Player peace offers wait for companion consent. Native offers are not intercepted.
 - **Turn hold:** ATTILA's own mechanism works unchanged on ROME II: `FactionTurnStart` ->
   `disable_movement_for_faction` + `disable_end_turn(true)` -> native `FactionBeginTurnPhaseNormal` ->
   held at `FactionAboutToEndTurn` -> LLM orders -> `enable_movement_for_faction`, `disable_end_turn(false)`,

@@ -27,6 +27,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
+from bridge.recruitment import recruitment_lua  # noqa: E402
 from game_controler.rome2_paths import detect_game_root, is_rome2_running  # noqa: E402
 from tools.rome2_pack import build_pack_bytes, read_entry_bytes, read_pack_index  # noqa: E402
 
@@ -157,6 +158,9 @@ def install_live_lua(game_root: Path) -> list[str]:
     copied.append("config.lua (generated)")
     (target / "settlement_keys.lua").write_text(settlement_keys_lua(settlement_addresses(game_root)), encoding="utf-8")
     copied.append("settlement_keys.lua (generated)")
+    roster = recruitment_lua(game_root / "data" / STOCK_SOURCE_PACK)
+    (target / "recruitment.lua").write_text(roster, encoding="utf-8")
+    copied.append("recruitment.lua (generated)")
     return copied
 
 

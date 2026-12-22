@@ -1,4 +1,4 @@
-"""In-game Diplomatic Court overlay, global hotkey, and borderless helper for Attila."""
+"""In-game Diplomatic Court overlay, global hotkey, and borderless helper for ROME II."""
 
 from __future__ import annotations
 
@@ -203,7 +203,7 @@ class _MONITORINFO(ctypes.Structure):
 
 
 def apply_borderless_attila() -> tuple[bool, str]:
-    """Strip title bar & borders from Attila's window and stretch it to full monitor size."""
+    """Strip title bar & borders from ROME II's window and stretch it to full monitor size."""
     if sys.platform != "win32":
         return False, "Borderless helper is Windows-only."
     hwnd = find_attila_hwnd()
