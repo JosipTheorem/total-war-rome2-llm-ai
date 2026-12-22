@@ -27,7 +27,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from bridge.recruitment import recruitment_lua  # noqa: E402
+from bridge.recruitment import recruitment_lua, recruitment_incidents  # noqa: E402
 from game_controler.rome2_paths import detect_game_root, is_rome2_running  # noqa: E402
 from tools.rome2_pack import build_pack_bytes, read_entry_bytes, read_pack_index  # noqa: E402
 
@@ -66,6 +66,7 @@ def build_bridge_pack(game_root: Path) -> bytes:
         "lua_scripts/llm_bridge.lua": BRIDGE_LUA_SOURCE.read_bytes(),
         OWNER_MARKER_PATH: OWNER_MARKER_TEXT,
     }
+    files.update(recruitment_incidents(game_root / "data" / STOCK_SOURCE_PACK))
     # A zero header timestamp makes Rome II log the pack as "suspicious (out-of-date mod)", and after an
     # unclean exit it then blocks startup on a warning window. Use the game DLL's mtime so the pack is
     # never older than the build, while staying deterministic between installs.

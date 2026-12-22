@@ -50,8 +50,9 @@ ROME II process
 - **Native stand-in** loads through the writer's _G.STATE_WRITER_NATIVE_MOCK hook.
   Use reload_native after installing loose Lua changes to this module. Avoid duplicate writer boots.
   Stock pack data generates recruitment.lua locally. Settlement grants use full settlement
-  addresses and delayed unit counts. Verified deliveries reduce a session-only AI budget.
-  Engine cash is unchanged. Army creation uses create_force and automatic general assignment.
+  addresses and delayed unit counts. The pack adds non-random
+  incidents with a negative treasury payload for each unit cost. After delivery the
+  bridge checks the immediate cash delta and reserves any shortfall for this session. Army creation uses create_force and automatic general assignment.
   The AI policy allows payment-free peace at attitude >= -25 and trade at >= 0 subject to
   eligibility. Player peace offers wait for companion consent. Native offers are not intercepted.
 - **Turn hold:** ATTILA's own mechanism works unchanged on ROME II: `FactionTurnStart` ->

@@ -494,6 +494,7 @@ def _order_schema_text(
     include_homeless_crisis: bool = False,
     include_redevelop_military: bool = False,
     split_tactical: bool = False,
+    rome2: bool = False,
     native_construction: bool = False,
 ) -> str:
     r_sfx = ', "reason": "why"' if debug_reasons else ""
@@ -583,6 +584,12 @@ def _order_schema_text(
         if include_redevelop_military
         else ""
     )
+    if rome2:
+        unavailable = {"appoint_general", "transfer_units", "merge_units", "disband_unit",
+                       "maintain_siege", "build_siege_equipment", "break_treaty",
+                       "construct_building", "repair_building", "dismantle_building"}
+        examples = [example.replace('"non_aggression_pact","trade_agreement"', '"trade_agreement"')
+                    for example in examples if json.loads(example)["type"] not in unavailable]
     orders_block = ",\n    ".join(examples)
     diplomacy_policy_line = (
         '\n  "diplomacy_policy": {"auto_accept": ["trade_agreement"], "auto_reject": ["military_access"]},'
@@ -601,6 +608,28 @@ def _order_schema_text(
         if split_tactical
         else "- Diplomacy & attitude (`att`): `att` reflects bilateral disposition (`>= +50` trusted_ally, `+15..+49` friendly, `-7..+14` neutral, `-24..-8` unfriendly, `-59..-25` hostile, `<= -60` bitter_enemy) — positive `att` makes trade/pacts much likelier to be accepted, while strongly negative `att` warns of rivals more likely to refuse deals or attack you. Weigh `att` alongside strategic opportunity, military balance, and flank security rather than following it blindly, and always check a target's `allies`, `vassals` (puppet states), and `overlord` before `declare_war` so you do not blunder into an unwinnable multi-faction coalition! `offer_peace` only on `at_war_with`; `declare_war` only outside `at_war_with`. `propose_deal` actions: `trade_agreement`, `non_aggression_pact`, `defensive_alliance`, `military_alliance`, `military_access`, `peace`, `make_tributary`, `payments` (+ optional `offer_gold`/`demand_gold`). Propose a new `trade_agreement` only for a faction marked `can_trade: true` or listed in `verified_trade_partners`. An empty list means no trade option was verified for this briefing. If trade_eligibility_status is unknown or partial, some options could not be checked. Drop unavailable terms on retry. Use `propose_deal` for new outgoing offers. Reuse terms from `incoming_offers` only if intentionally making a new offer, and include `payments` only with a nonzero gold amount. `break_treaty` cancels `non_aggression_pact`/`defensive_alliance`/`military_alliance`/`alliance` (`trade_agreement`/`military_access` auto-break on `declare_war`). Optional `diplomacy_policy` pre-authorizes routine `trade_agreement`/`non_aggression_pact`/`military_access` offers (0 gold demanded; omit if undecided — hostile/peace/alliances/vassals still ask live)."
     )
+    if rome2:
+        diplomacy_policy_line = ""
+        diplomacy_rule = (
+            "- Use offer_peace for a current war. Player peace requires consent. "
+            "For trade, propose only a single trade_agreement with a verified_trade_partners entry. "
+            "Negative target attitudes block trade. Avoid repeating a refused deal until relations improve. Payments, other agreements and cancellations are unavailable."
+        )
+        recruitment_and_siege = (
+            "- Recruit up to three listed local units per army per turn inside your own settlement. "
+            "Each delivered unit costs its listed price. Keep the army in town while recruiting.\n"
+            "- Approach a distant target in short steps. Attack when nearby. Acknowledgement alone "
+            "does not establish a siege. Check the next position and ownership before repeating."
+        )
+        roster_rule = (
+            "- Raise an army only below the army cap at an eligible home settlement. "
+            "The game assigns the general. Request up to three eligible local units. "
+            "Keep a garrison slot clear for a returning army."
+        )
+    else:
+        recruitment_and_siege = f"""- `recruit_unit`: up to {config.MAX_RECRUITS_PER_ARMY_PER_TURN} per army per turn from `recruit_options`, subject to the game queue (requires friendly owned region); sets `MUSTER` stance for queued recruits. Emit one order per unit and omit `hold`. Recruiting may follow `move_army` in a friendly region; attacks and `MARCH` are incompatible.
+- Sieges & besieged cities. `attack_settlement` assaults an unwalled city directly. At a defended walled city, artillery or completed siege equipment can allow an immediate assault. Without them, the order starts an encirclement. Use `SIEGE_VIABLE` (`>= 0.72x`) or `rally=` (`>= 1.05x`) to assess staging for a siege. Confirm any supporting armies are in range before counting on them."""
+        roster_rule = """- Roster (`force_management`/`armies[*].units`): it is usually more cost-effective to recruit into existing armies (building strong 16–20 unit stacks) than raising extra new armies — use `raise_army` at an unoccupied owned `region_key` (`army_count < army_cap`, optional `recruit_units` / `candidate_cqi` / `candidate_index`) mainly when existing stacks are already strong/full or another front needs coverage. Other roster options: `appoint_general`; `transfer_units` (within 8 tiles); `merge_units`; `disband_unit` (via `unit_cqis`/`unit_indices`/`unit_keys`, never commander `cmd: true`)."""
     return f"""Return ONLY one valid JSON object matching this shape:
 {{
   "thought_summary": "1-2 short sentences on this turn's plan.",
@@ -623,14 +652,13 @@ Rules:
 - Combat reporting & retreats: rely on `combat_updates`/`combat_history` for real results; writer ACK only means dispatched. Claim capture only after ownership changes. If an attacked enemy field army retreated without fighting and your attacker still has `can_move: true`, you can pursue and issue `attack_army` again on this SAME turn (retreated armies cannot retreat twice!). If recent `combat_history` has `stalled_attempts` on this army and target, change the approach, landfall, or target before retrying. If an embarked army cannot make progress, use a different viable landing or return to a safe shore.
 - At most ONE movement/attack/siege/hold order per `cqi`. Use `enter_settlement` only for a land army with an owned city key. Fleets must use `move_army` for naval movement. Use `move_army` to stage on a field tile. Check `movement_outcomes` for confirmed entry and remaining AP. Movement and attacks require `can_move: true` (unless already besieging with `siege.can_assault: true`).
 - Stances: `MUSTER` works in owned/allied territory (in settlement or open field); `SET_CAMP`/`AMBUSH`/`RAIDING` require open field (`RAIDING` only in non-owned regions). `MARCH` extends move range (`cannot_attack_in_march`). Armies in `MUSTER`/`RAIDING`/`SET_CAMP`/`AMBUSH` (`can_restore_move_via_default: true`) show `can_move: false` / `movement_remaining_pct: 0` until you issue `set_stance: DEFAULT`, which can restore movement for a same-turn `move_army`/`attack_*`. Do not pair movement with a new `SET_CAMP`, `AMBUSH`, or `RAIDING` order on the same army.
-- `recruit_unit`: up to {config.MAX_RECRUITS_PER_ARMY_PER_TURN} per army per turn from `recruit_options`, subject to the game queue (requires friendly owned region); sets `MUSTER` stance for queued recruits. Emit one order per unit and omit `hold`. Recruiting may follow `move_army` in a friendly region; attacks and `MARCH` are incompatible.
-- Sieges & besieged cities. `attack_settlement` assaults an unwalled city directly. At a defended walled city, artillery or completed siege equipment can allow an immediate assault. Without them, the order starts an encirclement. Use `SIEGE_VIABLE` (`>= 0.72x`) or `rally=` (`>= 1.05x`) to assess staging for a siege. Confirm any supporting armies are in range before counting on them.
+{recruitment_and_siege}
 - Compare `assault_odds` with `sally_odds` when available. In `sally_odds`, a city-to-besieger ratio above 1x favors the city in a field fight. The ratio if the garrison joins is conditional, and nearby support is estimated. Use `1t_relief` and visible armies to assess enemy relief. If you can beat a sally and likely relief, use `maintain_siege` to wait for attrition or surrender even when `siege.can_assault` is true. Check both timers and reassess each turn. Use `build_siege_equipment` if needed. When `siege.can_assault` is true, assault with `attack_settlement` when the odds are in your favour already.
 - When your own city is besieged, use its attrition and surrender timers, garrison strength, and local armies to choose between waiting for relief and a sally. Bring relief into supporting range or sally with `attack_army` from a controllable army if it can beat the besieger before attrition weakens it.{repair_rule}
 {diplomacy_rule}
 - Ruler & faction identity: embody your faction (`our_faction.name`, `culture`, `state_religion`) and, when provided at the top, your `CURRENT RULER PROFILE` (`profile_tags` and record) together with your personality prompt.
 - Sea: unembarked land armies CANNOT `attack_settlement`/`attack_army` directly across sea water (`|EMBARK_FIRST@x,y` in `odds`) — first issue `move_army` with `"embark": true` onto the coastal `~` sea coordinate to embark (a land army's move onto open sea without that flag is refused) (`is_at_sea: true`; no `SET_CAMP`/`AMBUSH`/`RAIDING`/`MUSTER` at sea), then attack/land once embarked! Ports: a fleet (`is_navy`) or an army already at sea (`is_at_sea: true`) can `attack_settlement` a port directly and ROME II handles the route; a land army still on land must embark first as above. Fleets (`is_navy`) can attack port settlements. `naval_odds` estimates a solo fleet against the reported garrison and gives no guarantee of reach or support. Use `odds` for land armies and transports. Avoid leaving embarked land armies idling in open water across turns with no destination — and avoid ending a turn in transport ships right next to enemy-held ports or enemy armies when you are NOT launching an attack/landing this turn (a defeated transport fleet at sea cannot retreat and is 100% wiped out).
-- Roster (`force_management`/`armies[*].units`): it is usually more cost-effective to recruit into existing armies (building strong 16–20 unit stacks) than raising extra new armies — use `raise_army` at an unoccupied owned `region_key` (`army_count < army_cap`, optional `recruit_units` / `candidate_cqi` / `candidate_index`) mainly when existing stacks are already strong/full or another front needs coverage. Other roster options: `appoint_general`; `transfer_units` (within 8 tiles); `merge_units`; `disband_unit` (via `unit_cqis`/`unit_indices`/`unit_keys`, never commander `cmd: true`).{terrain_rule}{rebellion_rule}{attrition_rule}{levy_rule}{upkeep_rule}{large_treasury_rule}{redevelop_military_rule}{war_initiative_rule}"""
+{roster_rule}{terrain_rule}{rebellion_rule}{attrition_rule}{levy_rule}{upkeep_rule}{large_treasury_rule}{redevelop_military_rule}{war_initiative_rule}"""
 
 
 RESPONSE_FORMAT_INSTRUCTIONS = _order_schema_text(debug_reasons=False)
@@ -813,6 +841,7 @@ def build_turn_system_prompt(
     debug_reasons: bool | None = None,
     directed_movement: bool = False,
     split_tactical: bool = False,
+    rome2: bool = False,
     native_construction: bool = False,
 ) -> str:
     """Build the strictly static cross-turn system prompt (role + personality + core engine rules).
@@ -823,8 +852,8 @@ def build_turn_system_prompt(
     use_debug = config.DEBUG_ORDER_REASONS if debug_reasons is None else bool(debug_reasons)
     rules_text = (
         _order_schema_text(debug_reasons=use_debug, split_tactical=split_tactical,
-                           native_construction=native_construction)
-        if (use_debug or split_tactical or native_construction)
+                           native_construction=native_construction, rome2=rome2)
+        if (rome2 or use_debug or split_tactical or native_construction)
         else RESPONSE_FORMAT_INSTRUCTIONS
     )
     if directed_movement:
@@ -895,6 +924,7 @@ def build_turn_messages(
     """Return `(system_prompt, user_prompt)` separating static rules/identity from per-turn state."""
     system_prompt = build_turn_system_prompt(
         personality_prompt,
+        rome2=str((briefing.get("our_faction") or {}).get("key")).startswith("rom_"),
         debug_reasons=debug_reasons,
         directed_movement=bool(briefing.get("directed_movement")),
         split_tactical=bool(briefing.get("split_tactical_mode")),
@@ -932,8 +962,9 @@ def build_turn_prompt(
     include_redevelop_military = has_redevelop_military_hint(briefing)
     is_split_tactical = bool(briefing.get("split_tactical_mode"))
     native_construction = bool(briefing.get("native_construction"))
+    rome2 = str((briefing.get("our_faction") or {}).get("key")).startswith("rom_")
     if (
-        use_debug
+        rome2 or use_debug
         or native_construction
         or include_repair
         or include_terrain
@@ -948,6 +979,7 @@ def build_turn_prompt(
         or is_split_tactical
     ):
         rules_text = _order_schema_text(
+            rome2=rome2,
             debug_reasons=use_debug,
             include_repair=include_repair,
             include_terrain=include_terrain,

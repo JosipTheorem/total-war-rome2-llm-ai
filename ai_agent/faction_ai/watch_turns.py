@@ -1929,6 +1929,7 @@ def watch_turns(
             )
             sys_prompt = _rt_mod.build_turn_system_prompt(
                 pers_text,
+                rome2=fkey.startswith("rom_"),
                 debug_reasons=debug_reasons,
                 directed_movement=directed_movement,
                 split_tactical=split_tactical,

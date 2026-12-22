@@ -38,10 +38,18 @@ def run(folder, keys, prior=None):
     factions = {f["key"]: f for f in state["factions"]}
     if not keys or len(set(keys)) != len(keys) or any(factions[k].get("is_human") is not False for k in keys):
         raise ValueError("watch distinct AI factions only")
-    for enemy in factions[PLAYER]["at_war_with"]:
-        print("observer peace", request("cmd", "name=make_peace;target=" + enemy))
-    if next(f for f in snapshot(folder)["factions"] if f["key"] == PLAYER)["at_war_with"]:
-        raise RuntimeError("observer peace failed")
+    def keep_observer_at_peace(view):
+        observer = next(f for f in view["factions"] if f["key"] == PLAYER)
+        if not observer["at_war_with"]:
+            return view
+        for enemy in observer["at_war_with"]:
+            print("observer peace", request("cmd", "name=make_peace;target=" + enemy))
+        refreshed = snapshot(folder)
+        if next(f for f in refreshed["factions"] if f["key"] == PLAYER)["at_war_with"]:
+            raise RuntimeError("observer peace failed")
+        return refreshed
+
+    state = keep_observer_at_peace(state)
     start = state["turn"]
     stop = threading.Event()
     ready = set()
@@ -74,6 +82,8 @@ def run(folder, keys, prior=None):
         print("watcher", result.get("status"), result.get("reason"), result.get("turns_handled"))
 
     thread = threading.Thread(target=watch)
+    previous_observer = wt.config.PEACEFUL_OBSERVER_FACTION
+    wt.config.PEACEFUL_OBSERVER_FACTION = PLAYER
     thread.start()
     try:
         deadline = time.monotonic() + 60
@@ -114,7 +124,7 @@ def run(folder, keys, prior=None):
                 time.sleep(1)
             else:
                 raise TimeoutError("observer did not regain control")
-            state = snapshot(folder)
+            state = keep_observer_at_peace(snapshot(folder))
             print("readback", state["turn"], [(f["key"], f["treasury"], f["regions"]) for f in state["factions"] if f["key"] in keys])
             auto = save_dir() / "auto_save.save"
             if auto.exists():
@@ -123,6 +133,7 @@ def run(folder, keys, prior=None):
     finally:
         stop.set()
         thread.join(45)
+        wt.config.PEACEFUL_OBSERVER_FACTION = previous_observer
         (folder / "result.json").write_text(json.dumps(result, default=str), encoding="utf-8")
         print("joined", not thread.is_alive(), request("debug_hooks"))
     if result.get("status") != "completed" or result.get("turns_handled") != 5 * len(keys):

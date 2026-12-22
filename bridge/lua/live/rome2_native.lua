@@ -173,12 +173,22 @@ local function pool(ch)
     return local_units(ch:faction(), ch:region())
 end
 
--- This build ignores negative treasury_mod. Keep the actual engine treasury intact and
--- debit the LLM budget for verified deliveries only. Session-local until save hooks exist.
+-- Negative treasury_mod is ignored. The pack supplies a non-random incident per
+-- unit price. Verify the immediate treasury delta and reserve any unpaid balance
+-- locally if a campaign is still running the old pack. Never retry a charge.
 local b = LLM_BRIDGE
 b.recruit_debits = b.recruit_debits or {}
-local function debit(key, amount)
-    b.recruit_debits[key] = (b.recruit_debits[key] or 0) + amount
+local function debit(f, amount)
+    if f:is_human() then return 0 end
+    local key, before = f:name(), f:treasury()
+    local ok = pcall(function() gi():trigger_custom_incident(key, "llm_rome2_recruit_" .. amount) end)
+    local charged = before - f:treasury()
+    if not ok or charged ~= amount then
+        local unpaid = math.max(0, amount - math.max(0, charged))
+        b.recruit_debits[key] = (b.recruit_debits[key] or 0) + unpaid
+        print("[ROME2] billing mismatch " .. key .. " price=" .. amount .. " charged=" .. charged)
+    end
+    return charged
 end
 
 local function available(f)
@@ -193,7 +203,7 @@ local function armies(f)
     local list, ids, count = f:military_force_list(), {}, 0
     for i = 0, list:num_items() - 1 do
         local force = list:item_at(i)
-        if force:is_army() then
+        if force:is_army() and force:has_general() then
             local gen = force:general_character()
             if gen and not gen:character_type("colonel") then
                 ids[gen:cqi()] = true
@@ -240,8 +250,9 @@ function M.raise_army(model, f, settlement, candidate, requested)
     local after = armies(f)
     for id in pairs(after) do
         if not before[id] then
-            debit(f:name(), cost)
-            return true, json.encode({ force_cqi = id, character_cqi = id, cost = cost, initial_roster = true })
+            local charged = 0
+            for _, k in ipairs(keys) do charged = charged + debit(f, prices[k]) end
+            return true, json.encode({ force_cqi = id, character_cqi = id, cost = cost, charged = charged, initial_roster = true })
         end
     end
     return false, "no new force observed"
@@ -270,19 +281,25 @@ local function settle_recruits()
     local model = gi():model()
     for id, pending in pairs(b.recruit_pending) do
         local ch = model:character_for_command_queue_index(id)
-        local total, delivered = 0, 0
+        local total, delivered, charges = 0, 0, {}
         if ch and ch:has_military_force() and ch:faction():name() == pending.faction then
             for key, row in pairs(pending.units) do
                 local n = math.max(0, math.min(row.quantity, unit_count(ch, key) - row.before))
+                for i = 1, n do charges[#charges + 1] = row.cost end
                 total, delivered = total + n * row.cost, delivered + n
             end
         end
         pending.attempts = (pending.attempts or 0) + 1
-        if delivered == pending.count or pending.attempts >= 5 then
+        -- Campaign time accelerates during the AI phase. Five timers can all
+        -- fire within one wall-clock second, before the queued grants land.
+        if delivered == pending.count or os.time() >= pending.deadline or pending.attempts >= 60 then
             b.recruit_pending[id] = nil
-            b.recruits[id] = (b.recruits[id] or 0) + delivered
-            debit(pending.faction, total)
-            print("[ROME2] recruit cqi=" .. id .. " delivered=" .. delivered .. "/" .. pending.count .. " cost=" .. total)
+            if pending.turn == b.recruit_turn then
+                b.recruits[id] = (b.recruits[id] or 0) + delivered
+            end
+            local charged = 0
+            for _, price in ipairs(charges) do charged = charged + debit(ch:faction(), price) end
+            print("[ROME2] recruit cqi=" .. id .. " delivered=" .. delivered .. "/" .. pending.count .. " cost=" .. total .. " charged=" .. charged)
         end
     end
     if next(b.recruit_pending) then
@@ -301,6 +318,9 @@ function M.recruit_unit(model, ch, unit_key)
     b.recruit_pending = b.recruit_pending or {}
     local id = ch:cqi()
     local pending = b.recruit_pending[id] or { faction = f:name(), count = 0, units = {}, cost = 0 }
+    if pending.turn and (pending.turn ~= b.recruit_turn or pending.faction ~= f:name()) then
+        return false, "still reconciling earlier recruitment"
+    end
     if available(f) < cost then return false, "insufficient recruitment budget" end
     if (b.recruits[id] or 0) + pending.count >= 3 then return false, "three recruits per army this turn" end
     if ch:military_force():unit_list():num_items() + pending.count >= 20 then return false, "army full" end
@@ -315,6 +335,7 @@ function M.recruit_unit(model, ch, unit_key)
     end
     gi():grant_unit(address, unit_key)
     row.quantity = row.quantity + 1
+    pending.turn, pending.deadline = b.recruit_turn, os.time() + 6
     pending.units[unit_key] = row
     pending.count, pending.cost = pending.count + 1, pending.cost + cost
     b.recruit_pending[id] = pending

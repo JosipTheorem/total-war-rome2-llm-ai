@@ -47,15 +47,15 @@ invent results; verify by readback and log real outcomes.
 ## Current status and remaining campaign work
 
 Process checks and one-, two- and three-rival five-turn blocks passed with Codex
-gpt-6-luna low. See experiment-log through luna6. Battles are excluded by user request.
+gpt-6-luna low. See experiment-log through luna8. Battles are excluded by user request.
 The last test session is closed and its backup restored. See README for the player launcher.
 
 1. Verify short attack approaches and occupied-town protection in fresh holds.
-   Recheck join and leave on an army with movement and an empty destination.
+   luna8 confirmed entry and movement out. Check attack outcomes and the test observer guard.
 2. AI peace and trade use emulated rules. Implement incoming AI offers, wider terms
    and native evaluation. Keep explicit player consent.
-3. Local recruitment and automatic-general army creation work. Verify explicit roster,
-   field recruitment and real treasury charging. Negative treasury_mod was ignored.
+3. Local recruitment and automatic-general army creation work. Explicit rosters and
+   real treasury deductions work via generated incidents. Test delayed charges and field recruitment.
 4. Construction, repair, merge, transfer, disband, general selection and siege orders
    remain unresolved. The human UI cannot target rival factions.
 5. Exercise launcher profile persistence, F9 chat and peace buttons interactively

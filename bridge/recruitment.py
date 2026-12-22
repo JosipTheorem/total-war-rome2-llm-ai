@@ -112,3 +112,26 @@ def recruitment_lua(pack: Path) -> str:
         lines.append(f"[{quote(key)}]={{recruitment_cost={cost},upkeep_cost={upkeep},create_time={turns},"
                      f"groups={sequence(permissions[key])},allowed={allowed},denied={denied}}},")
     return "\n".join(lines + ["}}", ""])
+
+
+def recruitment_incidents(pack: Path) -> dict[str, bytes]:
+    """Script-only treasury payloads for each stock unit price. Never generated randomly."""
+    import uuid
+
+    def table(name, version, rows):
+        guid = str(uuid.uuid5(uuid.NAMESPACE_URL, "llm_bridge_rome2/" + name))
+        header = b"\xfd\xfe\xfc\xff" + struct.pack("<H", len(guid)) + guid.encode("utf-16le")
+        header += b"\xfc\xfd\xfe\xff" + struct.pack("<IBI", version, 1, len(rows))
+        return f"db/{name}_tables/llm_rome2_recruitment", header + b"".join(rows)
+
+    def string(value):
+        return struct.pack("<H", len(value)) + value.encode("ascii")
+
+    units = land_units(read_entry_bytes(pack, "db/main_units_tables/main_units"))
+    incidents, payloads = [], []
+    for price in sorted({cost for cost, _, _ in units.values()}):
+        key = string(f"llm_rome2_recruit_{price}")
+        incidents.append(b"\0" + key + string("rom_event_document.png") + string("political_report.png") + b"\0")
+        payloads.append(struct.pack("<q", 1600000000 + price) + key + string("TREASURY")
+                        + string(f"AMOUNT[-{price}]"))
+    return dict([table("incidents", 3, incidents), table("cdir_events_incident_payloads", 1, payloads)])

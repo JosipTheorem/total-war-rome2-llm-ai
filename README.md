@@ -5,7 +5,8 @@ The human plays their own faction; LLMs (claude / codex / agy / Ollama) play sel
 
 The campaign watcher runs the ATTILA reader/writer protocol through a ROME II Lua bridge.
 The single-, two- and three-faction five-turn runs completed with Codex Luna low. Movement, local
-settlement recruitment and raising a new army have live readbacks. See the [capability
+settlement recruitment and raising a new army have live readbacks. Reinstall the pack
+after updating to enable real recruitment charges. Some late deliveries can escape billing. See the [capability
 matrix](docs/agents/rome2/capability_matrix.md) for limits. This is a development build.
 
 ## Play with rival courts

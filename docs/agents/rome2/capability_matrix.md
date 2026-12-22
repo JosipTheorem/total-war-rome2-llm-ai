@@ -15,13 +15,14 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Claude | pass (1 turn) | 6 valid orders, later quota limit |
 | Held AI movement | pass | T12 reader confirmed exact moves for Carnutes 269 and Sequani 319 |
 | Attack settlement | partial | Three ACKs without capture or siege at Nemetocenna. New distance guard tested offline |
-| Join, leave and stances | unresolved | Occupied target and exhausted movement complicate readback. Stance receipts alone are inconclusive |
+| Held army garrison entry and exit | pass for tested paths | luna8 T7 join 589 inside by T8. 319 and 251 moved out using move_to. Standalone leave_garrison on observer turn inconclusive |
+| Stances | unresolved | Writer receipts alone are inconclusive |
 | War, peace and trade | pass for tested paths | Helvetii war and consented peace with Arverni, reciprocal Aedui trade with Treverii |
 | Player peace offer | emulated | Queue tested for decline, acceptance and replay rejection |
 | AI proposals | partial | Attitude rule for single-term peace or trade without payments. No native negotiation |
 | Incoming AI offers and native diplomacy lock | stub | No interception |
-| Settlement recruitment | partial | 27 units delivered across two armies. DB costs debit a session budget, engine cash unchanged |
-| Raise army | partial | Carnutes 626 created with levy and automatic general. Explicit roster unverified |
+| Settlement recruitment | partial | Real DB price debits verified. 24/26 charged in luna7. Two late deliveries missed the first retry window |
+| Raise army | partial | Carnutes 572 with explicit levy and Slingers cost 490. General automatic |
 | Siege detection | partial | Negative readback verified. Positive case and siege orders outstanding |
 | Construction, repair, merge, transfer, disband and general selection | stub | Native construction left to game AI |
 | Popup handling | partial | Test watcher declined and dismissed a negotiation reply. Observer dismissed info events |

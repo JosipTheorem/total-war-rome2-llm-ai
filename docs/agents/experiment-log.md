@@ -327,8 +327,54 @@ Writer peace offer queued. Declining through peace_offers preserved war. Accepti
 second offer cleared bilateral war on both sides and left other wars intact. Both
 consumed IDs refused replay. Added sequence to IDs afterwards. Hot-reloaded probe_siege
 on 269 and rom_belgica_silva_carbonaria both returned has_siege=false.
-Carnutes 626 was inside Lutetia at (182,492) on the player turn with exhausted movement.
+Carnutes 626 was inside Lutetia at (182,492) on the player turn with movement_percent 0. The meaning of that field is uncertain.
 Writer leave_garrison to (181,493) acknowledged but unchanged after a second. Follow-up
 join_garrison also unchanged, already inside. This does not verify a successful entry.
 Terminated only launcher PID 15160 after checking last_launch.json and disposable save.
 Restored 8 files from backups/20261222_105401 and matched every manifest SHA-256.
+
+## 2026-12-22 14:22-14:28 - Script-only treasury charges and luna7
+
+Pack changed to include non-random incidents and negative TREASURY payload rows per
+stock land unit price. Local input data_rome2.pack, incidents v3 and payloads v1.
+Recovery PID 24060 exited cleanly. Backup 20261222_142336, disposable Arverni_test,
+PID 17552. Triggering the 210 event lowered rom_aedui cash 2000 to 1790, twice
+more in one callback 1790 to 1370. Arverni 4000, Sequani and Carnutes 2000 unchanged.
+Installed loose Lua, reload_native. T1 Aedui 251 gained two Cel_Slingers and one
+Cel_Youths (4 to 7, treasury 1370 to 490). Timer charged 880. Fourth recruit refused,
+unchanged. Explicit raise_army at Lutetia created Carnutes 572 with Spear Nobles,
+one Levy Freemen and one Slingers, 2000 to 1510. No duplicates. Arverni still 4000.
+
+python -u bridge/watch_block.py luna7 rom_aedui rom_sequani
+Codex gpt-6-luna low T1-5 to Arverni T6, joined, one writer, pending 0. 10/10
+executed releases, mean hold 5.53 s. 49 valid, 0 validation rejects. 5 proposal
+ACKs, 14 failures. T6 Aedui traded with Carnutes and Treverii, Sequani with Helvetii,
+Treverii and Nervii. T5 Mission Issued dismissed. No offensive movement claimed.
+26 recruit ACKs. Army 251 counted 7/7/10/12/15/18, 319 counted 4/7/10/13/16/19.
+Eight deliveries of three units each charged 7 x 630 + 920 = 5330. Aedui T3 two
+levies appeared by T4 but the timer saw 0/2 and charged zero, short by 420.
+All retries occurred within the same clock second. Increased the reconciliation
+window to six wall seconds with a 60-timer cap. Filtered unsupported model examples.
+T6 after reload_native, Carnutes 269 inside Lutetia with movement_percent 100 acknowledged
+leave_garrison to (186,501) but stayed (182,492) on observer turn after 1 second.
+
+## 2026-12-22 14:28-14:31 - luna8 follow-up
+
+python -u bridge/watch_block.py luna8 rom_aedui rom_sequani --prior research/rome2/dumps/luna7
+Same game and settings, new prompts and reconciliation window. T6-10 to T11.
+10/10 releases, 8.00 s mean, 33 valid, 3 rejected. Joined, 1 writer, pending 0.
+T6 251 added 2 for 640 (18 to 20). T10 589 added 3 for 630 (1 to 4).
+All 5 charged, no proof of a deliberately late delivery. Five refused proposals.
+T6 Sequani 319 exited to (253,498), T7 Aedui 251 exited to (208,462), both exactly.
+T7 join_garrison 589 from (248,494) outside to (245,493) inside at T8. 319 missed
+(261,503), retried, ended near home. T8 blocked reentry by 319 due to 589 and
+rejected dependent rally. T9 Peace Negotiated and T10 Mission Issued dismissed.
+T9 diplomacy decline and reply acknowledgement logged by writer.
+T9 Aedui declared war on the disposable observer and issued attacks T9 and T10.
+T10 support rejected at distance 13.6, later attack issued. T11 Gergovia still
+Arverni, no siege. T11 Arverni wars Aedui and Carnutes, Aedui wars Arverni and
+Pictones. T9-10 invalid as a peaceful baseline. Enabled the observer-only validation
+guard in watch_block and recheck peace after each round, untested live. No restriction
+on real player campaigns. Corrected earlier movement_percent interpretation.
+Stopped verified disposable PID 17552. Restored all 8 files in 20261222_142336,
+sha256_ok=True. No final save export.

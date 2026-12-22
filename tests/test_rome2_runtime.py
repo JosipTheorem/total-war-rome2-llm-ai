@@ -96,6 +96,33 @@ class Rome2OrdersTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rivals(state, keys)
 
+    def test_rome_prompt_excludes_unsupported_packages(self):
+        from ai_agent.faction_ai.planner import build_turn_system_prompt
+        for debug in (False, True):
+            prompt = build_turn_system_prompt("", rome2=True, native_construction=True, debug_reasons=debug)
+            self.assertIn('"actions":["trade_agreement"]', prompt)
+            self.assertIn('"type":"raise_army"', prompt)
+            self.assertNotIn('"type":"transfer_units"', prompt)
+            self.assertNotIn('"non_aggression_pact"', prompt)
+        self.assertIn('"type":"transfer_units"', build_turn_system_prompt(""))
+
+    def test_script_only_recruitment_charges(self):
+        import struct
+        from bridge import recruitment
+        units = {"a": (210, 44, 1), "b": (210, 55, 1), "c": (320, 67, 1)}
+        with mock.patch.object(recruitment, "read_entry_bytes", return_value=b""), mock.patch.object(
+                recruitment, "land_units", return_value=units):
+            files = recruitment.recruitment_incidents(Path("test.pack"))
+            self.assertEqual(files, recruitment.recruitment_incidents(Path("test.pack")))
+        incidents, charges = files.values()
+        self.assertEqual(struct.unpack_from("<I", incidents, 87)[0], 2)
+        self.assertEqual(struct.unpack_from("<I", charges, 87)[0], 2)
+        for price in (210, 320):
+            key = f"llm_rome2_recruit_{price}".encode()
+            self.assertIn(b"\0" + struct.pack("<H", len(key)) + key, incidents)
+            self.assertEqual(charges.count(key), 1)
+            self.assertIn(f"AMOUNT[-{price}]".encode(), charges)
+
     def test_stock_roster_when_installed(self):
         from bridge.recruitment import recruitment_lua
         from bridge.install import STOCK_SOURCE_PACK
