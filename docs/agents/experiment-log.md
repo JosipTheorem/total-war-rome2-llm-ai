@@ -568,3 +568,17 @@ barb_agriculture_1 project 700, balance 1665. Both projects confirmed in
 a second native query. native2 turn_008.json contains barb_agriculture_1.
 Held Carnutes construction used synthetic slot names with valid indices,
 rejected in the previously booted writer. Give explicit indices priority.
+
+### native2 and native army orders
+
+Same PID. Luna Low Aedui and Carnutes completed T6–10, observer T11,
+one writer, pending zero. Carnutes T10 attack acknowledged but Silva
+Carbonaria still owned by Artebartes and not besieged. T11 DLL read Aedui
+salt and farm health 100, another project on the farm site costing 2000.
+After native reload, direct writer probes followed by independent reader
+snapshots showed Rome general 1 Hastati 40 + 25 merged to 65, 4 to 3
+cards. Suebi 104 to 105 two Ger_Club_Levy transfers, 12 to 10 and 2 to 4
+with matching receiving keys. Disbanded one at index 1 in 105, 4 to 3,
+general and youths retained. Native2 involved Lua simulated panel actions
+in the observer harness. No physical input. 24 runtime and construction
+tests passed via unittest with tests on PYTHONPATH.

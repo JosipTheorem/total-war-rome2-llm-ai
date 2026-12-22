@@ -88,12 +88,21 @@ template<class T> T read(uintptr_t address) {
 
 // ROME II Lua 5.1. Full userdata holds an interface pointer, then the
 // campaign object at +8. Check the concrete interface before following it.
-uintptr_t object(uintptr_t base, void* L, int index, uintptr_t vtable) {
+uintptr_t object(uintptr_t base, void* L, int index, const char* interface_name) {
     auto type = reinterpret_cast<int(__cdecl*)(void*,int)>(base + 0xf4bb50);
     auto userdata = reinterpret_cast<uintptr_t(__cdecl*)(void*,int)>(base + 0xf4bb20);
     if (type(L, index) != 7) return 0;
+    auto field = reinterpret_cast<void(__cdecl*)(void*,int,const char*)>(base + 0xf4ac40);
+    auto metatable = reinterpret_cast<int(__cdecl*)(void*,int)>(base + 0xf4aca0);
+    auto equal = reinterpret_cast<int(__cdecl*)(void*,int,int)>(base + 0xf4b3e0);
+    auto settop = reinterpret_cast<void(__cdecl*)(void*,int)>(base + 0xf4b810);
+    if (!metatable(L, index)) return 0;
+    field(L, -10000, interface_name);
+    int match = equal(L, -1, -2);
+    settop(L, -3);
+    if (!match) return 0;
     auto wrapper = read<uintptr_t>(userdata(L, index));
-    if (!wrapper || read<uintptr_t>(wrapper) != base + vtable) return 0;
+    if (!wrapper) return 0;
     return read<uintptr_t>(wrapper + 8);
 }
 }
@@ -103,7 +112,7 @@ extern "C" __declspec(dllexport) int building_health(void* L) {
     if (!base) return 0;
     __try {
         // slot:building (A12F40), instant_set_building_health_percent (8BD250)
-        auto building = object(base, L, 1, 0x17f781c);
+        auto building = object(base, L, 1, "BUILDING_SCRIPT_INTERFACE");
         if (!building) return 0;
         float hp = read<float>(building + 0x18);
         float max_hp = read<float>(building + 0x1c);
@@ -156,7 +165,7 @@ extern "C" __declspec(dllexport) int slot_project(void* L) {
     static const uintptr_t base = engine();
     if (!base) return 0;
     __try {
-        auto slot = object(base, L, 1, 0x17f7854);
+        auto slot = object(base, L, 1, "SLOT_SCRIPT_INTERFACE");
         if (!slot) return 0;
         auto site = read<uintptr_t>(slot + 0x1dc);
         if (!site || read<uintptr_t>(site + 4) != slot) return 0;
@@ -192,3 +201,68 @@ extern "C" __declspec(dllexport) int slot_project(void* L) {
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
 
+
+namespace {
+struct Units { unsigned capacity, count; uintptr_t* data; };
+struct ExchangeList { uintptr_t vtable; Units items; };
+
+uintptr_t force_of(uintptr_t unit) {
+    auto link = read<uintptr_t>(unit + 0x38);
+    auto holder = link ? read<uintptr_t>(link) : 0;
+    return holder ? read<uintptr_t>(holder) : 0;
+}
+
+// CCQ_FINALISE_EXCHANGE validates both directions before moving the cards.
+bool transfer(uintptr_t base, uintptr_t src, uintptr_t dst, Units units) {
+    if (!dst || src == dst) return false;
+    ExchangeList exchange[6]{};
+    for (auto& list : exchange) list.vtable = base + 0x178408c;
+    exchange[1].items = units;
+    auto compatible = reinterpret_cast<bool(__thiscall*)(uintptr_t,uintptr_t)>(base + 0x853430);
+    using Validate = bool(__thiscall*)(uintptr_t,ExchangeList*,ExchangeList*);
+    auto capacity = reinterpret_cast<Validate>(base + 0x8532c0);
+    auto agents = reinterpret_cast<Validate>(base + 0x8531f0);
+    if (!compatible(src,dst) || !compatible(dst,src) ||
+        !capacity(src,exchange+4,exchange+1) || !capacity(dst,exchange+1,exchange+4) ||
+        !agents(src,exchange+3,exchange) || !agents(dst,exchange,exchange+3)) return false;
+    reinterpret_cast<void(__cdecl*)(uintptr_t*,uintptr_t*,ExchangeList*)>(
+        base + 0x8556c0)(&src, &dst, exchange);
+    return true;
+}
+}
+
+// army_order(model, operation, destination unit or nil, selected units...)
+extern "C" __declspec(dllexport) int army_order(void* L) {
+    static const uintptr_t base = engine();
+    if (!base) return 0;
+    __try {
+        auto model = object(base,L,1,"MODEL_SCRIPT_INTERFACE");
+        auto op = reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(
+            base + 0xf4b9d0)(L,2,nullptr);
+        int n = reinterpret_cast<int(__cdecl*)(void*)>(base + 0xf4ad20)(L) - 3;
+        if (!model || !op || n < 1 || n > 19) return 0;
+        uintptr_t selected[20]{}, source = 0;
+        for (int i = 0; i < n; ++i) {
+            auto unit = object(base,L,i+4,"UNIT_SCRIPT_INTERFACE");
+            if (!unit) return 0;
+            auto owner = force_of(unit);
+            if (!owner || (i && owner != source)) return 0;
+            source = owner;
+            auto commander = read<uintptr_t>(unit + 0x114);
+            if (commander && read<uintptr_t>(commander)) return 0;
+            for (int j = 0; j < i; ++j) if (selected[j] == unit) return 0;
+            selected[i] = unit;
+        }
+        Units units{unsigned(n),unsigned(n),selected};
+        if (!strcmp(op,"disband")) {
+            reinterpret_cast<void(__cdecl*)(Units*,uintptr_t)>(base + 0x8671a0)(&units,model);
+        } else if (!strcmp(op,"merge") && n >= 2) {
+            reinterpret_cast<void(__cdecl*)(Units*)>(base + 0x869270)(&units);
+        } else if (!strcmp(op,"transfer")) {
+            auto target = object(base,L,3,"UNIT_SCRIPT_INTERFACE");
+            if (!target || !transfer(base,source,force_of(target),units)) return 0;
+        } else return 0;
+        reinterpret_cast<void(__cdecl*)(void*,float)>(base + 0xf4b2d0)(L,float(n));
+        return 1;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}

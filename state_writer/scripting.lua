@@ -1258,7 +1258,10 @@ local function snapshot_slot(world, region_key, slot_index, slot_name)
             if safe_interface_exists(b) then
                 if type(b.name) == "function" then snap.building_key = b:name() end
                 if type(b.chain) == "function" then snap.building_chain = b:chain() end
-                if type(b.percent_health) == "function" then
+                local native = rawget(_G, "STATE_WRITER_NATIVE_MOCK")
+                if native and native.building_health then
+                    snap.health_pct = native.building_health(b)
+                elseif type(b.percent_health) == "function" then
                     local ok_hp, hp = pcall(b.percent_health, b)
                     if ok_hp and type(hp) == "number" then snap.health_pct = hp end
                 end
@@ -1434,7 +1437,7 @@ local function resolve_force_units(ch_obj, action)
                 if ok_ci and type(v) == "number" then ucqi = v end
             end
             local ukey = type(u.unit_key) == "function" and u:unit_key() or nil
-            local is_cmd = type(u.has_force_commander) == "function" and u:has_force_commander() == true
+            local is_cmd = type(u.has_unit_commander) == "function" and u:has_unit_commander() == true
             local pct = type(u.percentage_proportion_of_full_strength) == "function" and u:percentage_proportion_of_full_strength() or 100
             table.insert(items, { idx = i, cqi = ucqi, key = ukey, is_cmd = is_cmd, pct = pct, ud = u })
         end

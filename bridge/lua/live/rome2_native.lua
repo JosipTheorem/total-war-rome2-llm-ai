@@ -7,8 +7,9 @@ local M = {}
 local dir = LLM_BRIDGE.dir .. "/lua/"
 local json = dofile(dir .. "json.lua")
 local loaded, dll = pcall(dofile, dir .. "native_path.lua")
-local health, project
+local health, project, army
 if loaded and type(dll) == "string" and dll:match("^rome2_%x+%.dll$") and package and package.loadlib then
+    army = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "army_order")
     project = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "slot_project")
     health = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "building_health")
 end
@@ -462,6 +463,57 @@ function M.repair_building(model, slot)
     return start_project(model, slot)
 end
 
+local function army_size(ch)
+    if not ch or ch:faction():is_human() or ch:character_type("colonel")
+        or not ch:has_military_force() or ch:is_besieging() then return nil end
+    local force = ch:military_force()
+    if not force:is_army() or force:general_character():cqi() ~= ch:cqi() then return nil end
+    return force:unit_list():num_items()
+end
+
+local function army_order(model, action, ch, target, ...)
+    local before, count = army_size(ch), select("#", ...)
+    if not army or not before or count < 1 or count >= before then return false, "invalid army selection" end
+    local key, damaged = nil, 0
+    for _, unit in ipairs({...}) do
+        if unit:has_unit_commander() or not unit:has_force_commander()
+            or unit:force_commander():cqi() ~= ch:cqi() then return false, "commander or foreign unit" end
+        if action == "merge" then
+            key = key or unit:unit_key()
+            if key ~= unit:unit_key() then return false, "merge requires matching units" end
+            if unit:percentage_proportion_of_full_strength() < 100 then damaged = damaged + 1 end
+        end
+    end
+    if action == "merge" and damaged < 2 then return false, "need two depleted units" end
+    local dest, anchor, roster
+    if target then
+        dest = army_size(target)
+        if not dest or dest + count > 20 or target:cqi() == ch:cqi()
+            or target:faction():name() ~= ch:faction():name() then return false, "invalid receiving army" end
+        local dx = ch:logical_position_x() - target:logical_position_x()
+        local dy = ch:logical_position_y() - target:logical_position_y()
+        if dx*dx + dy*dy > 25 then return false, "armies too far apart" end
+        roster = target:military_force():unit_list()
+        anchor = roster:item_at(0)
+    end
+    if not army(model, action, anchor, ...) then return false, "native army order refused" end
+    local after = army_size(ch)
+    if target then
+        local received = army_size(target)
+        if after ~= before-count or received ~= dest+count then return false, "transfer count mismatch" end
+        return true, json.encode({transferred=count, src_units_before=before, src_units_after=after,
+            dst_units_before=dest, dst_units_after=received})
+    end
+    if not after or after >= before or (action == "disband" and after ~= before-count) then
+        return false, "no verified roster reduction"
+    end
+    return true, json.encode({units_before=before, units_after=after, disbanded=before-after})
+end
+
+function M.disband_unit(model, ch, ...) return army_order(model, "disband", ch, nil, ...) end
+function M.merge_units(model, ch, ...) return army_order(model, "merge", ch, nil, ...) end
+function M.transfer_units(model, ch, target, ...) return army_order(model, "transfer", ch, target, ...) end
+
 function M.attack_garrison(model, ch, gar)
     local f, r = ch:faction(), gar:region()
     if f:is_human() or not ch:has_military_force() or not gar:is_settlement()
@@ -474,8 +526,7 @@ function M.attack_garrison(model, ch, gar)
 end
 
 for _, name in ipairs({
-    "merge_units", "transfer_units",
-    "disband_unit", "appoint_general", "build_siege_equipment", "initiate_siege_assault", "maintain_siege",
+    "appoint_general", "build_siege_equipment", "initiate_siege_assault", "maintain_siege",
     "probe_terrain_map", "probe_negotiation",
     "probe_faction_finance", "save_experiment_checkpoint",
 }) do
