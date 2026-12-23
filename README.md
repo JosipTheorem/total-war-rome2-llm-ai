@@ -44,18 +44,27 @@ from the provincial pool, reorganize land units, replace non-leader generals
 and order sieges. A new army can keep its
 automatically assigned general or pay for a replacement. The pool and price
 can change during creation. Check the army before retrying an appointment.
-The settlement grant fallback bills on delivery and can miss late deliveries.
+The settlement fallback tracks per-unit charges through the following round.
+Unresolved deliveries expire after that window. After an appointment failure,
+inspect the army and use appoint_general. Repeat raises at the same settlement
+are blocked for the rest of that turn.
 Orders can fail because of movement, terrain, queues or campaign rules.
 
 AI rivals can propose trade, peace, non-aggression pacts and defensive or
 military alliances, plus mutual military access. Each proposal can include
-one payment. Watched courts decide proposals
+one payment. Trade and non-aggression can be combined in one offer.
+Watched courts decide proposals
 from other watched courts. The game evaluates proposals to unassigned rivals.
 While watching, the mod temporarily redirects the game’s AI deal response
 in memory. It declines unsolicited AI proposals to watched rivals and passes
 the terms to their next briefing for counteroffers. Stop the watcher before
 changing campaigns. Restart the game if the watcher exits unexpectedly.
 Player peace still requires consent. Treaty cancellation remains unavailable.
+
+The three tested campaigns use static movement grids from the local stock pack.
+These show land and sea routes. Forest, climate and temporary obstacles are
+not included. Regional taxes are a partial revenue figure. Full recurring
+income and expenditure remain unavailable.
 
 ## Source and build
 

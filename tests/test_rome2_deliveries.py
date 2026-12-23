@@ -62,3 +62,51 @@ class DeliveryTests(unittest.TestCase):
         self.lua.execute("owner='rom_other'; size=2; callbacks.TimeTrigger(); turn=3; owner='rom_test'; callbacks.FactionTurnStart()")
         self.assertEqual(self.lua.globals().gold, 500)
         self.assertFalse(json.loads(self.lua.globals().native.save_orders())["pending"])
+
+    def test_player_consent_requires_live_matching_offer_and_bilateral_peace(self):
+        self.lua.execute("""
+            local load = dofile
+            local old = dofile
+            dofile = function(path)
+                if path:match("handlers.lua$") then return assert(loadfile(path))() end
+                return old(path)
+            end
+            handlers = dofile(adapter .. "/handlers.lua")
+            local war = true
+            local ai = {is_human=function() return false end, at_war_with=function() return war end}
+            local player = {is_human=function() return true end, at_war_with=function() return war end}
+            local world = {faction_by_key=function(_,key) if key=="ai" then return ai else return player end end}
+            local model = {world=function() return world end, turn_number=function() return turn end,
+                           is_player_turn=function() return true end}
+            LLM_BRIDGE.game_interface = {model=function() return model end,
+                force_make_peace=function() if not refuse then war=false end end}
+            function offer()
+                LLM_BRIDGE.peace_offers={test={source="ai",target="player",turn=1}}
+            end
+            function decide(args) return handlers.dispatch(LLM_BRIDGE,"req","peace_offers",args) end
+            offer()
+        """)
+        def respond(choice, key="test"):
+            return json.loads(self.lua.globals().decide(f"id={key};decision={choice}"))["ok"]
+
+        self.assertFalse(respond("accept", "wrong"))
+        self.assertTrue(respond("decline"))
+        self.assertFalse(respond("accept"))
+        self.lua.execute("offer(); turn=3")
+        self.assertFalse(respond("accept"))
+        self.lua.execute("offer(); turn=2; refuse=true")
+        self.assertFalse(respond("accept"))
+        self.lua.execute("offer(); refuse=false")
+        self.assertTrue(respond("accept"))
+        self.assertFalse(respond("accept"))
+
+    def test_partial_finance_does_not_invent_recurring_totals(self):
+        self.lua.execute("""
+            local f = {name=function() return "rom_test" end}
+            f.region_list=function() return {num_items=function() return 2 end,
+                item_at=function(_,i) return {tax_income=function() return 5+i end,
+                    owning_faction=function() return f end} end} end
+            ok, result=native.probe_faction_finance(nil,f)
+        """)
+        self.assertTrue(self.lua.globals().ok)
+        self.assertEqual(json.loads(self.lua.globals().result), {"regional_tax_income": 11})

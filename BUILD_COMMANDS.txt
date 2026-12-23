@@ -2,13 +2,23 @@ ROME II LLM AI for Windows
 Run in PowerShell at the repository root with Python 3.12 and Tk installed.
 The x86 bridge requires Visual Studio C++ Build Tools and a Windows SDK.
 
+python bridge/native/build.py
 py -3.12 -m venv .venv_build
 .\.venv_build\Scripts\python.exe -m pip install pyinstaller==6.22.3 pywebview==6.2.1
 .\.venv_build\Scripts\python.exe -m unittest discover -s tests -p test_rome2_runtime.py
 .\.venv_build\Scripts\python.exe -m unittest discover -s tests -p test_web_launcher.py
-.\.venv_build\Scripts\python.exe build_release.py --version 0.1.2
+.\.venv_build\Scripts\python.exe build_release.py --version 0.1.3
 
 Launch dist\ROME II LLM AI\ROME II LLM AI.exe or distribute
-release\ROME_II_LLM_AI_v0.1.2.zip. Include the whole folder.
+release\ROME_II_LLM_AI_v0.1.3.zip. Include the whole folder.
 The WebView frontend uses the Windows Edge WebView2 runtime.
 The bridge pack is generated on the player's PC. No game data or ATTILA DLLs are required in the build.
+
+
+Optional campaign regression suite (PowerShell, from the checkout)
+Use a Python with lupa.lua51 installed for adapter and writer simulations.
+$env:PYTHONPATH = "$PWD;$PWD\tests"
+python -m unittest test_rome2_runtime test_rome2_deliveries test_native_construction test_web_launcher test_launcher test_long_range_attack_staging test_faction_ai test_state_writer.TestScriptingLuaWithLupa test_state_writer.TestOptimizedReaderAndWriterBundles test_state_writer.PruneStaleResultsTests
+
+The separate ATTILA installer tests require its legacy DLL and test fixtures.
+Do not install that DLL into ROME II.

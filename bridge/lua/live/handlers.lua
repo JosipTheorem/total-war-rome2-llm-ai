@@ -156,8 +156,13 @@ function M.dispatch(B, req_id, op, args)
                 B.peace_offers[id] = nil
             elseif player_turn then
                 if opts.id == id and (opts.decision == "accept" or opts.decision == "decline") then
-                    if opts.decision == "accept" then gi:force_make_peace(offer.source, offer.target) end
                     B.peace_offers[id] = nil
+                    if opts.decision == "accept" then
+                        gi:force_make_peace(offer.source, offer.target)
+                        if a:at_war_with(b) or b:at_war_with(a) then
+                            return respond(req_id, { ok=false, error="peace unconfirmed", id=id })
+                        end
+                    end
                     return respond(req_id, { decision = opts.decision, id = id })
                 end
                 offers[#offers + 1] = offer

@@ -792,3 +792,21 @@ First broad offline run had seven legacy errors/failures due to missing
 ATTILA test DLL. Direct x86 compilation in this checkout, no batch file.
 Second run 322 tests, one absent fixture skipped and one ATTILA real-root
 dry-run refusal for an unrecognized installed DLL. Left ATTILA untouched.
+
+## 2026-12-23 | Augustus, terrain-enabled watcher and build
+
+Fresh Imperator Augustus backup 162348. Antony and Egypt 12/12 Luna Low
+T1–6. On T3 Egypt ordered 62 against Nasamones at Ammonium. T4 Egypt
+owned it with 62 inside. T5 army outside at 451,177. T6 attacked Augila,
+T7 both Egyptian, 62 at Augila. Antony 20 targeted Galatia 415 but only
+moved 532,335 to 542,341 while 415 withdrew. No matching engagement
+found. One native recruit rejected in each of Antony T1 and T2.
+Observer declined Helvetii trade demanding 1980. Stopped, one writer and
+zero pending on T7. After reload of loose Lua, prepared Egypt regional
+tax income 3530 matched the sum of the native reader's separate region
+values. Pool for 62 included Egyptian Infantry 176 and Slingers 238.
+No total recurring revenue or spending estimate. All nine hashes restored.
+
+v0.1.3 build, 306 targeted tests passed. ZIP CRC, EXE, x86 module, reader,
+writer, handlers, core and adapter compared. 31300127 bytes, SHA-256
+3e084b4db9b336ac45c60a3cd90b1f5eb58393ec87e502bea2687c8c09f03824.

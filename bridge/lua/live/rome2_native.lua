@@ -29,6 +29,9 @@ end
 M.building_health = building_health
 local db = dofile(dir .. "recruitment.lua")
 _G.twase = _G.twase or {}
+_G.twase.region_wealth = function(region)
+    return region:region_wealth()
+end
 _G.twase.unit = function(key)
     local u = db.units[key]
     if u then return { recruitment_cost = u.recruitment_cost, upkeep_cost = u.upkeep_cost, create_time = u.create_time } end
@@ -369,6 +372,7 @@ local function armies(f)
 end
 
 local function army_cap(f)
+    if b.native_recruitment_only then return nil end
     local caps = db.army_caps[cm.name]
     if caps then return caps[f:imperium_level()] end
 end
@@ -782,9 +786,24 @@ function M.attack_garrison(model, ch, gar)
     return true, "garrison attack accepted, verify siege or ownership on next read"
 end
 
+-- Regional taxes are one revenue component. They cannot substitute for
+-- ATTILA's recurring income, expenses or a net-income projection.
+function M.probe_faction_finance(model, faction)
+    local regions, taxes = faction:region_list(), 0
+    for i = 0, regions:num_items() - 1 do
+        local region = regions:item_at(i)
+        local amount = region:tax_income()
+        if type(amount) ~= "number" or region:owning_faction():name() ~= faction:name() then
+            return false, "incomplete regional tax data"
+        end
+        taxes = taxes + amount
+    end
+    return true, json.encode({regional_tax_income=taxes})
+end
+
 for _, name in ipairs({
     "probe_terrain_map",
-    "probe_faction_finance", "save_experiment_checkpoint",
+    "save_experiment_checkpoint",
 }) do
     M[name] = function() return false, name .. ": " .. UNSUPPORTED end
 end

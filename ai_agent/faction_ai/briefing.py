@@ -2910,6 +2910,9 @@ def build_briefing(
     if include_leader_profile and leader_profile:
         our_entry["leader"] = leader_profile
     if isinstance(faction_finance, dict):
+        taxes = faction_finance.get("regional_tax_income")
+        if isinstance(taxes, (int, float)) and not isinstance(taxes, bool):
+            our_entry["regional_tax_income"] = int(round(taxes))
         inc_val = faction_finance.get("income")
         exp_val = faction_finance.get("expenses")
         net_val = faction_finance.get("net_income")
