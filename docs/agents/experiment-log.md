@@ -645,3 +645,42 @@ compared all eight files to 20261222_201937 with zero mismatches.
 Native offers are reported after settlement. Stock AI retains the original
 decision for spontaneous proposals. Added the field attack command path
 using CCQ_CHARACTER_ATTACK, pending live engagement evidence.
+
+### 2026-12-23 • granddip, field attacks and court deferral
+Disposable Arverni backup 110514. Luna Low 10/10 releases with Aedui
+and Carnutes. Observer T6 and zero pending commands. T1 Aedui proposed
+trade and Carnutes accepted by court decision. T4 native Namnetes peace
+with 330 forwarded into Carnutes briefing, which reflected the change.
+T5 Treverii pact refusal reached Aedui. The initial listener observed
+completed settlements only. Observer declined Pictones join-war request.
+
+At T6 Parthava 623 moved from 837,296 to 827,283 toward Persia 625.
+After release the game recorded Persia as attacker, Parthava as defender.
+Declined Namnetes alliance demanding 1050 and Pictones demand of 420.
+T7 Seleucid target 25 had moved away before hold. Released without attack.
+Siraces 320 attacked Cimmeria 192 from a garrison. CharacterCompletedBattle
+records land_normal attacker 320 and defender 192. Game resolved combat.
+Restored 110514, verified 8 originals. Fixed medieval fixture assumptions
+after 2 failures and 10 errors. 253 passed then 255 with new tests.
+First 0.1.2 build passed ZIP CRC, four embedded payload comparisons and
+six packaged install checks. Superseded by additional changes below.
+
+Disposable Arverni backup 111454. Added reciprocal route checks from the
+game trade action. Initial query called nonexistent is_null_interface.
+Switched to world faction enumeration. Aedui had four eligible routes,
+excluding Carnutes. Writer rejected 300 paid trade with Carnutes. Massilia
+accepted, disappeared from candidates, both trade flags set, balances
+2000 to 1700 and 4000 to 4300. Mutual access with Sequani was invisible
+in treaty_details. Native relation durations -1 in both directions, also
+confirmed writer access with Carnutes 0/0 to -1/-1. Aedui query listed both.
+Rejected missing candidate 99999 and index 9 before creation. Raised Rome
+army 2 in Latium with existing candidate 2 (Triarii, Leves, 4000 to 3325),
+Carnutes generated index 0 in Lutetia (576, Spear Nobles, Levy Freemen,
+2000 to 1465). Candidate pool and final fee may change at creation.
+
+Added a scoped rival response for unsolicited AI offers. Aedui offered
+Sequani 111 with watcher active. No payment (1700/2000), writer declined
+and recipient queue showed deferred with 111. Disabled watcher, same gift
+settled. Enabled Sequani again. Treverii received 111 and court-approved
+Sequani received another 111. Verified Aedui 1367, Sequani 2222, Treverii
+2111 and stopped listener. No human negotiations intercepted.

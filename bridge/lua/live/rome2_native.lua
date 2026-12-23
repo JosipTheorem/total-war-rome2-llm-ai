@@ -1,4 +1,4 @@
--- ROME II stand-in for ATTILA's native state_writer.dll, loaded through the writer's
+-- ROME II adapter for ATTILA's native state_writer.dll, loaded through the writer's
 -- _G.STATE_WRITER_NATIVE_MOCK hook. Same call shapes as the DLL: fn(model, objects...) -> ok, message.
 -- Implemented with ROME II Lua where possible; everything else returns ok=false with a clear reason so
 -- the planner sees the failure instead of a fake success.
@@ -7,8 +7,10 @@ local M = {}
 local dir = LLM_BRIDGE.dir .. "/lua/"
 local json = dofile(dir .. "json.lua")
 local loaded, dll = pcall(dofile, dir .. "native_path.lua")
-local health, project, army, siege, attack, recruit, events, negotiate
+local health, project, army, siege, attack, recruit, events, negotiate, route, access
 if loaded and type(dll) == "string" and dll:match("^rome2_%x+%.dll$") and package and package.loadlib then
+    route = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "trade_route")
+    access = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "access_turns")
     events = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "diplomacy_events")
     negotiate = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "negotiate")
     M.army_stance = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "army_stance")
@@ -60,6 +62,11 @@ function M.write_file_atomic(path, data)
     return true
 end
 
+local function contains_key(list,key)
+    for _,v in ipairs(list) do if v==key then return true end end
+    return false
+end
+
 -- query_treaty(faction_a, faction_b) -> true, "treaty1,treaty2" (from ROME II faction:treaty_details()).
 function M.query_treaty(fa, fb)
     local ok, details = pcall(function() return fa:treaty_details() end)
@@ -81,22 +88,21 @@ function M.query_treaty(fa, fb)
                 end
             end
         end
-        -- Limit emulated trade to known AI neighbours with a spare trade route.
         local partners = json.array()
         local contacts = fa:faction_attitudes()
-        local seen = {}
-        local regions = fa:region_list()
-        if not fa:trade_route_limit_reached() then
-            for i = 0, regions:num_items() - 1 do
-                local adj = regions:item_at(i):adjacent_region_list()
-                for j = 0, adj:num_items() - 1 do
-                    local other = adj:item_at(j):owning_faction()
-                    local key = other:name()
-                    if not seen[key] and key ~= fa:name() and contacts[key] and not other:is_human()
-                        and not fa:at_war_with(other) and not fa:is_trading_with(other)
-                        and not other:trade_route_limit_reached() then
-                        seen[key] = true
-                        partners[#partners + 1] = key
+        local factions = gi():model():world():faction_list()
+        for i=0,factions:num_items()-1 do
+            local other = factions:item_at(i)
+            local key = other:name()
+            if key~=fa:name() and contacts[key] and not other:is_human() then
+                if route and not fa:trade_route_limit_reached() and not other:trade_route_limit_reached()
+                    and not fa:at_war_with(other) and not fa:is_trading_with(other)
+                    and route(fa,other)==1 then partners[#partners+1]=key end
+                if access then
+                    local ab,ba=access(fa,other)
+                    if ab and ab~=0 and ba and ba~=0 then
+                        local list=result.military_access_with
+                        if not contains_key(list,key) then list[#list+1]=key end
                     end
                 end
             end
@@ -111,20 +117,53 @@ function M.query_treaty(fa, fb)
     if type(list) == "table" then
         for _, t in ipairs(list) do if type(t) == "string" then out[#out + 1] = t end end
     end
+    if access and okn and key~=fa:name() then
+        local ab,ba=access(fa,fb)
+        if ab and ab~=0 and ba and ba~=0 and not contains_key(out,"current_treaty_military_access") then
+            out[#out+1]="current_treaty_military_access"
+        end
+    end
     return true, table.concat(out, ",")
 end
 
+function M.probe_negotiation(model,a,b)
+    if not route or a:is_human() or b:is_human() or a:name()==b:name() then
+        return false,"requires distinct AI factions"
+    end
+    local linked=route(a,b)
+    if not linked then return false,"native route check unavailable" end
+    local possible=linked==1 and not a:trade_route_limit_reached() and not b:trade_route_limit_reached()
+        and not a:at_war_with(b) and not a:is_trading_with(b)
+    return true,json.encode({can_trade=possible,route=linked==1,at_war=a:at_war_with(b)})
+end
+
 local diplomatic_terms = {
-    [0]="trade_agreement", [3]="military_alliance", [6]="payments", [7]="payments",
-    [9]="peace", [10]="war", [16]="non_aggression_pact", [19]="defensive_alliance",
+    [0]="trade_agreement", [1]="military_access", [3]="military_alliance", [6]="payments", [7]="payments",
+    [9]="peace", [10]="war", [11]="join_war", [16]="non_aggression_pact", [19]="defensive_alliance",
 }
 local watched = {}
 function M.enable_diplomacy_hook(keys)
     if not events then return false,"campaign events unavailable" end
     watched = {}
     for key in keys:gmatch("[^,]+") do watched[key]=true end
-    local ok = events(gi():model(),"start")=="ok"
-    return ok, ok and "observing native negotiations" or "listener unavailable"
+    local model = gi():model()
+    local ok = events(model,"start")=="ok"
+    if ok then
+        local list=model:world():faction_list()
+        local remaining={}
+        for key in pairs(watched) do remaining[key]=true end
+        for i=0,list:num_items()-1 do
+            local f=list:item_at(i)
+            if watched[f:name()] and not f:is_human() and events(model,"watch",f)=="ok" then
+                remaining[f:name()]=nil
+            end
+        end
+        if next(remaining) then
+            M.disable_diplomacy_hook()
+            return false,"could not register all rival courts"
+        end
+    end
+    return ok, ok and "deferring AI offers to watched courts" or "listener unavailable"
 end
 function M.disable_diplomacy_hook()
     watched = {}
@@ -152,7 +191,7 @@ function M.pop_incoming_offers()
             local gold=tonumber(payment)
             result[#result+1]={proposer=names[a],recipient=names[b],actions=table.concat(terms,","),
                 offer_gold=math.max(-gold,0),demand_gold=math.max(gold,0),
-                native_outcome=verdict=="1" and "accepted" or verdict=="2" and "declined" or "closed"}
+                native_outcome=verdict=="1" and "accepted" or verdict=="2" and "declined" or verdict=="3" and "deferred" or "closed"}
         end
     end
     return true,json.encode(result)
@@ -252,6 +291,10 @@ end
 -- Native negotiations settle immediately. Treat engine dispatch as provisional
 -- until the relationship and both treasuries reflect the precise agreement.
 local function active(a,b,term)
+    if term=="military_access" and access then
+        local ab,ba=access(a,b)
+        return ab==-1 and ba==-1
+    end
     if term=="peace" then return not a:at_war_with(b) end
     if term=="trade_agreement" then return a:is_trading_with(b) end
     for _,value in ipairs(a:treaty_details()[b:name()] or {}) do
@@ -276,6 +319,10 @@ function M.propose_deal(model,a,b,spec,offer,demand,consent)
     end
     if not term and offer==0 then return false,"requires treaty or gift" end
     if (term=="peace")~=a:at_war_with(b) then return false,"war status incompatible" end
+    if term=="trade_agreement" and (not route or route(a,b)~=1
+        or a:trade_route_limit_reached() or b:trade_route_limit_reached()) then
+        return false,"no available trade route"
+    end
     if term and active(a,b,term) then return false,"already active" end
     if type(b:faction_attitudes()[a:name()])~="number" then return false,"no diplomatic contact" end
     local aa,bb=a:treasury(),b:treasury()
@@ -347,18 +394,33 @@ function M.appoint_general(model, ch, candidate)
     if not forces[id] or forces[old] or id == old then return false, "commander change unconfirmed" end
     local spent = before - f:treasury()
     if spent ~= price then return false, "commander changed but treasury mismatch " .. spent .. "/" .. price end
-    return true, json.encode({appointed=true,character_cqi=id,force_cqi=id,cost=spent})
+    local result={appointed=true,character_cqi=id,force_cqi=id,cost=spent}
+    return true,json.encode(result),result
 end
 
 function M.probe_force_management(model, f)
     local _, n = armies(f)
     local cap = army_cap(f)
     return true, json.encode({ army_count = n, army_cap = cap, can_raise_army = cap ~= nil and n < cap,
-        rome2_available_gold = available(f), engine_treasury = f:treasury(), general_selection = "automatic_on_raise", candidates = candidates(model, f) })
+        rome2_available_gold = available(f), engine_treasury = f:treasury(), general_selection = "optional", candidates = candidates(model, f) })
 end
 
 function M.raise_army(model, f, settlement, candidate, requested)
-    if candidate then return false, "ROME II assigns the general automatically" end
+    local fee=0
+    if candidate then
+        local chosen
+        for _,c in ipairs(candidates(model,f)) do
+            if (type(candidate)=="userdata" and candidate:faction():name()==f:name()
+                    and c.character_cqi==candidate:cqi()) or candidate=="index:"..c.index then
+                chosen=c
+                break
+            end
+        end
+        if not chosen then return false,"candidate unavailable before raising army" end
+        -- Preserve the identity of an existing politician if the list changes.
+        if chosen.character_cqi>0 then candidate="cqi:"..chosen.character_cqi end
+        fee=chosen.cost
+    end
     local region = settlement:region()
     local options = local_units(f, region)
     if #options == 0 then return false, "no eligible local units" end
@@ -375,7 +437,7 @@ function M.raise_army(model, f, settlement, candidate, requested)
         if not prices[k] then return false, "invalid initial unit" end
         cost = cost + prices[k]
     end
-    if cost > available(f) then return false, "insufficient recruitment budget" end
+    if cost+fee > available(f) then return false, "insufficient recruitment and appointment budget" end
     local tag = "llm_" .. f:name() .. "_" .. model:turn_number() .. "_" .. count
     gi():create_force(f:name(), table.concat(keys, ","), region:name(), settlement:logical_position_x(),
                       settlement:logical_position_y(), tag, false)
@@ -384,7 +446,17 @@ function M.raise_army(model, f, settlement, candidate, requested)
         if not before[id] then
             local charged = 0
             for _, k in ipairs(keys) do charged = charged + debit(f, prices[k]) end
-            return true, json.encode({ force_cqi = id, character_cqi = id, cost = cost, charged = charged, initial_roster = true })
+            local commander=id
+            if charged~=cost then return false,"army created, unit fee mismatch. Refresh before retrying" end
+            if candidate then
+                local ch=model:character_for_command_queue_index(id)
+                local ok,msg,result=M.appoint_general(model,ch,candidate)
+                if not ok then return false,"army created, appointment failed. Refresh before retrying. "..msg end
+                commander=result.character_cqi
+                charged=charged+result.cost
+            end
+            return true, json.encode({ force_cqi=commander, character_cqi=commander, cost=charged,
+                charged=charged, initial_roster=true })
         end
     end
     return false, "no new force observed"
@@ -657,7 +729,7 @@ function M.attack_garrison(model, ch, gar)
 end
 
 for _, name in ipairs({
-    "probe_terrain_map", "probe_negotiation",
+    "probe_terrain_map",
     "probe_faction_finance", "save_experiment_checkpoint",
 }) do
     M[name] = function() return false, name .. ": " .. UNSUPPORTED end

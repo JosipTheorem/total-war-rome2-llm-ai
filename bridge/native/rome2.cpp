@@ -541,6 +541,11 @@ bool add_term(uintptr_t base, uintptr_t negotiation, unsigned index, int gold) {
     if (!action || read<uintptr_t>(action+4)!=negotiation) return false;
     alignas(16) unsigned char terms[0x148]{};
     reinterpret_cast<void(__thiscall*)(void*)>(base+0xa399e0)(terms);
+    if (index==1) {
+        // Both directions, unlimited duration, as in the mutual access UI.
+        reinterpret_cast<void(__thiscall*)(void*,int)>(base+0x298ae0)(terms,-1);
+        reinterpret_cast<void(__thiscall*)(void*,int)>(base+0x1b1d40)(terms,-1);
+    }
     if (gold) reinterpret_cast<void(__thiscall*)(void*,int,int)>(
         base+(gold>0 ? 0xa39dd0 : 0xa3a020))(terms,abs(gold),1);
     reinterpret_cast<void(__thiscall*)(uintptr_t,void*)>(base+0xa3a230)(action,terms);
@@ -568,7 +573,7 @@ extern "C" __declspec(dllexport) int negotiate(void* L) {
         if (gold>1000000 || gold < -1000000) return 0;
         int index=!strcmp(term,"peace") ? 9 : !strcmp(term,"trade_agreement") ? 0 :
             !strcmp(term,"non_aggression_pact") ? 16 : !strcmp(term,"military_alliance") ? 3 :
-            !strcmp(term,"defensive_alliance") ? 19 : -1;
+            !strcmp(term,"defensive_alliance") ? 19 : !strcmp(term,"military_access") ? 1 : -1;
         if (index<0 && (*term || !gold)) return 0;
         reinterpret_cast<void(__thiscall*)(uintptr_t,uintptr_t,uintptr_t,int)>(
             base+0x77ab70)(model,a,b,1);
@@ -593,6 +598,7 @@ extern "C" __declspec(dllexport) int negotiate(void* L) {
 // Use the game's paired listener registration API. Both lists are unlinked
 // automatically when the model dies. Never hold a Lua object across turns.
 namespace {
+uintptr_t deferred_offer=0;
 struct Report { uintptr_t from,to; unsigned mask; int gold,outcome; };
 struct DiplomacyObserver {
     virtual void unused() {}
@@ -614,6 +620,7 @@ struct DiplomacyObserver {
                     if (i==7 || i==6) row.gold=read<int>(actions[i]+0x14);
                 }
             }
+            if (neg==deferred_offer && row.outcome==2) row.outcome=3;
             if (row.mask) reports[count++]=row;
         } __except(EXCEPTION_EXECUTE_HANDLER) {}
     }
@@ -626,6 +633,61 @@ struct DiplomacyObserver {
 DiplomacyObserver observer;
 }
 
+namespace {
+// ROME II has one campaign AI response call, after the player branch.
+// Mirror ATTILA's defer policy only on an actively subscribed model.
+// The normal negotiation-close event carries the rejected terms to Lua.
+struct RivalCourts {
+    uintptr_t model=0;
+    uintptr_t factions[128]{};
+    unsigned count=0;
+    bool handles(uintptr_t negotiation) const {
+        if (!count || !model || observer.first==uintptr_t(&observer.tail) ||
+            read<uintptr_t>(observer.first+8)!=model+0x230 ||
+            read<uintptr_t>(model+0x1bd4)!=negotiation) return false;
+        auto from=read<uintptr_t>(negotiation+0x10);
+        auto to=read<uintptr_t>(negotiation+0x14);
+        if (!from || !to || read<unsigned char>(from+0x730) || read<unsigned char>(to+0x730)) return false;
+        for (unsigned i=0;i<count;++i) if (factions[i]==to) return true;
+        return false;
+    }
+};
+RivalCourts courts;
+
+void __fastcall respond_to_rival(uintptr_t cai, uintptr_t, uintptr_t neg, int arg) {
+    auto base=observer.module;
+    if (courts.handles(neg) && observer.count<128) {
+        deferred_offer=neg;
+        reinterpret_cast<void(__thiscall*)(uintptr_t)>(base+0x9eb600)(neg);
+        deferred_offer=0;
+        return;
+    }
+    reinterpret_cast<void(__thiscall*)(uintptr_t,uintptr_t,int)>(base+0x813a30)(cai,neg,arg);
+}
+
+// April 2026 x86 campaign thread only. The operand of this particular
+// CALL is aligned. Leave other builds and other mods' handlers untouched.
+// No generated code or changes to the game files.
+bool court_response(bool enabled) {
+    auto base=observer.module;
+    if (!base || read<unsigned char>(base+0x9ecc2f)!=0xe8) return false;
+    auto destination=reinterpret_cast<volatile LONG*>(base+0x9ecc30);
+    auto stock=LONG(0x813a30-0x9ecc34);
+    auto rival=LONG(uintptr_t(&respond_to_rival)-(base+0x9ecc34));
+    auto expected=enabled ? stock : rival;
+    auto desired=enabled ? rival : stock;
+    if (*destination==desired) return true;
+    if (*destination!=expected) return false;
+    DWORD protection=0,ignored=0;
+    auto operand=reinterpret_cast<void*>(base+0x9ecc30);
+    if (!VirtualProtect(operand,4,PAGE_EXECUTE_READWRITE,&protection)) return false;
+    LONG previous=InterlockedCompareExchange(destination,desired,expected);
+    VirtualProtect(operand,4,protection,&ignored);
+    FlushInstructionCache(GetCurrentProcess(),operand,4);
+    return previous==expected;
+}
+}
+
 extern "C" __declspec(dllexport) int diplomacy_events(void* L) {
     static const uintptr_t base=engine();
     if (!base) return 0;
@@ -635,7 +697,13 @@ extern "C" __declspec(dllexport) int diplomacy_events(void* L) {
         if (!op || !model) return 0;
         auto& o=observer;
         char buf[8192]{};
-        if (!strcmp(op,"id")) {
+        if (!strcmp(op,"watch")) {
+            auto f=object(base,L,3,"FACTION_SCRIPT_INTERFACE");
+            if (!f || read<unsigned char>(f+0x730) || courts.model!=model ||
+                courts.count>=128 || !court_response(true)) return 0;
+            courts.factions[courts.count++]=f;
+            strcpy_s(buf,"ok");
+        } else if (!strcmp(op,"id")) {
             auto f=object(base,L,3,"FACTION_SCRIPT_INTERFACE");
             if (!f) return 0;
             snprintf(buf,sizeof(buf),"%x",f);
@@ -650,6 +718,10 @@ extern "C" __declspec(dllexport) int diplomacy_events(void* L) {
             auto bus=model+0x230;
             if (o.first!=uintptr_t(&o.tail) && read<uintptr_t>(o.first+8)!=bus) return 0;
             bool start=!strcmp(op,"start");
+            if (!start && strcmp(op,"stop")) return 0;
+            courts.count=0;
+            courts.model=start ? model : 0;
+            if (o.module && !court_response(false)) return 0;
             if (start) {
                 // A campaign may outlive its Lua VM.
                 HMODULE keep;
@@ -664,5 +736,43 @@ extern "C" __declspec(dllexport) int diplomacy_events(void* L) {
         }
         reinterpret_cast<void(__cdecl*)(void*,const char*)>(base+0xf4b2f0)(L,buf);
         return 1;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+
+// Same reciprocal route check as the trade action constructor. Unlike
+// opening a temporary negotiation, this emits no diplomatic events.
+extern "C" __declspec(dllexport) int trade_route(void* L) {
+    static const uintptr_t base=engine();
+    if (!base) return 0;
+    __try {
+        auto a=object(base,L,1,"FACTION_SCRIPT_INTERFACE");
+        auto b=object(base,L,2,"FACTION_SCRIPT_INTERFACE");
+        if (!a || !b || a==b) return 0;
+        auto model=read<uintptr_t>(read<uintptr_t>(a+0x158)+0x58);
+        if (!model || model!=read<uintptr_t>(read<uintptr_t>(b+0x158)+0x58)) return 0;
+        auto manager=read<uintptr_t>(model+0x1bc4);
+        auto route=reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t,uintptr_t,uintptr_t)>(base+0x93ba70);
+        if (!manager) return 0;
+        bool connected=route(manager,a,b) && route(manager,b,a);
+        reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0)(L,connected ? 1.0f : 0.0f);
+        return 1;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+
+extern "C" __declspec(dllexport) int access_turns(void* L) {
+    static const uintptr_t base=engine();
+    if (!base) return 0;
+    __try {
+        auto a=object(base,L,1,"FACTION_SCRIPT_INTERFACE");
+        auto b=object(base,L,2,"FACTION_SCRIPT_INTERFACE");
+        if (!a || !b || a==b) return 0;
+        auto get=reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t,uintptr_t)>(base+0x89dc40);
+        auto ab=get(read<uintptr_t>(a+0x708),b);
+        auto ba=get(read<uintptr_t>(b+0x708),a);
+        if (!ab || !ba) return 0;
+        auto push=reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0);
+        push(L,float(read<int>(ab+12)));
+        push(L,float(read<int>(ba+12)));
+        return 2;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }

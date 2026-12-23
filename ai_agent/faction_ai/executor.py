@@ -585,7 +585,7 @@ def validate_orders(
                     continue
                 if str(own_key).startswith(config.ROME2_FACTION_PREFIXES):
                     terms = set(norm_acts) - {"payments"}
-                    if target == player_key or terms - {"peace", "trade_agreement", "non_aggression_pact", "military_alliance", "defensive_alliance"} or len(terms) > 1:
+                    if target == player_key or terms - {"peace", "trade_agreement", "non_aggression_pact", "military_alliance", "defensive_alliance", "military_access"} or len(terms) > 1:
                         rejected.append({"order": order, "reason": "Use offer_peace for the player. Use one supported AI treaty at a time."})
                         continue
                     if offer_gold > 1000000 or demand_gold > 1000000 or (demand_gold and not terms):
@@ -821,10 +821,8 @@ def validate_orders(
                 if force_mgmt.get("can_raise_army") is False and acnt >= acap:
                     rejected.append({"order": order, "reason": "force_management reports can_raise_army=false"})
                     continue
-            if str(own_key).startswith(config.ROME2_FACTION_PREFIXES):
-                if order.get("candidate_cqi") is not None or order.get("candidate_index") is not None:
-                    rejected.append({"order": order, "reason": "Rome II assigns the initial commander. Appoint a replacement separately."})
-                    continue
+            rome2 = str(own_key).startswith(config.ROME2_FACTION_PREFIXES)
+            if rome2 and order.get("candidate_cqi") is None and order.get("candidate_index") is None:
                 cand_cqi, cand_idx, cost, cerr = None, None, 0, None
             else:
                 cand_cqi, cand_idx, cost, cerr = _validate_candidate_choice(order, force_mgmt, remaining_treasury)
@@ -835,8 +833,9 @@ def validate_orders(
             inline_recruits: list[str] = []
             inline_recruit_cost = 0
             if raw_recruits is not None:
-                if not isinstance(raw_recruits, list) or len(raw_recruits) > 19:
-                    rejected.append({"order": order, "reason": "raise_army recruit_units must be a list of at most 19 unit keys"})
+                max_initial = 3 if rome2 else 19
+                if not isinstance(raw_recruits, list) or len(raw_recruits) > max_initial:
+                    rejected.append({"order": order, "reason": f"raise_army recruit_units must be a list of at most {max_initial} unit keys"})
                     continue
                 known_unit_costs: dict[str, int] = {}
                 for army_opt in own_armies.values():
@@ -980,6 +979,11 @@ def validate_orders(
                 continue
 
         if otype == "appoint_general":
+            if str(own_key).startswith(config.ROME2_FACTION_PREFIXES) and (
+                army.get("is_faction_leader") or army.get("is_besieging")
+            ):
+                rejected.append({"order": order, "reason": "cannot replace a faction leader or besieging general"})
+                continue
             if army.get("is_navy"):
                 rejected.append({"order": order, "reason": f"appoint_general only supports land armies (cqi {cqi} is a navy)"})
                 continue

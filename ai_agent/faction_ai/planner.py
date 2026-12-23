@@ -612,9 +612,10 @@ def _order_schema_text(
             "- Use offer_peace for a current war. Player peace requires consent. "
             "For trade, propose only a single trade_agreement with a verified_trade_partners entry. "
             "AI deals allow one treaty (trade_agreement, peace, non_aggression_pact, military_alliance, "
-            "defensive_alliance) with optional offer_gold or demand_gold, or a gift using payments. "
-            "No payment to humans. Incoming offers with native_outcome are completed negotiations. "
-            "Use those outcomes to guide new proposals. Cancellations are unavailable."
+            "defensive_alliance, mutual military_access) with optional offer_gold or demand_gold, or a gift using payments. "
+            "No payment to humans. In incoming_offers, deferred means the game declined on your behalf. "
+            "If you want the deal, propose fresh terms back to the proposer. Reverse the payment direction "
+            "and check affordability. Accepted deals already took effect. Cancellations are unavailable."
         )
         recruitment_and_siege = (
             "- Recruit up to three listed local units per army per turn in a friendly province. "
@@ -624,7 +625,7 @@ def _order_schema_text(
         )
         roster_rule = (
             "- Raise an army only below the army cap at an eligible home settlement. "
-            "The game assigns the initial general. Request up to three eligible local units. "
+            "The game assigns the initial general unless you pay for a candidate_index. Request up to three eligible local units. "
             "Use appoint_general alone on a non-leader army outside siege with a candidate_index "
             "from force_management.candidates. Budget its cost and expect the army CQI to change. "
             "Keep a garrison slot clear for a returning army. Transfer non-commanders within 8 tiles. "

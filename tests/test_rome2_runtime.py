@@ -12,6 +12,37 @@ from game_controler import launch_rome2 as launch, rome2_paths
 
 
 class Rome2RuntimeTests(unittest.TestCase):
+    def test_native_rival_terms_and_consent_boundary(self):
+        from ai_agent.faction_ai.executor import validate_orders
+        view = {"our_faction": {"key": "emp_antony", "treasury": 123},
+                "player_faction_key": "emp_octavian",
+                "notable_factions": [{"key": k} for k in ("emp_egypt", "emp_octavian")]}
+        order = dict(type="propose_deal", target_faction_key="emp_egypt", offer_gold=123)
+        for term in ("payments", "non_aggression_pact", "defensive_alliance", "military_alliance", "military_access"):
+            valid, rejected = validate_orders([dict(order, actions=[term])], view)
+            self.assertFalse(rejected)
+            self.assertEqual(valid[0]["offer_gold"], 123)
+        for override in (dict(offer_gold=124), dict(target_faction_key="emp_octavian"),
+                         dict(demand_gold=10), dict(actions=["trade_agreement", "military_access"])):
+            self.assertFalse(validate_orders([dict(order, actions=["payments"]) | override], view)[0])
+
+    def test_commander_cost_and_protected_armies(self):
+        from ai_agent.faction_ai.executor import validate_orders
+        candidate = dict(index=0, character_cqi=0, cost=550, flags=0)
+        army = dict(cqi=18)
+        own = dict(key="emp_antony", treasury=550, armies=[army],
+                   force_management={"candidates": [candidate]})
+        orders = [dict(type="appoint_general", cqi=18, candidate_index=0)]
+        valid, rejected = validate_orders(orders, {"our_faction": own})
+        self.assertFalse(rejected)
+        self.assertEqual(valid[0]["cost"], 550)
+        for flag in ("is_faction_leader", "is_besieging", "is_navy"):
+            army[flag] = True
+            self.assertFalse(validate_orders(orders, {"our_faction": own})[0])
+            del army[flag]
+        own["treasury"] = 549
+        self.assertFalse(validate_orders(orders, {"our_faction": own})[0])
+
     def test_fresh_campaign_launch(self):
         from campaign_data.launcher import app, profiles
         raw = app._profile_template("vanilla-codex")

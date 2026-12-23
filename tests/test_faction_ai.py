@@ -883,6 +883,7 @@ class TestRunTurn(unittest.TestCase):
             state_path.write_text(json.dumps(_sample_state()), encoding="utf-8")
 
             preview = rt.run_faction_turn(
+                faction_key="mk_fact_scotland",
                 state_file=state_path,
                 memory_file=mem_path,
                 no_ai=True,
@@ -899,6 +900,7 @@ class TestRunTurn(unittest.TestCase):
             )
             with mock.patch.object(pl, "send_codex_message", return_value=ai_reply):
                 res = rt.run_faction_turn(
+                    faction_key="mk_fact_scotland",
                     agent="codex",
                     state_file=state_path,
                     memory_file=mem_path,
@@ -914,7 +916,7 @@ class TestRunTurn(unittest.TestCase):
         initial = _sample_state()
         after = _sample_state()
         after["factions"][0]["characters"][0].update(x=140, y=611, movement_percent=100)
-        snapshots = [(state, br.build_briefing(state, cfg.FACTION_KEY), True) for state in (initial, after)]
+        snapshots = [(state, br.build_briefing(state, "mk_fact_scotland"), True) for state in (initial, after)]
         plan = {"orders": [{"type": "attack_settlement", "cqi": 38, "target_region_key": "att_reg_eboracum"}]}
         ack = {"status": "executed", "actions": [{"type": "attack", "ok": True, "index": 1}]}
         audit = mock.Mock()
@@ -930,12 +932,12 @@ class TestRunTurn(unittest.TestCase):
                 mock.patch.object(rt.TurnSession, "plan_prompt", return_value={"plan": plan}) as planner,
                 mock.patch.object(rt, "submit_batches", side_effect=submit),
             ):
-                out = rt.run_faction_turn(memory_file=memory_file, execute=True, refresh_state=True,
+                out = rt.run_faction_turn(faction_key="mk_fact_scotland", memory_file=memory_file, execute=True, refresh_state=True,
                                           mid_turn=True, max_steps=1, strategic_review=False, audit=audit)
             planner.assert_called_once()
             self.assertTrue(out["step_limit_reached"])
             self.assertIn("post_combat_or_siege", out["followup_triggers_at_limit"])
-            fact, = mem.load_memory(memory_file, cfg.FACTION_KEY)["combat_history"]
+            fact, = mem.load_memory(memory_file, "mk_fact_scotland")["combat_history"]
             self.assertEqual(fact["owner_after"], "mk_fact_england")
             self.assertTrue(fact["moved_closer"])
             self.assertFalse(fact["captured"])
@@ -960,12 +962,12 @@ class TestRunTurn(unittest.TestCase):
                                    "attacker_battle_result": "VICTORY"}},
         ]
         order = {"type": "attack_army", "cqi": 38, "target_cqi": 46}
-        before_brief, after_brief = [br.build_briefing(state, cfg.FACTION_KEY) for state in (initial, after)]
+        before_brief, after_brief = [br.build_briefing(state, "mk_fact_scotland") for state in (initial, after)]
         fact, = combat.observe_attacks([order], {38}, initial, after, before_brief, after_brief)
         self.assertEqual(fact["battle_result"], "defeat")
         self.assertEqual(fact["avg_strength_pct_before_after"], [95.0, 29.0])
         self.assertEqual(combat.observe_attacks([order], set(), initial, after, before_brief, after_brief), [])
-        memory = mem.apply_memory_update(mem.default_memory(cfg.FACTION_KEY), None, turn=4, combat_updates=[fact])
+        memory = mem.apply_memory_update(mem.default_memory("mk_fact_scotland"), None, turn=4, combat_updates=[fact])
         self.assertEqual(mem.memory_for_prompt(memory)["combat_history"], [fact])
         mem.sync_memory_for_turn(memory, 4)
         self.assertEqual(memory["combat_history"], [])
@@ -974,7 +976,7 @@ class TestRunTurn(unittest.TestCase):
     def test_delayed_capture_resolves_latest_target_without_inventing_battle(self) -> None:
         state = _sample_state()
         state["turn"] = 6
-        owner = cfg.FACTION_KEY
+        owner = "mk_fact_scotland"
         target = "att_reg_eboracum"
         next(r for r in state["regions"] if r["key"] == target)["owner"] = owner
         memory = mem.default_memory(owner)
@@ -2867,6 +2869,7 @@ class TestSmartCampaignFeatures(unittest.TestCase):
         ):
             path = Path(folder)
             out = wt.watch_turns(
+                faction_key="mk_fact_scotland",
                 max_turns=2,
                 continue_on_error=True,
                 lock_native_diplomacy=False,
@@ -2910,7 +2913,7 @@ class TestSmartCampaignFeatures(unittest.TestCase):
     def test_either_court_can_negotiate_past_planning_limit_before_orders(self) -> None:
         from ai_agent.faction_ai import diplomatic_chat
 
-        scotland = cfg.FACTION_KEY
+        scotland = "mk_fact_scotland"
         wales = "mk_fact_wales"
         settings = {
             scotland: cfg.AISettings("agy", "scotland-test-model", "low"),
@@ -3126,6 +3129,7 @@ class TestSmartCampaignFeatures(unittest.TestCase):
 
         with mock.patch.object(wt, "handle_pending_diplomacy_request", side_effect=lambda **_kw: rpc_polls.__setitem__("n", rpc_polls["n"] + 1)):
             out = wt.watch_turns(
+                faction_key="mk_fact_scotland",
                 agent="agy",
                 once=True,
                 interactive=True,
@@ -3357,7 +3361,7 @@ class TestSmartCampaignFeatures(unittest.TestCase):
             state_file.write_text(json.dumps({**_sample_state(), "turn": 1}), encoding="utf-8")
             mem.save_memory(memory_file, later)
             with mock.patch.object(rt, "build_briefing", wraps=br.build_briefing) as build:
-                out = rt.run_faction_turn(no_ai=True, state_file=state_file, memory_file=memory_file)
+                out = rt.run_faction_turn(faction_key="mk_fact_scotland", no_ai=True, state_file=state_file, memory_file=memory_file)
 
         self.assertEqual(build.call_args.kwargs["locked_slots"], {})
         first_turn = {key: out["memory"][key] for key in mem.default_memory(faction_key)}
@@ -4518,6 +4522,7 @@ class TestSmartCampaignFeatures(unittest.TestCase):
                 mock.patch.object(rt, "_probe_force_management", return_value=None),
             ):
                 out = rt.run_faction_turn(
+                    faction_key="mk_fact_scotland",
                     agent="codex",
                     state_file=sp,
                     memory_file=mp,
@@ -4640,6 +4645,7 @@ class TestSmartCampaignFeatures(unittest.TestCase):
                 mock.patch.object(rt, "read_move_positions", return_value=({}, None)),
             ):
                 out = rt.run_faction_turn(
+                    faction_key="mk_fact_scotland",
                     agent="codex",
                     state_file=sp,
                     memory_file=mp,
@@ -4742,18 +4748,18 @@ class TestSmartCampaignFeatures(unittest.TestCase):
             sp = td_path / "state.json"
             mp = td_path / "memory.json"
             sp.write_text(json.dumps(st), encoding="utf-8")
-            default_war = rt.run_faction_turn(state_file=sp, memory_file=mp, no_ai=True)
+            default_war = rt.run_faction_turn(faction_key="mk_fact_scotland", state_file=sp, memory_file=mp, no_ai=True)
             self.assertEqual(default_war["thinking"], cfg.THINKING)
             self.assertEqual(default_war["model"], cfg.MODEL)
             with mock.patch.object(cfg, "WAR_THINKING", "medium"), mock.patch.object(cfg, "WAR_MODEL", "gemini-3.8-flash-medium"):
-                war_out = rt.run_faction_turn(state_file=sp, memory_file=mp, no_ai=True)
+                war_out = rt.run_faction_turn(faction_key="mk_fact_scotland", state_file=sp, memory_file=mp, no_ai=True)
                 self.assertEqual(war_out["thinking"], "medium")
                 self.assertEqual(war_out["model"], "gemini-3.8-flash-medium")
                 st_peace = copy.deepcopy(st)
                 st_peace["factions"][0]["at_war_with"] = []
                 st_peace["factions"][1]["at_war_with"] = []
                 sp.write_text(json.dumps(st_peace), encoding="utf-8")
-                peace_out = rt.run_faction_turn(state_file=sp, memory_file=mp, no_ai=True)
+                peace_out = rt.run_faction_turn(faction_key="mk_fact_scotland", state_file=sp, memory_file=mp, no_ai=True)
                 self.assertEqual(peace_out["thinking"], cfg.THINKING)
                 self.assertEqual(peace_out["model"], cfg.MODEL)
 
@@ -6396,7 +6402,7 @@ class TestCompassInitiativeAndPrewarm(unittest.TestCase):
     def test_parallel_fanout_cache_hit_and_invalidation(self) -> None:
         from ai_agent.faction_ai import diplomatic_chat
 
-        scotland = cfg.FACTION_KEY
+        scotland = "mk_fact_scotland"
         wales = "mk_fact_wales"
         france = "mk_fact_france"
 

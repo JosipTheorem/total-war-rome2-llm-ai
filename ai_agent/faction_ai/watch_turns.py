@@ -1844,7 +1844,7 @@ def watch_turns(
     observing_deals = False
 
     def observe_native_deals() -> bool:
-        # ROME II publishes settled offers without locking outgoing diplomacy.
+        # Defer incoming offers without locking outgoing diplomacy.
         command = sw_write.build_command(
             [{"type": "enable_diplomacy_hook", "faction_keys": list(profiles)}],
             command_id=sw_write.make_command_id("watch_observe_dip"),
@@ -2500,7 +2500,7 @@ def watch_turns(
         elif (primary_faction.startswith(config.ROME2_FACTION_PREFIXES)
               and arm_fn is arm_faction_hold and pop_offers_fn is None and not dry_run):
             observing_deals = observe_native_deals()
-            _log(f"Native negotiation reports enabled={observing_deals}")
+            _log(f"Native AI offer deferral enabled={observing_deals}")
 
         if hook_active:
             def _after_pipe_reply(_offer: dict[str, Any], resp: dict[str, Any]) -> None:
