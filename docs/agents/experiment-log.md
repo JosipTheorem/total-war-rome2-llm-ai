@@ -712,3 +712,28 @@ Aedui and end turn, T2 slot empty and queue clear, olive and port intact.
 failure. Lua parsed in 5.1. Separate experimental attempt to cancel the
 Aedui/Carnutes alliance timed out and the process exited. Restored 153241,
 eight original files matched again.
+
+## 2026-12-23 | Established treaties and packaged build checks
+
+Backup 153747, packaged worker, Arverni T1. Clean watch stop and release.
+Both Aedui and Carnutes reported a military alliance, soft access, peace
+and 2000 each. Sending the already active alliance to the negotiation term
+builder in an experimental mode again timed out and exited the game even
+with the negotiation listener off. Restored all eight original files and
+compared contents. Do not retry that path. Cancellation is disabled.
+Restricted the DLL to court and AI negotiation modes. Added bilateral Lua
+checks against stale terms plus a Python rejection for cancellation orders.
+Mutual access requires both directions to start at zero.
+
+Rebuilt v0.1.2 ZIP, 31296529 bytes, SHA-256
+b5ca8f3c584d7a97b05baef401907b6c9e870fb615c27afac58ea09577634c67.
+CRC, packaged executable, embedded module and three Lua inputs verified.
+
+Final packaged run 154052. Armed and released Aedui. The Lua adapter rejected
+an already active Carnutes alliance, confirmed unchanged on both sides.
+Aedui paid Sequani 123 for access. Both directions changed from 0 to -1.
+Replay returned already active. Final balances 1877, 2000, 2123 for Aedui,
+Carnutes, Sequani respectively. Closed only the disposable game, restored
+154052, eight original files identical. Reinstalled packaged bridge with
+normal application paths, all six worker checks passed. 256 offline tests
+passed in 65.433 seconds. Lua 5.1 compile passed.

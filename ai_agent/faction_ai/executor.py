@@ -667,6 +667,9 @@ def validate_orders(
                     }
                 )
             elif otype == "break_treaty":
+                if str(own_key).startswith(config.ROME2_FACTION_PREFIXES):
+                    rejected.append({"order": order, "reason": "ROME II treaty cancellation unavailable"})
+                    continue
                 treaty_tok = str(order.get("treaty") or "").strip().lower()
                 lua_type = _BREAK_TREATY_ACTIONS.get(treaty_tok)
                 if not lua_type:

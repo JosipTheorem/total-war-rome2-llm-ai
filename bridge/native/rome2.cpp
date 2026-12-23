@@ -573,6 +573,7 @@ extern "C" __declspec(dllexport) int negotiate(void* L) {
         auto str=reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0);
         auto term=str(L,4,nullptr), amount=str(L,5,nullptr), mode=str(L,6,nullptr);
         if (!model || !a || !b || a==b || !term || !amount || !mode ||
+            (strcmp(mode,"court") && strcmp(mode,"ai")) ||
             read<unsigned char>(a+0x730) || read<unsigned char>(b+0x730) ||
             read<uintptr_t>(model+0x1bd4)) return 0;
         int gold=atoi(amount);

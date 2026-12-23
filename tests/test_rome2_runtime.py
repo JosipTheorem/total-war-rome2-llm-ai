@@ -26,6 +26,10 @@ class Rome2RuntimeTests(unittest.TestCase):
         view = {"our_faction": {"key": "emp_antony", "treasury": 123},
                 "player_faction_key": "emp_octavian",
                 "notable_factions": [{"key": k} for k in ("emp_egypt", "emp_octavian")]}
+        cancel = dict(type="break_treaty", target_faction_key="emp_egypt", treaty="military_alliance")
+        valid, rejected = validate_orders([cancel], view)
+        self.assertFalse(valid)
+        self.assertIn("cancellation unavailable", rejected[0]["reason"])
         order = dict(type="propose_deal", target_faction_key="emp_egypt", offer_gold=123)
         for term in ("payments", "non_aggression_pact", "defensive_alliance", "military_alliance", "military_access"):
             valid, rejected = validate_orders([dict(order, actions=[term])], view)

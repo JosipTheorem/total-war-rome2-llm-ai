@@ -323,7 +323,14 @@ function M.propose_deal(model,a,b,spec,offer,demand,consent)
         or a:trade_route_limit_reached() or b:trade_route_limit_reached()) then
         return false,"no available trade route"
     end
-    if term and active(a,b,term) then return false,"already active" end
+    -- An established treaty can select the game's cancellation path.
+    -- Check both parties here, even if the earlier Python snapshot was clear.
+    if term and (active(a,b,term) or active(b,a,term)) then return false,"already active" end
+    if term=="military_access" then
+        if not access then return false,"cannot check military access" end
+        local ab,ba=access(a,b)
+        if ab~=0 or ba~=0 then return false,"requires no existing access in either direction" end
+    end
     if type(b:faction_attitudes()[a:name()])~="number" then return false,"no diplomatic contact" end
     local aa,bb=a:treasury(),b:treasury()
     local gold=demand-offer
