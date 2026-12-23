@@ -762,3 +762,33 @@ ATTILA terrain provides routing and embarkation. ROME II returned unsupported
 repeatedly during this run. ATTILA finance reads recurring income and expenses,
 which tax_income alone cannot supply. Its checkpoint is an opt-in fixed Aksum
 experiment, outside the rival gameplay loop. Save persistence still matters.
+
+## 2026-12-23 | Gaul, movement and delivery accounting
+
+Fresh main_gaul backup 161709, Luna Low Arverni and Suebi 12/12 to T7.
+The test harness dismissed an Allobroges war notice after the writer
+could not find a decline button. Observer made peace. Suebi 128 went
+from (403,266) T2 to (363,238) T7, still short of Vesontio. Several
+move acknowledgements led to stuck_move replans. Native listener stopped,
+one writer, pending_count 0. Python reported WinError 32 removing a Codex
+temporary output after completion. Avoid launching a next-rotation strategic
+review at the end of bounded blocks.
+
+Direct T7 writer probes on 128, 12 cards, 1583 gold, movement_percent
+100 throughout. March then default matched. Camp, ambush and land raid
+acknowledged but remained default. Require writer readback and disable
+ATTILA action-point restoration on this path. Restored all nine hashes.
+
+Stock pathfinding.ppd v1 has an indexed region list followed by dimensions
+and eight bytes per tile. Static class zero matched 173/173 Rome, 52/52
+Gaul and 187/187 Augustus settlement coordinates. Read stock classes into
+the Python terrain grid, leaving unknown ground types unset. Augustus T1
+Antony prompt included a tactical legend. This does not implement ground
+types, climate or live edge barriers. Lua 5.1 simulated split delivery over
+ten phase callbacks, ledger serialization and late completion on the next
+turn. Two units charged once each. No charge for foreign or expired rows.
+
+First broad offline run had seven legacy errors/failures due to missing
+ATTILA test DLL. Direct x86 compilation in this checkout, no batch file.
+Second run 322 tests, one absent fixture skipped and one ATTILA real-root
+dry-run refusal for an unrecognized installed DLL. Left ATTILA untouched.

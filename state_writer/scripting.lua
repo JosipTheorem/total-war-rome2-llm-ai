@@ -2025,7 +2025,7 @@ local function run_single_action(cm, model, world, action)
             local ap_restored = false
             -- Leaving a prior-turn stationary stance (MUSTER/RAIDING/SET_CAMP/AMBUSH) into DEFAULT
             -- restores action points in Attila's UI when the army has not acted this turn.
-            if ok_p and action.stance_key == "MILITARY_FORCE_ACTIVE_STANCE_TYPE_DEFAULT"
+            if ok_p and not LLM_BRIDGE and action.stance_key == "MILITARY_FORCE_ACTIVE_STANCE_TYPE_DEFAULT"
                 and action.restore_ap ~= false then
                 local prev_st = ch_before.stance
                 local ok_tn, tnum_now = pcall(model.turn_number, model)
@@ -4223,6 +4223,15 @@ local function run_single_action(cm, model, world, action)
         end
     end
 
+    local verified_stance
+    if ok_call and LLM_BRIDGE and action.type == "force_character_force_into_stance" then
+        verified_stance = snapshot_character(model, cqi)
+        local observed = verified_stance and verified_stance.stance
+        if observed ~= action.stance_key then
+            ok_call = false
+            detail = "stance unconfirmed: requested " .. action.stance_key .. ", observed " .. tostring(observed)
+        end
+    end
     res.ok = ok_call
     res.message = detail
     if ok_call == true then
@@ -4247,7 +4256,7 @@ local function run_single_action(cm, model, world, action)
     end
 
     local fac_after = fkey and snapshot_faction(world, fkey, war_target) or nil
-    local ch_after = cqi and snapshot_character(model, cqi) or nil
+    local ch_after = verified_stance or (cqi and snapshot_character(model, cqi) or nil)
     local slot_after = action.region_key and snapshot_slot(world, action.region_key, action.slot_index, action.slot_name) or nil
     res.after = {
         faction = fac_after,

@@ -32,7 +32,7 @@ def run(folder, keys, prior=None, *, llm_construction=False):
     global PLAYER
     launch = json.loads((ipc_dir() / "last_launch.json").read_text())
     fresh = NEW_CAMPAIGNS.get(launch.get("new_campaign"))
-    if launch["clean_exit"] or (not fresh and launch["save"] != "llm_test_Arverni_test.save"):
+    if launch["clean_exit"] or (not fresh and not re.fullmatch(r"llm_test_Arverni_test(?:_[0-9]+)?[.]save", launch["save"] or "")):
         raise RuntimeError("requires disposable Arverni or a fresh launcher campaign")
     PLAYER = fresh[1] if fresh else "rom_arverni"
     folder.mkdir(parents=True, exist_ok=False)

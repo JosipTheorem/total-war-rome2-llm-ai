@@ -509,7 +509,8 @@ local function settle_recruits()
     local model = gi():model()
     for id, pending in pairs(b.recruit_pending) do
         local ch = model:character_for_command_queue_index(id)
-        if ch and ch:has_military_force() and ch:faction():name() == pending.faction then
+        if model:turn_number() <= pending.turn + 1 and ch and ch:has_military_force()
+            and ch:faction():name() == pending.faction then
             for key, row in pairs(pending.units) do
                 local n = math.min(row.quantity, unit_count(ch, key) - row.before)
                 while row.billed < n do

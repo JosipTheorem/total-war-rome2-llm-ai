@@ -12,6 +12,18 @@ from game_controler import launch_rome2 as launch, rome2_paths
 
 
 class Rome2RuntimeTests(unittest.TestCase):
+    def test_existing_disposable_is_never_overwritten_or_loaded_directly(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(launch, "save_dir", return_value=Path(tmp)):
+            original = Path(tmp) / "Rome.save"
+            previous = Path(tmp) / "llm_test_Rome.save"
+            original.write_bytes(b"first")
+            previous.write_bytes(b"later")
+            for source in (original, previous):
+                copy = Path(tmp) / launch.make_disposable_save(source.name)
+                self.assertNotIn(copy, (original, previous))
+                self.assertEqual(copy.read_bytes(), source.read_bytes())
+            self.assertEqual(previous.read_bytes(), b"later")
+
     def test_rome_demolition_uses_queued_project(self):
         from ai_agent.faction_ai.executor import build_state_writer_batches
         order = dict(type="dismantle_building", region_key="rom_italia_samnium",
@@ -297,3 +309,21 @@ class Rome2OrdersTests(unittest.TestCase):
             self.assertIn(f'["main_{name}"]={{', lua)
         for prefix in ("gaul", "pun", "pel", "3c", "emp", "inv"):
             self.assertRegex(lua, rf'\["{prefix}_\w+"\]="\w+"')
+
+class Rome2PathfindingTests(unittest.TestCase):
+    def test_static_classes_and_truncated_tiles(self):
+        import struct
+        from ai_agent.faction_ai.terrain_map import parse_rome2_pathfinding
+
+        data = (b"\x89PPD\r\n\x1a\n" + struct.pack("<III", 1, 1, 3) + b"abc" +
+                struct.pack("<HH", 2, 2) +
+                b"".join(struct.pack("<6xH", value << 12) for value in (0, 1, 2, 6)))
+        grid = parse_rome2_pathfinding(data)
+        self.assertTrue(grid.is_land_passable(0, 0))
+        self.assertTrue(grid.is_open_sea(1, 0))
+        self.assertEqual(grid.classify(0, 1), "#")
+        self.assertFalse(grid.is_land_passable(1, 1))
+        self.assertFalse(grid.is_open_sea(1, 1))
+        for bad in (b"", data[:-1], data[:12], b"bad" + data[3:]):
+            with self.assertRaises(ValueError):
+                parse_rome2_pathfinding(bad)

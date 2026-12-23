@@ -183,11 +183,24 @@ def make_disposable_save(save_name: str) -> str:
     src = save_dir() / save_name
     if not src.is_file():
         raise FileNotFoundError(src)
-    if save_name.startswith(DISPOSABLE_PREFIX):
-        return save_name
-    disposable = DISPOSABLE_PREFIX + save_name.replace(" ", "_")
-    shutil.copy2(src, save_dir() / disposable)
-    return disposable
+    # Previous test saves may contain progress worth keeping. Reserve the
+    # destination exclusively, even when the selected save itself is a copy.
+    stem = Path(save_name).stem.removeprefix(DISPOSABLE_PREFIX).replace(" ", "_")
+    for number in range(10000):
+        suffix = f"_{number}" if number else ""
+        dest = save_dir() / f"{DISPOSABLE_PREFIX}{stem}{suffix}.save"
+        try:
+            output = dest.open("xb")
+        except FileExistsError:
+            continue
+        try:
+            with output, src.open("rb") as source:
+                shutil.copyfileobj(source, output)
+        except Exception:
+            dest.unlink(missing_ok=True)
+            raise
+        return dest.name
+    raise FileExistsError("No unused disposable save name")
 
 
 def read_new_lines(path: Path, start: int) -> list[str]:

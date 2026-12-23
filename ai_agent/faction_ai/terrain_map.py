@@ -5,6 +5,7 @@ from __future__ import annotations
 import array
 from dataclasses import dataclass
 import hashlib
+from functools import lru_cache
 import heapq
 import math
 import os
@@ -313,6 +314,52 @@ def cache_path_for_state(
     return cache_dir / f"terrain_{safe_camp}_{sig}.twmap"
 
 
+def parse_rome2_pathfinding(data: bytes) -> TerrainMap:
+    """Read static PPD v1 movement classes. Ground types and dynamic obstacles are unknown."""
+    if len(data) < 16 or data[:12] != b"\x89PPD\r\n\x1a\n\x01\0\0\0":
+        raise ValueError("Unsupported ROME II pathfinding header")
+    regions = struct.unpack_from("<I", data, 12)[0]
+    offset = 16
+    if not 0 < regions <= 4096:
+        raise ValueError("Invalid pathfinding region count")
+    for _ in range(regions):
+        if offset + 4 > len(data):
+            raise ValueError("Truncated pathfinding index")
+        length = struct.unpack_from("<I", data, offset)[0]
+        if not 0 < length <= 512:
+            raise ValueError("Invalid region key length")
+        offset += 4 + length
+    if offset + 4 > len(data):
+        raise ValueError("Missing pathfinding dimensions")
+    width, height = struct.unpack_from("<HH", data, offset)
+    offset += 4
+    end = offset + width * height * 8
+    if not (0 < width <= 4096 and 0 < height <= 4096) or end > len(data):
+        raise ValueError("Invalid pathfinding tile array")
+    # The six directional bytes precede the little-endian flags.
+    # Do not assign ATTILA climate or forest types to ROME II tiles.
+    classes = [build_raw_tile(cgt=31, pf_class=i, land_passable=i == 0, is_sea=i == 1) for i in range(16)]
+    tiles = array.array("H", (classes[b >> 4] for b in data[offset + 7:end:8]))
+    return TerrainMap(width, height, tiles, pf_width=width, pf_height=height)
+
+
+@lru_cache(maxsize=3)
+def _rome2_grid(pack: Path, modified_ns: int, campaign: str) -> TerrainMap:
+    from tools.rome2_pack import read_pack_index
+
+    directory = "main_rome_map" if campaign == "main_rome" else campaign
+    path = f"campaign_maps/{directory}/pathfinding.ppd"
+    entry = next((e for e in read_pack_index(pack).entries if e.path == path), None)
+    if entry is None or entry.size > 64 * 1024 * 1024:
+        raise ValueError("Missing or oversized pathfinding data")
+    with pack.open("rb") as stream:
+        stream.seek(entry.offset)
+        grid = parse_rome2_pathfinding(stream.read(entry.size))
+    grid.source_path = path
+    return grid
+
+
+
 def load_or_probe_terrain_map(
     state: dict[str, Any],
     *,
@@ -328,6 +375,20 @@ def load_or_probe_terrain_map(
             return load_terrain_bin(cache_path)
         except Exception:  # noqa: BLE001
             pass
+
+    campaign = state.get("campaign_name")
+    if probe_fn is None and campaign in ("main_rome", "main_gaul", "main_emperor"):
+        pack = default_game_root() / "data" / "data_rome2.pack"
+        try:
+            grid = _rome2_grid(pack, pack.stat().st_mtime_ns, campaign)
+            # Refuse a stock grid when the campaign's settlements contradict it.
+            for region in state.get("regions") or []:
+                x, y = region.get("x"), region.get("y")
+                if isinstance(x, int) and isinstance(y, int) and not grid.is_land_passable(x, y):
+                    return None
+            return grid
+        except (OSError, ValueError, struct.error):
+            return None
 
     if not refresh_state and probe_fn is None:
         return None

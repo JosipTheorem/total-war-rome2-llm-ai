@@ -3742,6 +3742,9 @@ def watch_turns(
                 if (
                     run_turn_fn is run_faction_turn
                     and config.STRATEGIC_PLAN_ASYNC
+                    # A bounded run has no next review for a court once its
+                    # final rotation starts. Avoid orphaning a CLI on exit.
+                    and (target_turns is None or len(handled_turns) + len(profiles) <= target_turns)
                     and not (stop_event is not None and stop_event.is_set())
                     and not (pause_event is not None and pause_event.is_set())
                     and not popup_after
