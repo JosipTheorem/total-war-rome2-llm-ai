@@ -583,7 +583,7 @@ class SessionWorker:
         profile = self._prune_dead_factions(profile, state)
         player = profiles.validate_roster(profile, state)
         profile = replace(profile, campaign_folder=state.get("campaign_name") or profile.campaign_folder,
-                          construction="native", lock_native_diplomacy=False, fast_policy_diplomacy=False)
+                          lock_native_diplomacy=False, fast_policy_diplomacy=False)
         self._bind_campaign_memory(profile, state)
         with self.lock:
             self.profile = profile
@@ -802,7 +802,7 @@ class SessionWorker:
                 on_audit_fn=record_audit,
                 include_faction_lore=profile.include_faction_lore, game_root=profile.game_root,
                 turn_planning=profile.turn_planning, directed_movement=profile.directed_movement,
-                native_construction=True,
+                native_construction=profile.construction == "native",
                 parallel_fanout=profile.parallel_fanout, max_steps=profile.max_steps,
                 debug_reasons=profile.debug_order_reasons,
             )

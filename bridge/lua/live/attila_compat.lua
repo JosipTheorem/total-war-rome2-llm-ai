@@ -165,6 +165,12 @@ end
 
 local POLYFILLS = {
     military_force = {
+        active_stance = function(mf)
+            local native = rawget(_G, "STATE_WRITER_NATIVE_MOCK")
+            if native and native.army_stance and mf:has_general() then
+                return native.army_stance(mf:general_character())
+            end
+        end,
         -- ROME II forces have no cqi; use the general's cqi (unique, and what commands address anyway).
         command_queue_index = function(mf)
             local ok, gen = pcall(function() return mf:general_character() end)

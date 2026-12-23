@@ -7,8 +7,13 @@ local M = {}
 local dir = LLM_BRIDGE.dir .. "/lua/"
 local json = dofile(dir .. "json.lua")
 local loaded, dll = pcall(dofile, dir .. "native_path.lua")
-local health, project, army
+local health, project, army, siege, attack, recruit
 if loaded and type(dll) == "string" and dll:match("^rome2_%x+%.dll$") and package and package.loadlib then
+    M.army_stance = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "army_stance")
+    M.commanders = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "commanders")
+    recruit = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "recruit_land")
+    attack = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "attack_garrison")
+    siege = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "siege_order")
     army = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "army_order")
     project = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "slot_project")
     health = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "building_health")
@@ -38,7 +43,7 @@ local UNSUPPORTED = "not supported on ROME II yet (no Lua API; native port pendi
 local function gi() return LLM_BRIDGE and LLM_BRIDGE.game_interface end
 
 function M.version()
-    return true, { status = "ok", game = "rome2", backend = "lua-stand-in",
+    return true, { status = "ok", game = "rome2", backend = health and "rome2-x86" or "lua-stand-in",
                    build = "empire.retail.dll 2026-04-02", note = "native features partially emulated" }
 end
 
@@ -156,6 +161,21 @@ local function local_units(f, r)
 end
 
 local function pool(ch)
+    if recruit and not ch:faction():is_human() and ch:has_region() and ch:has_military_force()
+        and not ch:character_type("colonel") and ch:military_force():is_army()
+        and ch:military_force():unit_list():num_items() < 20 and not ch:is_besieging() then
+        local data = recruit(ch, ch:region())
+        if data then
+            local options = {}
+            for key, cost, flags in data:gmatch("([^:,]+):(%d+):(%d+),") do
+                -- The writer enters muster immediately before submission.
+                if flags == "0" or flags == "16384" then
+                    options[#options+1] = {key=key, cost=tonumber(cost), flags=0, instant=false, native=true}
+                end
+            end
+            return options
+        end
+    end
     if not ch:in_settlement() or ch:character_type("colonel") or not ch:has_region()
         or not ch:has_military_force() or not ch:military_force():is_army()
         or ch:military_force():unit_list():num_items() >= 20 then return {} end
@@ -363,8 +383,10 @@ local function watch_deliveries()
 end
 
 function M.recruit_unit(model, ch, unit_key)
-    local f, cost = ch:faction(), nil
-    for _, entry in ipairs(pool(ch)) do if entry.key == unit_key then cost = entry.cost end end
+    local f, cost, native = ch:faction(), nil, false
+    for _, entry in ipairs(pool(ch)) do
+        if entry.key == unit_key then cost, native = entry.cost, entry.native end
+    end
     if not cost then return false, "unit unavailable in local recruitment pool" end
     local b = LLM_BRIDGE
     if b.recruit_turn ~= model:turn_number() then b.recruit_turn, b.recruits = model:turn_number(), {} end
@@ -377,6 +399,15 @@ function M.recruit_unit(model, ch, unit_key)
     if available(f) < cost then return false, "insufficient recruitment budget" end
     if (b.recruits[id] or 0) + pending.count >= 3 then return false, "three recruits per army this turn" end
     if ch:military_force():unit_list():num_items() + pending.count >= 20 then return false, "army full" end
+    if native then
+        local before = f:treasury()
+        local result, queued = recruit(ch, ch:region(), unit_key)
+        if not result then return false, "engine refused native recruitment" end
+        b.recruits[id] = (b.recruits[id] or 0) + 1
+        local spent = before - f:treasury()
+        if spent ~= cost then return false, "queue changed but treasury mismatch, refresh before retrying" end
+        return true, "native recruit " .. unit_key .. " cost=" .. spent .. " province queue=" .. queued
+    end
     local address = cm:rome2_settlement_address(ch:region():name())
     if not address then return false, "missing settlement address" end
     local row = pending.units[unit_key] or { before = unit_count(ch, unit_key), quantity = 0, cost = cost }
@@ -392,9 +423,33 @@ function M.recruit_unit(model, ch, unit_key)
     return true, "ROME II settlement grant queued " .. unit_key .. " cost on delivery=" .. cost
 end
 
--- ROME II exposes siege presence but no equipment/assault eligibility getter.
+local function siege_action(model, ch, op)
+    if not siege or not ch:is_besieging() then return false, "not besieging or native query unavailable" end
+    if op ~= "probe" and ch:faction():is_human() then return false, "AI armies only" end
+    local queued, completed, state, keys, turns = siege(model, ch, op)
+    if not queued then return false, "siege order unavailable" end
+    local result = {has_siege=true, queued_count=queued, completed_count=completed,
+        turns_besieged=turns, pre_battle_state=state, available=json.array()}
+    for key in keys:gmatch("[^,]+") do result.available[#result.available+1] = key end
+    if op == "maintain" then
+        result.maintained, result.after_state = ch:is_besieging(), state
+    elseif op == "assault" then
+        if state == 0 or state == 12 then return false, "assault not confirmed" end
+        result.assault_initiated = true
+    elseif op ~= "probe" then result.added_count = 1 end
+    return true, json.encode(result)
+end
+
+function M.build_siege_equipment(model, ch, spec)
+    if spec == "probe" or spec == "maintain" or spec == "assault" then return false, "invalid item" end
+    return siege_action(model, ch, spec)
+end
+function M.maintain_siege(model, ch) return siege_action(model, ch, "maintain") end
+function M.initiate_siege_assault(model, ch) return siege_action(model, ch, "assault") end
+
 function M.probe_siege(model, object, kind)
     if kind == "character" then
+        if siege and object:is_besieging() then return siege_action(model, object, "probe") end
         return true, json.encode({ has_siege = object:is_besieging() })
     elseif kind == "garrison" then
         return true, json.encode({ has_siege = object:is_under_siege() })
@@ -492,7 +547,7 @@ local function army_order(model, action, ch, target, ...)
             or target:faction():name() ~= ch:faction():name() then return false, "invalid receiving army" end
         local dx = ch:logical_position_x() - target:logical_position_x()
         local dy = ch:logical_position_y() - target:logical_position_y()
-        if dx*dx + dy*dy > 25 then return false, "armies too far apart" end
+        if dx*dx + dy*dy > 64 then return false, "armies too far apart" end
         roster = target:military_force():unit_list()
         anchor = roster:item_at(0)
     end
@@ -518,15 +573,12 @@ function M.attack_garrison(model, ch, gar)
     local f, r = ch:faction(), gar:region()
     if f:is_human() or not ch:has_military_force() or not gar:is_settlement()
         or not f:at_war_with(r:owning_faction()) then return false, "invalid settlement target" end
-    local address = cm:rome2_settlement_address(r:name())
-    if not address then return false, "unknown settlement" end
-    local who = "faction:" .. f:name() .. ",character_cqi:" .. ch:cqi()
-    local result = gi():attack(who, address, false)
-    return result ~= false, "settlement attack dispatched to " .. address
+    if not attack or not attack(model, ch, gar) then return false, "engine refused garrison attack" end
+    return true, "garrison attack accepted, verify siege or ownership on next read"
 end
 
 for _, name in ipairs({
-    "appoint_general", "build_siege_equipment", "initiate_siege_assault", "maintain_siege",
+    "appoint_general",
     "probe_terrain_map", "probe_negotiation",
     "probe_faction_finance", "save_experiment_checkpoint",
 }) do

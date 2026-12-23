@@ -229,7 +229,7 @@ def builtin_profile(preset: str = "custom") -> dict[str, Any]:
         "ai": asdict(config.AISettings(config.AGENT, config.MODEL, config.THINKING)),
         "factions": {key: asdict(ai) for key, ai in (OPTION1_AI if mk else config.FACTION_AI).items()},
         "imperial_mode": "auto" if mk else config.IMPERIAL_MODE,
-        "construction": "native",
+        "construction": "llm",
         "interactive": True,
         "auto_battle": None,
         "auto_diplomacy": None,

@@ -1678,12 +1678,22 @@ local function run_single_action(cm, model, world, action)
                 local lookup, resolved_fkey = resolve_char_lookup(action, ch_before)
                 toggle_movement_around_order(cm, action, lookup, resolved_fkey, true)
                 local queued = action.queued == true
-                local ok_a, ret = pcall(cm.attack, cm, lookup, target_lookup, queued)
+                local native = rawget(_G, "STATE_WRITER_NATIVE_MOCK")
+                local ok_a, ret, reason
+                if native and native.attack_garrison and action.target_region_key and not action.target_character_cqi then
+                    ok_a, ret, reason = pcall(function()
+                        local region = world:region_manager():region_by_key(action.target_region_key)
+                        local actor = model:character_for_command_queue_index(cqi)
+                        return native.attack_garrison(model, actor, region:garrison_residence())
+                    end)
+                else
+                    ok_a, ret = pcall(cm.attack, cm, lookup, target_lookup, queued)
+                end
                 toggle_movement_around_order(cm, action, lookup, resolved_fkey, false)
                 if not ok_a then
                     detail = "cm:attack error: " .. tostring(ret)
                 elseif ret == false then
-                    detail = "cm:attack returned false (check CurrentTurnFaction and movement suppression)"
+                    detail = reason or "cm:attack returned false (check CurrentTurnFaction and movement suppression)"
                 else
                     ok_call = true
                     detail = "target=" .. target_lookup .. " queued=" .. tostring(queued) .. " ret=" .. tostring(ret)

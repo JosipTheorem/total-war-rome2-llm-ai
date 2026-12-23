@@ -179,7 +179,7 @@ class Rome2OrdersTests(unittest.TestCase):
             prompt = build_turn_system_prompt("", rome2=True, native_construction=True, debug_reasons=debug)
             self.assertIn('"actions":["trade_agreement"]', prompt)
             self.assertIn('"type":"raise_army"', prompt)
-            self.assertNotIn('"type":"transfer_units"', prompt)
+            self.assertIn('"type":"transfer_units"', prompt)
             self.assertNotIn('"non_aggression_pact"', prompt)
         self.assertIn('"type":"transfer_units"', build_turn_system_prompt(""))
 

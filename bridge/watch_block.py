@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from bridge.client import ipc_dir, request
 from bridge import ui_actions as ui
-from game_controler.rome2_paths import save_dir
+from game_controler.rome2_paths import NEW_CAMPAIGNS, save_dir
 from ai_agent.faction_ai import watch_turns as wt
 
 PLAYER = "rom_arverni"
@@ -23,18 +23,23 @@ def snapshot(folder):
     wt.refresh_live_state()
     state = json.loads(wt.DEFAULT_STATE_FILE.read_text(encoding="utf-8"))
     if state["player_faction"] != PLAYER or not state["is_player_turn"]:
-        raise RuntimeError("expected Arverni observer turn")
+        raise RuntimeError("expected disposable observer turn")
     shutil.copy2(wt.DEFAULT_STATE_FILE, folder / f"turn_{state['turn']:03}.json")
     return state
 
 
 def run(folder, keys, prior=None, *, llm_construction=False):
+    global PLAYER
     launch = json.loads((ipc_dir() / "last_launch.json").read_text())
-    if launch["save"] != "llm_test_Arverni_test.save" or launch["clean_exit"]:
-        raise RuntimeError("requires launch_rome2.py --save Arverni_test.save")
+    fresh = NEW_CAMPAIGNS.get(launch.get("new_campaign"))
+    if launch["clean_exit"] or (not fresh and launch["save"] != "llm_test_Arverni_test.save"):
+        raise RuntimeError("requires disposable Arverni or a fresh launcher campaign")
+    PLAYER = fresh[1] if fresh else "rom_arverni"
     folder.mkdir(parents=True, exist_ok=False)
     os.environ["ATTILA_PROMPT_DUMP_DIR"] = str(folder / "prompts")
     state = snapshot(folder)
+    if fresh and state["campaign_name"] != fresh[0]:
+        raise RuntimeError("unexpected campaign")
     factions = {f["key"]: f for f in state["factions"]}
     if not keys or len(set(keys)) != len(keys) or any(factions[k].get("is_human") is not False for k in keys):
         raise ValueError("watch distinct AI factions only")

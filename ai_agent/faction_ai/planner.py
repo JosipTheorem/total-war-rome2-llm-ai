@@ -585,9 +585,7 @@ def _order_schema_text(
         else ""
     )
     if rome2:
-        unavailable = {"appoint_general", "transfer_units", "merge_units", "disband_unit",
-                       "maintain_siege", "build_siege_equipment", "break_treaty",
-                       "construct_building", "repair_building", "dismantle_building"}
+        unavailable = {"appoint_general", "break_treaty", "dismantle_building"}
         examples = [example.replace('"non_aggression_pact","trade_agreement"', '"trade_agreement"')
                     for example in examples if json.loads(example)["type"] not in unavailable]
     orders_block = ",\n    ".join(examples)
@@ -618,15 +616,17 @@ def _order_schema_text(
             "Gold can offset a mildly negative attitude. No payment to a human. Other treaties and cancellations are unavailable."
         )
         recruitment_and_siege = (
-            "- Recruit up to three listed local units per army per turn inside your own settlement. "
-            "Each delivered unit costs its listed price. Keep the army in town while recruiting.\n"
+            "- Recruit up to three listed local units per army per turn in a friendly province. "
+            "Use the listed prices. Keep the army stationary while recruiting.\n"
             "- Approach a distant target in short steps. Attack when nearby. Acknowledgement alone "
             "does not establish a siege. Check the next position and ownership before repeating."
         )
         roster_rule = (
             "- Raise an army only below the army cap at an eligible home settlement. "
             "The game assigns the general. Request up to three eligible local units. "
-            "Keep a garrison slot clear for a returning army."
+            "Keep a garrison slot clear for a returning army. Transfer non-commanders within 8 tiles. "
+            "Merge depleted matching units by index. Disband only surplus non-commanders. "
+            "During a siege, build available equipment or maintain the encirclement."
         )
     else:
         recruitment_and_siege = f"""- `recruit_unit`: up to {config.MAX_RECRUITS_PER_ARMY_PER_TURN} per army per turn from `recruit_options`, subject to the game queue (requires friendly owned region); sets `MUSTER` stance for queued recruits. Emit one order per unit and omit `hold`. Recruiting may follow `move_army` in a friendly region; attacks and `MARCH` are incompatible.

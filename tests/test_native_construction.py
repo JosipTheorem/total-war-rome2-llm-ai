@@ -156,9 +156,9 @@ class RunTurnTests(unittest.TestCase):
 class ProfileTests(unittest.TestCase):
     def test_default_old_profiles_and_validation(self) -> None:
         raw = profiles.builtin_profile("custom")
-        self.assertEqual(profiles.resolve_profile(raw).construction, "native")
+        self.assertEqual(profiles.resolve_profile(raw).construction, "llm")
         legacy = {k: v for k, v in raw.items() if k != "construction"}
-        self.assertEqual(profiles.resolve_profile(legacy).construction, "native")
+        self.assertEqual(profiles.resolve_profile(legacy).construction, "llm")
         self.assertEqual(profiles.resolve_profile({**raw, "construction": "native"}).construction, "native")
         with self.assertRaisesRegex(ValueError, "Construction"):
             profiles.resolve_profile({**raw, "construction": "governors"})

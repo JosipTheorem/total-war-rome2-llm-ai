@@ -582,3 +582,31 @@ with matching receiving keys. Disbanded one at index 1 in 105, 4 to 3,
 general and youths retained. Native2 involved Lua simulated panel actions
 in the observer harness. No physical input. 24 runtime and construction
 tests passed via unittest with tests on PYTHONPATH.
+
+### Siege, fresh Gaul and field recruitment
+
+T11 Epirus 125 and Liguria 298 had active sieges. Initial probe incorrectly
+read a pointer as completed count. Corrected to manager +0x38 before orders.
+Both 2 turns, 3 complete, queues 5/1. Liguria auto equipment queue 1 to 2,
+maintain retained siege state 12. Assault changed state to 1, independent
+reader observed active siege encounter 298 vs 293 at rom_cisalpina_insubria.
+No battle orders. After forced close the first restore raced process shutdown.
+Disposable Rome Cesar in Gaul.save PID 16012 exited before FirstTick as in
+earlier runs. Restored backups 20261222_203346 then 20261222_201937.
+
+Fresh main_gaul gaul_rome, PID 18280, backup 20261222_203507. Arverni 10
+outside town, four native options, flags 16384 then 0 after muster.
+Cel_Warriors native province queue 0 to 1, 2000 to 1685. gaulnative
+observer files T1/T2/T3 force size 9/9/10, Warriors 2/2/3. Two Luna Low
+courts completed 10 releases over T1–5. T3 Suebi settlement attack via
+garrison interface, T4 Vesontio owner gaul_suebi. Arverni storage upgrade
+visible T4. Multiple construction projects started. Watcher skipped queued
+recruits for missing muster readback. Added native stance getter for next
+session. Some trade requests failed. Live candidate lists included six
+Arverni choices at 425. Final observer timed out during diplomacy panel
+inspection with competing bridge probes. Declined Allobroges alliance
+and Ruteni pact via test harness, each demanding 1800. Observer T6
+confirmed. Game closed by resumption. Restored eight files from 203507.
+
+103 runtime, construction, launcher, web and staging tests passed. A prior
+253-test run including legacy faction tests had 2 failures and 10 errors.
