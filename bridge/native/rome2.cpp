@@ -343,16 +343,24 @@ extern "C" __declspec(dllexport) int attack_garrison(void* L) {
         auto model = object(base,L,1,"MODEL_SCRIPT_INTERFACE");
         auto ch = object(base,L,2,"CHARACTER_SCRIPT_INTERFACE");
         auto gar = object(base,L,3,"GARRISON_RESIDENCE_SCRIPT_INTERFACE");
-        if (!model || !ch || !gar) return 0;
+        auto target = gar ? 0 : object(base,L,3,"CHARACTER_SCRIPT_INTERFACE");
+        if (!model || !ch || (!gar && !target)) return 0;
         auto faction = read<uintptr_t>(read<uintptr_t>(ch+0x1dc));
-        if (!faction || !reinterpret_cast<bool(__thiscall*)(uintptr_t,uintptr_t)>(
+        if (!faction || read<unsigned char>(faction+0x730) || !reinterpret_cast<bool(__thiscall*)(uintptr_t,uintptr_t)>(
                 base+0x78ebb0)(model,faction)) return 0;
         uintptr_t actor[2]{};
         reinterpret_cast<void(__thiscall*)(uintptr_t*,uintptr_t)>(base+0x73aa80)(actor,ch);
         if (actor[0] != ch || actor[1]) return 0;
-        auto issue = reinterpret_cast<bool(__thiscall*)(
-            uintptr_t,uintptr_t*,uintptr_t,int,int,int,int,int,int)>(base+0x98b0a0);
-        if (!issue(read<uintptr_t>(model+0x1b9c),actor,gar,0,0,0,0,6,0)) return 0;
+        auto orders=read<uintptr_t>(model+0x1b9c);
+        if (target) {
+            auto issue=reinterpret_cast<bool(__thiscall*)(uintptr_t,uintptr_t*,uintptr_t,int,int)>(
+                base+0x98aee0);
+            if (!issue(orders,actor,target,0,0)) return 0;
+        } else {
+            auto issue = reinterpret_cast<bool(__thiscall*)(
+                uintptr_t,uintptr_t*,uintptr_t,int,int,int,int,int,int)>(base+0x98b0a0);
+            if (!issue(orders,actor,gar,0,0,0,0,6,0)) return 0;
+        }
         reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0)(L,1);
         return 1;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
@@ -521,6 +529,140 @@ extern "C" __declspec(dllexport) int army_stance(void* L) {
         if (index >= 10) return 0;
         auto name = read<const char*>(base+0x19a9744+4*index);
         reinterpret_cast<void(__cdecl*)(void*,const char*)>(base+0xf4b2f0)(L,name);
+        return 1;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+
+namespace {
+bool add_term(uintptr_t base, uintptr_t negotiation, unsigned index, int gold) {
+    if (index>=read<unsigned>(negotiation+0x510)) return false;
+    auto action=reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t,unsigned)>(
+        base+0x9ea960)(negotiation,index);
+    if (!action || read<uintptr_t>(action+4)!=negotiation) return false;
+    alignas(16) unsigned char terms[0x148]{};
+    reinterpret_cast<void(__thiscall*)(void*)>(base+0xa399e0)(terms);
+    if (gold) reinterpret_cast<void(__thiscall*)(void*,int,int)>(
+        base+(gold>0 ? 0xa39dd0 : 0xa3a020))(terms,abs(gold),1);
+    reinterpret_cast<void(__thiscall*)(uintptr_t,void*)>(base+0xa3a230)(action,terms);
+    reinterpret_cast<void(__thiscall*)(void*)>(base+0x800420)(terms);
+    return reinterpret_cast<bool(__thiscall*)(uintptr_t)>(base+0x9a7030)(action)
+        && (!gold || read<int>(action+0x14)==gold);
+}
+}
+
+// Assemble a campaign negotiation for two AI factions. Never close another
+// negotiation, including a player panel or a concurrent counterproposal.
+extern "C" __declspec(dllexport) int negotiate(void* L) {
+    static const uintptr_t base=engine();
+    if (!base) return 0;
+    __try {
+        auto model=object(base,L,1,"MODEL_SCRIPT_INTERFACE");
+        auto a=object(base,L,2,"FACTION_SCRIPT_INTERFACE");
+        auto b=object(base,L,3,"FACTION_SCRIPT_INTERFACE");
+        auto str=reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0);
+        auto term=str(L,4,nullptr), amount=str(L,5,nullptr), mode=str(L,6,nullptr);
+        if (!model || !a || !b || a==b || !term || !amount || !mode ||
+            read<unsigned char>(a+0x730) || read<unsigned char>(b+0x730) ||
+            read<uintptr_t>(model+0x1bd4)) return 0;
+        int gold=atoi(amount);
+        if (gold>1000000 || gold < -1000000) return 0;
+        int index=!strcmp(term,"peace") ? 9 : !strcmp(term,"trade_agreement") ? 0 :
+            !strcmp(term,"non_aggression_pact") ? 16 : !strcmp(term,"military_alliance") ? 3 :
+            !strcmp(term,"defensive_alliance") ? 19 : -1;
+        if (index<0 && (*term || !gold)) return 0;
+        reinterpret_cast<void(__thiscall*)(uintptr_t,uintptr_t,uintptr_t,int)>(
+            base+0x77ab70)(model,a,b,1);
+        auto neg=read<uintptr_t>(model+0x1bd4);
+        if (!neg || read<uintptr_t>(neg+0x10)!=a || read<uintptr_t>(neg+0x14)!=b) return 0;
+        int result=-1;
+        if ((index<0 || add_term(base,neg,index,0)) && (!gold || add_term(base,neg,index<0 ? 6 : 7,gold))) {
+            if (!strcmp(mode,"court"))
+                reinterpret_cast<void(__thiscall*)(uintptr_t)>(base+0x9e9e00)(neg);
+            else if (!strcmp(mode,"ai"))
+                reinterpret_cast<void(__thiscall*)(uintptr_t,int)>(base+0x9ecae0)(neg,0);
+            result=read<uintptr_t>(model+0x1bd4)==neg ? read<int>(neg+0x20) : -2;
+        }
+        if (read<uintptr_t>(model+0x1bd4)==neg)
+            reinterpret_cast<void(__thiscall*)(uintptr_t)>(base+0x77d4f0)(model);
+        reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0)(L,float(result));
+        return 1;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+
+// The model publishes negotiation-close events before releasing its terms.
+// Use the game's paired listener registration API. Both lists are unlinked
+// automatically when the model dies. Never hold a Lua object across turns.
+namespace {
+struct Report { uintptr_t from,to; unsigned mask; int gold,outcome; };
+struct DiplomacyObserver {
+    virtual void unused() {}
+    virtual void closed(uintptr_t* event) {
+        __try {
+            auto neg=*event;
+            if (!neg || count>=128) return;
+            Report row{read<uintptr_t>(neg+0x10),read<uintptr_t>(neg+0x14),
+                       0,0,read<int>(neg+0x20)};
+            if (!row.outcome || !row.from || !row.to ||
+                read<unsigned char>(row.from+0x730) || read<unsigned char>(row.to+0x730)) return;
+            auto actions=read<uintptr_t*>(neg+0x514);
+            auto n=read<unsigned>(neg+0x510);
+            if (!actions || n>32) return;
+            for (unsigned i=0;i<n;++i) {
+                if (actions[i] && reinterpret_cast<bool(__thiscall*)(uintptr_t)>(
+                    module+0x9a7030)(actions[i])) {
+                    row.mask |= 1u<<i;
+                    if (i==7 || i==6) row.gold=read<int>(actions[i]+0x14);
+                }
+            }
+            if (row.mask) reports[count++]=row;
+        } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    }
+    uintptr_t reserved=0;
+    uintptr_t first=uintptr_t(&tail),tail=0,next=0;
+    uintptr_t module=0;
+    unsigned count=0;
+    Report reports[128]{};
+};
+DiplomacyObserver observer;
+}
+
+extern "C" __declspec(dllexport) int diplomacy_events(void* L) {
+    static const uintptr_t base=engine();
+    if (!base) return 0;
+    __try {
+        auto model=object(base,L,1,"MODEL_SCRIPT_INTERFACE");
+        auto op=reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0)(L,2,nullptr);
+        if (!op || !model) return 0;
+        auto& o=observer;
+        char buf[8192]{};
+        if (!strcmp(op,"id")) {
+            auto f=object(base,L,3,"FACTION_SCRIPT_INTERFACE");
+            if (!f) return 0;
+            snprintf(buf,sizeof(buf),"%x",f);
+        } else if (!strcmp(op,"pop")) {
+            size_t used=0;
+            for (unsigned i=0;i<o.count;++i) {
+                auto& r=o.reports[i];
+                used+=snprintf(buf+used,sizeof(buf)-used,"%x:%x:%u:%d:%d,",r.from,r.to,r.mask,r.gold,r.outcome);
+            }
+            o.count=0;
+        } else {
+            auto bus=model+0x230;
+            if (o.first!=uintptr_t(&o.tail) && read<uintptr_t>(o.first+8)!=bus) return 0;
+            bool start=!strcmp(op,"start");
+            if (start) {
+                // A campaign may outlive its Lua VM.
+                HMODULE keep;
+                if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
+                    reinterpret_cast<LPCWSTR>(&o),&keep)) return 0;
+                o.module=base;
+            }
+            reinterpret_cast<void(__thiscall*)(uintptr_t,DiplomacyObserver*)>(
+                base+(start ? 0x26df80 : 0x217bf0))(bus,&o);
+            o.count=0;
+            strcpy_s(buf,"ok");
+        }
+        reinterpret_cast<void(__cdecl*)(void*,const char*)>(base+0xf4b2f0)(L,buf);
         return 1;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }

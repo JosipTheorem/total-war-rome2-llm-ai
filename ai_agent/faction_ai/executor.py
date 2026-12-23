@@ -585,11 +585,11 @@ def validate_orders(
                     continue
                 if str(own_key).startswith(config.ROME2_FACTION_PREFIXES):
                     terms = set(norm_acts) - {"payments"}
-                    if target == player_key or terms - {"peace", "trade_agreement"} or len(terms) > 1:
-                        rejected.append({"order": order, "reason": "Use offer_peace for the player. AI deals allow peace or trade."})
+                    if target == player_key or terms - {"peace", "trade_agreement", "non_aggression_pact", "military_alliance", "defensive_alliance"} or len(terms) > 1:
+                        rejected.append({"order": order, "reason": "Use offer_peace for the player. Use one supported AI treaty at a time."})
                         continue
-                    if (offer_gold + demand_gold) % 100 or offer_gold > 1000 or demand_gold > 500 or (demand_gold and not terms):
-                        rejected.append({"order": order, "reason": "Use multiples of 100. Offer up to 1000 or demand up to 500 with a treaty."})
+                    if offer_gold > 1000000 or demand_gold > 1000000 or (demand_gold and not terms):
+                        rejected.append({"order": order, "reason": "Demand gold only with a treaty. Maximum payment 1000000."})
                         continue
                 if "payments" in norm_acts and offer_gold == 0 and demand_gold == 0:
                     rejected.append({"order": order, "reason": "payments requires a positive offer_gold or demand_gold"})

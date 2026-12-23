@@ -611,9 +611,10 @@ def _order_schema_text(
         diplomacy_rule = (
             "- Use offer_peace for a current war. Player peace requires consent. "
             "For trade, propose only a single trade_agreement with a verified_trade_partners entry. "
-            "AI factions can offer gold with peace or trade, or give a gift using payments. "
-            "Use offer_gold in multiples of 100 up to 1000, or demand_gold up to 500 with a treaty. "
-            "Gold can offset a mildly negative attitude. No payment to a human. Other treaties and cancellations are unavailable."
+            "AI deals allow one treaty (trade_agreement, peace, non_aggression_pact, military_alliance, "
+            "defensive_alliance) with optional offer_gold or demand_gold, or a gift using payments. "
+            "No payment to humans. Incoming offers with native_outcome are completed negotiations. "
+            "Use those outcomes to guide new proposals. Cancellations are unavailable."
         )
         recruitment_and_siege = (
             "- Recruit up to three listed local units per army per turn in a friendly province. "

@@ -1680,7 +1680,13 @@ local function run_single_action(cm, model, world, action)
                 local queued = action.queued == true
                 local native = rawget(_G, "STATE_WRITER_NATIVE_MOCK")
                 local ok_a, ret, reason
-                if native and native.attack_garrison and action.target_region_key and not action.target_character_cqi then
+                if native and native.attack_character and action.target_character_cqi then
+                    ok_a, ret, reason = pcall(function()
+                        local actor = model:character_for_command_queue_index(cqi)
+                        local target = model:character_for_command_queue_index(action.target_character_cqi)
+                        return native.attack_character(model, actor, target, action.target_faction_key)
+                    end)
+                elseif native and native.attack_garrison and action.target_region_key and not action.target_character_cqi then
                     ok_a, ret, reason = pcall(function()
                         local region = world:region_manager():region_by_key(action.target_region_key)
                         local actor = model:character_for_command_queue_index(cqi)

@@ -1841,6 +1841,19 @@ def watch_turns(
     )
 
     hook_active = False
+    observing_deals = False
+
+    def observe_native_deals() -> bool:
+        # ROME II publishes settled offers without locking outgoing diplomacy.
+        command = sw_write.build_command(
+            [{"type": "enable_diplomacy_hook", "faction_keys": list(profiles)}],
+            command_id=sw_write.make_command_id("watch_observe_dip"),
+            turn_phase="immediate", faction_key=primary_faction, lite_snap=True, skip_before=True,
+        )
+        sw_write.write_command(command, command_path)
+        result = sw_write.wait_for_result(command["command_id"], result_path, timeout_s=12.0)
+        return result.get("status") == "executed"
+
     active_sessions: dict[str, TurnSession] = {}
     court_sessions: dict[str, TurnSession] = {}
     court_sessions_turn: int | None = None
@@ -2195,6 +2208,9 @@ def watch_turns(
             f"Detected campaign Lua VM reset during turn (e.g. after manual 3D battle); "
             f"re-applying diplomacy locks{' and re-arming peer holds' if rearm_peers else ''}."
         )
+        nonlocal observing_deals
+        if observing_deals:
+            observing_deals = observe_native_deals()
         if lock_native_diplomacy:
             for lock_attempt in range(2):
                 try:
@@ -2481,6 +2497,10 @@ def watch_turns(
 
         if lock_native_diplomacy:
             _apply_native_diplomacy_locks()
+        elif (primary_faction.startswith(config.ROME2_FACTION_PREFIXES)
+              and arm_fn is arm_faction_hold and pop_offers_fn is None and not dry_run):
+            observing_deals = observe_native_deals()
+            _log(f"Native negotiation reports enabled={observing_deals}")
 
         if hook_active:
             def _after_pipe_reply(_offer: dict[str, Any], resp: dict[str, Any]) -> None:
@@ -2964,7 +2984,7 @@ def watch_turns(
                         command_path=command_path,
                         result_path=result_path,
                     )
-                elif hook_active:
+                elif hook_active or observing_deals:
                     if prepared_data is not None and isinstance(prepared_data.get("incoming_offers"), list):
                         drained = prepared_data["incoming_offers"]
                     else:
@@ -3956,6 +3976,11 @@ def watch_turns(
             rpc_thread.join(timeout=2.0)
 
         game_running = not check_running or is_running_fn()
+        if observing_deals and game_running:
+            try:
+                disable_diplomacy_hook(primary_faction, command_path=command_path, result_path=result_path)
+            except Exception as exc:
+                _log(f"Could not stop negotiation reports: {exc}")
         if diplomacy_attempted and game_running:
             try:
                 restored = restore_native_diplomacy(list(profiles), command_path=command_path, result_path=result_path)

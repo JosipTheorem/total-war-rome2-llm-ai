@@ -620,3 +620,28 @@ leaves treasury unchanged. Existing candidate 16 replaced 20 (seven units,
 4450 to 3875), then generated candidate 0 replaced 11 with 410 (six units,
 3875 to 3300). Independently re-read all four forces including leader 13.
 Luna Low queued six recruits and started construction on T1.
+
+### 2026-12-23 • augnative, five Augustus turns and native negotiations
+Luna Low 5/5, observer T6. T1 through T5 queued 6, 6, 9, 6, 6.
+Forces 410/13/406/16 respectively had 6/8/5/7 units T1, 6/8/5/7 T2
+(muster on 410,13,16), 8/11/5/8 T3, 11/14/5/8 T4, 11/17/8/11 T5 and
+11/20/11/11 T6. Net +27 with final orders still pending. Some movement
+required replanning. Pre-native deals failed T1 and T5. Observer harness
+declined Helvetii and Belgae trade demands (1120 and 560).
+
+After T6 on the disposable campaign, subscribed to negotiation close.
+Payment term 7 alone failed. Term 6 supports gifts. Positive amounts
+were demands. AI declined Palmyra peace and a demand of 101 from Egypt.
+With test court acceptance Egypt paid 101, Palmyra paid 500 and went
+from war to peace. Reversed the direction, Egypt accepted a gift of 101
+(19435 to 19334 and 6967 to 7068). Thrace declined unpaid trade, accepted
+trade with 1000 (19334 to 18334 and 3724 to 4724 with trade flag true).
+Court acceptance verified non-aggression pact, defensive then military
+alliance via treaty_details. Access failed and remains disabled.
+Writer gift of 123 to Egypt confirmed by balances and listener JSON
+for emp_egypt containing emp_antony, payments, offer_gold 123 and accepted.
+Stopped listener, closed test process, restored backup 105349 and
+compared all eight files to 20261222_201937 with zero mismatches.
+Native offers are reported after settlement. Stock AI retains the original
+decision for spontaneous proposals. Added the field attack command path
+using CCQ_CHARACTER_ATTACK, pending live engagement evidence.

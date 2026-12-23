@@ -7,8 +7,10 @@ local M = {}
 local dir = LLM_BRIDGE.dir .. "/lua/"
 local json = dofile(dir .. "json.lua")
 local loaded, dll = pcall(dofile, dir .. "native_path.lua")
-local health, project, army, siege, attack, recruit
+local health, project, army, siege, attack, recruit, events, negotiate
 if loaded and type(dll) == "string" and dll:match("^rome2_%x+%.dll$") and package and package.loadlib then
+    events = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "diplomacy_events")
+    negotiate = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "negotiate")
     M.army_stance = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "army_stance")
     M.commanders = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "commanders")
     recruit = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "recruit_land")
@@ -112,10 +114,49 @@ function M.query_treaty(fa, fb)
     return true, table.concat(out, ",")
 end
 
--- No native negotiation hook on ROME II: AI->LLM offers are not captured yet.
-function M.pop_incoming_offers() return true, "[]" end
-function M.enable_diplomacy_hook() return true, "rome2: no native diplomacy hook (offers not intercepted)" end
-function M.disable_diplomacy_hook() return true, "rome2: no native diplomacy hook" end
+local diplomatic_terms = {
+    [0]="trade_agreement", [3]="military_alliance", [6]="payments", [7]="payments",
+    [9]="peace", [10]="war", [16]="non_aggression_pact", [19]="defensive_alliance",
+}
+local watched = {}
+function M.enable_diplomacy_hook(keys)
+    if not events then return false,"campaign events unavailable" end
+    watched = {}
+    for key in keys:gmatch("[^,]+") do watched[key]=true end
+    local ok = events(gi():model(),"start")=="ok"
+    return ok, ok and "observing native negotiations" or "listener unavailable"
+end
+function M.disable_diplomacy_hook()
+    watched = {}
+    return events and events(gi():model(),"stop")=="ok" or false, "stop negotiation listener"
+end
+function M.pop_incoming_offers()
+    if not events or not next(watched) then return true,"[]" end
+    local model = gi():model()
+    local data = events(model,"pop")
+    if not data or data=="" then return true,"[]" end
+    local list, names, result = model:world():faction_list(), {}, json.array()
+    for i=0,list:num_items()-1 do
+        local f = list:item_at(i)
+        local id = events(model,"id",f)
+        if id then names[id]=f:name() end
+    end
+    for a,b,mask,payment,verdict in data:gmatch("(%x+):(%x+):(%d+):(%-?%d+):(%d+),") do
+        if names[a] and watched[names[b]] then
+            local terms = {}
+            for i=0,31 do
+                if math.floor(tonumber(mask)/2^i)%2==1 then
+                    terms[#terms+1]=diplomatic_terms[i] or ("term_"..i)
+                end
+            end
+            local gold=tonumber(payment)
+            result[#result+1]={proposer=names[a],recipient=names[b],actions=table.concat(terms,","),
+                offer_gold=math.max(-gold,0),demand_gold=math.max(gold,0),
+                native_outcome=verdict=="1" and "accepted" or verdict=="2" and "declined" or "closed"}
+        end
+    end
+    return true,json.encode(result)
+end
 
 -- The companion presents these offers on the next player turn. No treaty is
 -- changed until a matching, unexpired offer is explicitly accepted.
@@ -208,58 +249,43 @@ local function available(f)
     return math.max(0, balance)
 end
 
--- Use a single existing stock debit incident for the exact sum. Credit only
--- after a matching treasury delta. Human deals go through the consent UI.
-local prices = {}
-for _, unit in pairs(db.units) do prices[unit.recruitment_cost] = true end
-function M.propose_deal(model, a, b, spec, offer, demand, consent)
-    if consent == false then return false, "recipient court declined" end
-    if a:is_human() or b:is_human() or a:name() == b:name() then
-        return false, "requires distinct AI factions"
+-- Native negotiations settle immediately. Treat engine dispatch as provisional
+-- until the relationship and both treasuries reflect the precise agreement.
+local function active(a,b,term)
+    if term=="peace" then return not a:at_war_with(b) end
+    if term=="trade_agreement" then return a:is_trading_with(b) end
+    for _,value in ipairs(a:treaty_details()[b:name()] or {}) do
+        if value=="current_treaty_"..term then return true end
     end
-    offer, demand = tonumber(offer), tonumber(demand)
-    if not offer or not demand or offer < 0 or demand < 0 or (offer > 0 and demand > 0) then
-        return false, "invalid gold amounts"
-    end
-    local amount = offer + demand
+    return false
+end
+
+function M.propose_deal(model,a,b,spec,offer,demand,consent)
+    if not negotiate then return false,"native diplomacy unavailable" end
+    if consent==false then return false,"recipient court declined" end
+    if a:is_human() or b:is_human() or a:name()==b:name() then return false,"requires distinct AI factions" end
+    offer,demand=tonumber(offer),tonumber(demand)
+    if not offer or not demand or offer<0 or demand<0 or (offer>0 and demand>0)
+        or offer>available(a) or demand>available(b) then return false,"invalid or unaffordable payment" end
     local term
-    for action in (spec .. ","):gmatch("(.-),") do
-        if action == "payments" then
-            if amount == 0 then return false, "payments requires gold" end
-        elseif action == "peace" or action == "trade_agreement" then
-            if term then return false, "only one treaty per proposal" end
-            term = action
-        elseif action ~= "" or spec ~= "" then return false, "unsupported term " .. action end
+    for action in spec:gmatch("[^,]+") do
+        if action=="payments" then
+            if offer+demand==0 then return false,"empty payment" end
+        elseif term then return false,"only one treaty per proposal"
+        else term=action end
     end
-    if not term and offer == 0 then return false, "requires treaty or gift" end
-    if amount > 0 and not prices[amount] then return false, "unsupported gold denomination" end
-    local attitude = b:faction_attitudes()[a:name()]
-    if type(attitude) ~= "number" then return false, "no diplomatic contact" end
-    if term == "peace" then
-        if not a:at_war_with(b) then return false, "already at peace" end
-    elseif a:at_war_with(b) then return false, "at war"
-    elseif term and (a:is_trading_with(b) or a:trade_route_limit_reached()
-            or b:trade_route_limit_reached()) then return false, "trade unavailable" end
-    local payer, recipient = a, b
-    if demand > 0 then payer, recipient = b, a end
-    if amount > available(payer) then return false, "insufficient funds" end
-    if consent ~= true and demand > 0 and demand > math.min(500, math.floor(available(b) / 10)) then
-        return false, "emulated refusal: demand too high"
+    if not term and offer==0 then return false,"requires treaty or gift" end
+    if (term=="peace")~=a:at_war_with(b) then return false,"war status incompatible" end
+    if term and active(a,b,term) then return false,"already active" end
+    if type(b:faction_attitudes()[a:name()])~="number" then return false,"no diplomatic contact" end
+    local aa,bb=a:treasury(),b:treasury()
+    local gold=demand-offer
+    local result=negotiate(model,a,b,term or "",tostring(gold),consent and "court" or "ai")
+    if not result or result==-1 then return false,"native negotiation unavailable" end
+    if a:treasury()~=aa+gold or b:treasury()~=bb-gold or (term and not active(a,b,term)) then
+        return false,"native deal declined or settlement unconfirmed"
     end
-    local score = attitude + math.min(25, math.floor(offer / 20)) - math.ceil(demand / 10)
-    if consent ~= true and term and score < (term == "peace" and -25 or 0) then return false, "emulated refusal: attitude" end
-    if amount > 0 then
-        local before = recipient:treasury()
-        if debit(payer, amount) ~= amount then return false, "payment debit failed" end
-        pcall(function() gi():treasury_mod(recipient:name(), amount) end)
-        if recipient:treasury() ~= before + amount then
-            if recipient:treasury() == before then gi():treasury_mod(payer:name(), amount) end
-            return false, "payment credit mismatch, verify balances"
-        end
-    end
-    if term == "peace" then gi():force_make_peace(a:name(), b:name())
-    elseif term then gi():force_make_trade_agreement(a:name(), b:name()) end
-    return true, (consent and "recipient court accepted " or "ROME II emulated acceptance ") .. (term or "gift") .. " gold=" .. amount
+    return true,"native agreement verified "..(term or "gift").." net="..gold
 end
 
 local function armies(f)
@@ -610,6 +636,17 @@ end
 function M.disband_unit(model, ch, ...) return army_order(model, "disband", ch, nil, ...) end
 function M.merge_units(model, ch, ...) return army_order(model, "merge", ch, nil, ...) end
 function M.transfer_units(model, ch, target, ...) return army_order(model, "transfer", ch, target, ...) end
+
+function M.attack_character(model,ch,target,expected)
+    local f, enemy = ch:faction(),target:faction()
+    if f:is_human() or not ch:has_military_force() or not target:has_military_force()
+        or (expected and expected~=enemy:name()) or not f:at_war_with(enemy)
+        or target:military_force():general_character():cqi()~=target:cqi() then
+        return false,"invalid enemy general"
+    end
+    if not attack or not attack(model,ch,target) then return false,"engine refused field attack" end
+    return true,"field attack accepted, verify engagement on next read"
+end
 
 function M.attack_garrison(model, ch, gar)
     local f, r = ch:faction(), gar:region()
