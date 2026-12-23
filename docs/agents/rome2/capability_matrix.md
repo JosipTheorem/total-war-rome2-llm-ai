@@ -20,7 +20,7 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Stances | partial | Native muster verified on three Augustus armies T2 and six new units T3. Other stances lack equivalent coverage |
 | War, peace and trade | pass for tested paths | Helvetii war and consented peace with Arverni, reciprocal Aedui trade with Treverii |
 | Player peace offer | emulated | Queue tested for decline, acceptance and replay rejection |
-| AI proposals | pass for tested terms | Native peace, trade, payments, non-aggression pact, defensive and military alliances, mutual military access. Single treaty and optional payment. Cancellation unavailable |
+| AI proposals | pass for tested terms | Native peace, trade, payments, non-aggression pact, defensive and military alliances, mutual military access. Single treaties or trade plus pact, optional payment. Cancellation unavailable |
 | Incoming native offers | pass for AI rivals | Deferred Pictones peace and Namnetes pact. Carnutes offered the pact back, paid 100 and verified treaty. Unwatched AI evaluated normally. Outgoing stock diplomacy can coexist |
 | Recruitment | pass for tested paths | 9/9 settlement fallback deliveries billed. Native provincial recruitment delivered Warriors in Gaul. Augustus net +27 cards by T6. Late fallback billing remains a risk |
 | Raise army | pass for tested paths | Explicit roster 490. Existing commander 2 with Leves 675, generated commander 576 with Levy Freemen 535. A failed replacement can leave the initial general in place |
@@ -30,8 +30,21 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Land unit management | pass for tested paths | Hastati 40+25 to 65, two levy transfers and one disband verified by rosters |
 | General appointments | pass for tested paths | Antony existing 16 and generated 410 preserved unit counts and cost 575 each |
 | Popup handling | partial | Test watcher declined and dismissed a negotiation reply. Observer dismissed info events |
-| Fresh campaign start | partial | Gaul Arverni 5/5, packaged Augustus Antony 5/5. Fresh Grand Campaign menu entry untested |
+| Fresh campaign start | partial | Gaul Arverni 5/5, packaged Augustus Antony 5/5. Fresh Rome via launcher 10/10 |
 | Launcher and F9 | partial | Windows worker installed, launched, attached, watched and cleaned up. F9 tested programmatically only |
+
+
+### ATTILA campaign comparison, December 23 follow-up
+
+| Feature | Evidence and remaining work |
+|---|---|
+| Fresh Rome | T6 observer, ten Luna Low releases for two rivals, zero pending |
+| Packages | Trade + pact + optional payment passed direct bilateral refusal, acceptance and replay checks. Other combinations and tributary offers unavailable |
+| Break before war | No safe equivalent for ATTILA's four force_break calls. Reject dependent war. Standalone war remains supported |
+| Court response | Deferred notification differs from ATTILA's immediate request. Outgoing CAI interference remains possible |
+| Terrain and economics | Missing tactical terrain, recurring income and expenses affect planning. Treasury and unit upkeep are distinct |
+| Checkpoint | Aksum-only experiment excluded. Verify ordinary campaign save/reload separately |
+| Recruitment and raising | Per-unit billing and same-site retry guard added. Live interruption and failed replacement need verification |
 
 ## B. ROME II command layer and UI checks (human faction, earlier work)
 

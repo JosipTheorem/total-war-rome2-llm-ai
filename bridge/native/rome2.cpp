@@ -578,7 +578,10 @@ extern "C" __declspec(dllexport) int negotiate(void* L) {
             read<uintptr_t>(model+0x1bd4)) return 0;
         int gold=atoi(amount);
         if (gold>1000000 || gold < -1000000) return 0;
-        int index=!strcmp(term,"peace") ? 9 : !strcmp(term,"trade_agreement") ? 0 :
+        // The adapter checks both relations and the route before opening
+        // this negotiation. Keep a closed list of compatible combinations.
+        bool trade_pact=!strcmp(term,"trade_agreement,non_aggression_pact");
+        int index=trade_pact ? 0 : !strcmp(term,"peace") ? 9 : !strcmp(term,"trade_agreement") ? 0 :
             !strcmp(term,"non_aggression_pact") ? 16 : !strcmp(term,"military_alliance") ? 3 :
             !strcmp(term,"defensive_alliance") ? 19 : !strcmp(term,"military_access") ? 1 : -1;
         if (index<0 && (*term || !gold)) return 0;
@@ -587,7 +590,8 @@ extern "C" __declspec(dllexport) int negotiate(void* L) {
         auto neg=read<uintptr_t>(model+0x1bd4);
         if (!neg || read<uintptr_t>(neg+0x10)!=a || read<uintptr_t>(neg+0x14)!=b) return 0;
         int result=-1;
-        if ((index<0 || add_term(base,neg,index,0)) && (!gold || add_term(base,neg,index<0 ? 6 : 7,gold))) {
+        if ((index<0 || add_term(base,neg,index,0)) &&
+            (!trade_pact || add_term(base,neg,16,0)) && (!gold || add_term(base,neg,index<0 ? 6 : 7,gold))) {
             if (!strcmp(mode,"court"))
                 reinterpret_cast<void(__thiscall*)(uintptr_t)>(base+0x9e9e00)(neg);
             else if (!strcmp(mode,"ai"))

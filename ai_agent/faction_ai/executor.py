@@ -505,6 +505,7 @@ def validate_orders(
     seen_slots: set[tuple[str, int]] = set()
     seen_diplomacy_targets: dict[str, str] = {}
     seen_broken_treaties: set[tuple[str, str]] = set()
+    blocked_wars: set[str] = set()
 
     for _, order in ordered:
         if not isinstance(order, dict):
@@ -530,6 +531,9 @@ def validate_orders(
                 continue
 
             if otype == "declare_war":
+                if target in blocked_wars:
+                    rejected.append({"order": order, "reason": "required treaty cancellation failed"})
+                    continue
                 if target == config.PEACEFUL_OBSERVER_FACTION:
                     rejected.append({"order": order, "reason": "war with this faction is unavailable under the campaign rules"})
                     continue
@@ -585,8 +589,10 @@ def validate_orders(
                     continue
                 if str(own_key).startswith(config.ROME2_FACTION_PREFIXES):
                     terms = set(norm_acts) - {"payments"}
-                    if target == player_key or terms - {"peace", "trade_agreement", "non_aggression_pact", "military_alliance", "defensive_alliance", "military_access"} or len(terms) > 1:
-                        rejected.append({"order": order, "reason": "Use offer_peace for the player. Use one supported AI treaty at a time."})
+                    if target == player_key or terms - {"peace", "trade_agreement", "non_aggression_pact", "military_alliance", "defensive_alliance", "military_access"} or (
+                        len(terms) > 1 and terms != {"trade_agreement", "non_aggression_pact"}
+                    ):
+                        rejected.append({"order": order, "reason": "Use offer_peace for the player. Only trade and non-aggression can be combined."})
                         continue
                     if offer_gold > 1000000 or demand_gold > 1000000 or (demand_gold and not terms):
                         rejected.append({"order": order, "reason": "Demand gold only with a treaty. Maximum payment 1000000."})
@@ -615,6 +621,9 @@ def validate_orders(
                 if active_with_target:
                     filtered_acts = [a for a in norm_acts if a not in active_with_target]
                     removed = [a for a in norm_acts if a in active_with_target]
+                    if removed and str(own_key).startswith(config.ROME2_FACTION_PREFIXES):
+                        rejected.append({"order": order, "reason": f"treaty {removed} already active with {target!r}"})
+                        continue
                     if removed and not any(a != "payments" for a in filtered_acts) and (
                         had_treaty_actions or (offer_gold == 0 and demand_gold == 0)
                     ):
@@ -641,6 +650,9 @@ def validate_orders(
                     cannot_trade_target = target not in own["verified_trade_partners"]
                 if "trade_agreement" in norm_acts and cannot_trade_target:
                     filtered_trade = [a for a in norm_acts if a != "trade_agreement"]
+                    if str(own_key).startswith(config.ROME2_FACTION_PREFIXES) and len(terms) > 1:
+                        rejected.append({"order": order, "reason": "trade_agreement unavailable for package"})
+                        continue
                     if not any(a != "payments" for a in filtered_trade) and (
                         had_treaty_actions or (offer_gold == 0 and demand_gold == 0)
                     ):
@@ -668,6 +680,7 @@ def validate_orders(
                 )
             elif otype == "break_treaty":
                 if str(own_key).startswith(config.ROME2_FACTION_PREFIXES):
+                    blocked_wars.add(target)
                     rejected.append({"order": order, "reason": "ROME II treaty cancellation unavailable"})
                     continue
                 treaty_tok = str(order.get("treaty") or "").strip().lower()

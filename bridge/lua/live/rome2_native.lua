@@ -219,6 +219,8 @@ end
 -- Stock local land pool, limited to buildings in the army's own region.
 local function local_units(f, r)
     local key = f:name()
+    -- Stock grants and create_force cannot enforce a mod's manpower rules.
+    if LLM_BRIDGE.native_recruitment_only then return {} end
     local group = db.groups[key]
     local result, seen = {}, {}
     if not group or f:is_human() or r:owning_faction():name() ~= key
@@ -310,11 +312,16 @@ function M.propose_deal(model,a,b,spec,offer,demand,consent)
     offer,demand=tonumber(offer),tonumber(demand)
     if not offer or not demand or offer<0 or demand<0 or (offer>0 and demand>0)
         or offer>available(a) or demand>available(b) then return false,"invalid or unaffordable payment" end
-    local term
+    local term, second
     for action in spec:gmatch("[^,]+") do
         if action=="payments" then
             if offer+demand==0 then return false,"empty payment" end
-        elseif term then return false,"only one treaty per proposal"
+        elseif term then
+            if second or not ((term=="trade_agreement" and action=="non_aggression_pact")
+                or (action=="trade_agreement" and term=="non_aggression_pact")) then
+                return false,"unsupported treaty combination"
+            end
+            term,second="trade_agreement","non_aggression_pact"
         else term=action end
     end
     if not term and offer==0 then return false,"requires treaty or gift" end
@@ -326,6 +333,7 @@ function M.propose_deal(model,a,b,spec,offer,demand,consent)
     -- An established treaty can select the game's cancellation path.
     -- Check both parties here, even if the earlier Python snapshot was clear.
     if term and (active(a,b,term) or active(b,a,term)) then return false,"already active" end
+    if second and (active(a,b,second) or active(b,a,second)) then return false,"already active" end
     if term=="military_access" then
         if not access then return false,"cannot check military access" end
         local ab,ba=access(a,b)
@@ -334,12 +342,15 @@ function M.propose_deal(model,a,b,spec,offer,demand,consent)
     if type(b:faction_attitudes()[a:name()])~="number" then return false,"no diplomatic contact" end
     local aa,bb=a:treasury(),b:treasury()
     local gold=demand-offer
-    local result=negotiate(model,a,b,term or "",tostring(gold),consent and "court" or "ai")
+    local package_terms=second and (term..","..second) or term
+    local result=negotiate(model,a,b,package_terms or "",tostring(gold),consent and "court" or "ai")
     if not result or result==-1 then return false,"native negotiation unavailable" end
-    if a:treasury()~=aa+gold or b:treasury()~=bb-gold or (term and not active(a,b,term)) then
+    if a:treasury()~=aa+gold or b:treasury()~=bb-gold or
+        (term and (not active(a,b,term) or not active(b,a,term))) or
+        (second and (not active(a,b,second) or not active(b,a,second))) then
         return false,"native deal declined or settlement unconfirmed"
     end
-    return true,"native agreement verified "..(term or "gift").." net="..gold
+    return true,"native agreement verified "..(package_terms or "gift").." net="..gold
 end
 
 local function armies(f)
@@ -429,6 +440,11 @@ function M.raise_army(model, f, settlement, candidate, requested)
         fee=chosen.cost
     end
     local region = settlement:region()
+    local site = f:name() .. ":" .. region:name()
+    b.raised = b.raised or {}
+    if b.raised[site] == model:turn_number() then
+        return false, "army already requested here this turn. Refresh and use appoint_general"
+    end
     local options = local_units(f, region)
     if #options == 0 then return false, "no eligible local units" end
     local before, count = armies(f)
@@ -446,6 +462,8 @@ function M.raise_army(model, f, settlement, candidate, requested)
     end
     if cost+fee > available(f) then return false, "insufficient recruitment and appointment budget" end
     local tag = "llm_" .. f:name() .. "_" .. model:turn_number() .. "_" .. count
+    -- Reserve before dispatch, including ambiguous results and failed appointments.
+    b.raised[site] = model:turn_number()
     gi():create_force(f:name(), table.concat(keys, ","), region:name(), settlement:logical_position_x(),
                       settlement:logical_position_y(), tag, false)
     local after = armies(f)
@@ -487,36 +505,36 @@ end
 
 -- Engine grants run after the current Lua call. Reacquire interfaces on the next timer
 -- and only bill units that appeared in the intended army. Reserve money across a bundle.
-local function settle_recruits(phase_change)
-    local b = LLM_BRIDGE
+local function settle_recruits()
     local model = gi():model()
     for id, pending in pairs(b.recruit_pending) do
         local ch = model:character_for_command_queue_index(id)
-        local total, delivered, charges = 0, 0, {}
         if ch and ch:has_military_force() and ch:faction():name() == pending.faction then
             for key, row in pairs(pending.units) do
-                local n = math.max(0, math.min(row.quantity, unit_count(ch, key) - row.before))
-                for i = 1, n do charges[#charges + 1] = row.cost end
-                total, delivered = total + n * row.cost, delivered + n
+                local n = math.min(row.quantity, unit_count(ch, key) - row.before)
+                while row.billed < n do
+                    -- Advance the watermark before invoking an incident. A partial
+                    -- debit is reserved by debit() and must never be resubmitted.
+                    row.billed = row.billed + 1
+                    pending.count = pending.count - 1
+                    pending.cost = pending.cost - row.cost
+                    if pending.turn == b.recruit_turn then
+                        b.recruits[id] = (b.recruits[id] or 0) + 1
+                    end
+                    local charged = debit(ch:faction(), row.cost)
+                    print("[ROME2] recruit cqi=" .. id .. " key=" .. key .. " charged=" .. charged)
+                end
             end
         end
-        -- In this engine os.time() + 6 can round to os.time(). Count actual
-        -- faction transitions instead of expiring the batch in its dispatch frame.
-        if phase_change then pending.phases = (pending.phases or 0) + 1 end
-        if delivered == pending.count or (pending.phases or 0) >= 4 or model:turn_number() ~= pending.turn then
+        -- Allow the end-of-round transition, but do not attribute unrelated
+        -- roster growth in subsequent rounds to an old request.
+        if pending.count == 0 or model:turn_number() > pending.turn + 1 then
+            if pending.count > 0 then print("[ROME2] unresolved grants cqi=" .. id .. " count=" .. pending.count) end
             b.recruit_pending[id] = nil
-            if pending.turn == b.recruit_turn then
-                b.recruits[id] = (b.recruits[id] or 0) + delivered
-            end
-            local charged = 0
-            for _, price in ipairs(charges) do charged = charged + debit(ch:faction(), price) end
-            print("[ROME2] recruit cqi=" .. id .. " delivered=" .. delivered .. "/" .. pending.count .. " cost=" .. total .. " charged=" .. charged)
         end
     end
 end
 
--- Rome II can exhaust dozens of short timers within the dispatch frame.
--- Observe deliveries from independent engine ticks and faction transitions.
 local function has_pending()
     return b.recruit_pending and next(b.recruit_pending) ~= nil
 end
@@ -524,9 +542,28 @@ end
 local function watch_deliveries()
     local ok = cm:add_listener("rome2_recruit_tick", "TimeTrigger", function(ctx)
         return ctx.string == "llm_bridge_tick" and has_pending()
-    end, function() settle_recruits(false) end, true)
-    cm:add_listener("rome2_recruit_phase", "FactionTurnStart", has_pending, function() settle_recruits(true) end, true)
+    end, function() settle_recruits() end, true)
+    cm:add_listener("rome2_recruit_phase", "FactionTurnStart", has_pending, function() settle_recruits() end, true)
     return ok
+end
+
+function M.save_orders()
+    return json.encode({pending=b.recruit_pending, debits=b.recruit_debits,
+        turn=b.recruit_turn, recruits=b.recruits, raised=b.raised})
+end
+
+function M.restore_orders(data)
+    local function numeric_keys(rows)
+        local result = {}
+        for id, row in pairs(rows or {}) do result[tonumber(id)] = row end
+        return result
+    end
+    b.recruit_pending = numeric_keys(data.pending)
+    b.recruits = numeric_keys(data.recruits)
+    b.recruit_turn = data.turn
+    b.recruit_debits = data.debits or {}
+    b.raised = data.raised or {}
+    if has_pending() then watch_deliveries() end
 end
 
 function M.recruit_unit(model, ch, unit_key)
@@ -557,13 +594,13 @@ function M.recruit_unit(model, ch, unit_key)
     end
     local address = cm:rome2_settlement_address(ch:region():name())
     if not address then return false, "missing settlement address" end
-    local row = pending.units[unit_key] or { before = unit_count(ch, unit_key), quantity = 0, cost = cost }
+    local row = pending.units[unit_key] or { before = unit_count(ch, unit_key), quantity = 0, billed = 0, cost = cost }
     if not next(b.recruit_pending) and not watch_deliveries() then
         return false, "recruitment readback unavailable"
     end
     gi():grant_unit(address, unit_key)
     row.quantity = row.quantity + 1
-    pending.turn, pending.phases = b.recruit_turn, 0
+    pending.turn = b.recruit_turn
     pending.units[unit_key] = row
     pending.count, pending.cost = pending.count + 1, pending.cost + cost
     b.recruit_pending[id] = pending

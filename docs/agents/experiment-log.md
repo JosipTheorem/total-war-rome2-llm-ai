@@ -737,3 +737,28 @@ Carnutes, Sequani respectively. Closed only the disposable game, restored
 154052, eight original files identical. Reinstalled packaged bridge with
 normal application paths, all six worker checks passed. 256 offline tests
 passed in 65.433 seconds. Lua 5.1 compile passed.
+
+## 2026-12-23 | Fresh Rome and two-term negotiations
+
+Started clean at e0ebff1. New hashes and copies of seven saves, preferences
+and launcher moddata. Grand Campaign, human Rome, backup 161207. Baseline
+watcher Luna Low 10/10 T1–5, one objective dismissed and war notice handled.
+Aedui 251 and Carnutes 269 grew from 4/4 to 15/14 units by T6.
+T4 Carnutes received a deferred offer. Observer made peace to avoid battles.
+Unhook succeeded, one writer, pending_count 0 on T6.
+
+Reloaded the rebuilt module after watcher shutdown. Direct writer test,
+Aedui / Massilia, both at peace, no trade or pact, 1385 / 3870. Refusal
+preserved that state. Court approval of pact + trade + 123 set both flags
+on both sides and balances 1262 / 3993. Replay failed already active and
+left all four readbacks unchanged. Restored nine baseline hashes after exit.
+
+ATTILA Venice T27 vs Milan uses cm.force_break_* before war. No matching
+calls in the ROME II interface inventory. CCQ proposal names do not prove a
+safe bilateral cancellation call. Did not dispatch an active treaty. Block
+dependent declarations too. ATTILA locks outgoing offers and handles live
+requests. ROME II currently defers them and allows stock outgoing offers.
+ATTILA terrain provides routing and embarkation. ROME II returned unsupported
+repeatedly during this run. ATTILA finance reads recurring income and expenses,
+which tax_income alone cannot supply. Its checkpoint is an opt-in fixed Aksum
+experiment, outside the rival gameplay loop. Save persistence still matters.

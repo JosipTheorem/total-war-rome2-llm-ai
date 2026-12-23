@@ -612,7 +612,7 @@ def _order_schema_text(
             "- Use offer_peace for a current war. Player peace requires consent. "
             "For trade, propose only a single trade_agreement with a verified_trade_partners entry. "
             "AI deals allow one treaty (trade_agreement, peace, non_aggression_pact, military_alliance, "
-            "defensive_alliance, mutual military_access) with optional offer_gold or demand_gold, or a gift using payments. "
+            "defensive_alliance, mutual military_access) or trade_agreement plus non_aggression_pact with optional offer_gold or demand_gold, or a gift using payments. "
             "No payment to humans. In incoming_offers, deferred means the game declined on your behalf. "
             "If you want the deal, propose fresh terms back to the proposer. Reverse the payment direction "
             "and check affordability. Accepted deals already took effect. Cancellations are unavailable."

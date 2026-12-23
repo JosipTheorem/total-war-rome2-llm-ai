@@ -160,6 +160,7 @@ local function autoboot_attila()
         log("autoboot skipped: " .. tostring(ok_cfg and "disabled" or cfg))
         return
     end
+    B.native_recruitment_only = cfg.native_recruitment_only == true
     local ok, handlers = pcall(dofile, DIR .. "/lua/handlers.lua")
     if not ok then log("autoboot: handlers load failed " .. tostring(handlers)) return end
     local args = "reader=" .. cfg.state_reader_dir .. ";writer=" .. cfg.state_writer_dir .. ";which=" .. (cfg.which or "both")
@@ -172,11 +173,17 @@ local campaign_id_key = "llm_ai_campaign_id"
 B.saved = {}
 add_callback("LoadingGame", function(context)
     local gi = find_game_interface()
+    B.order_data = gi:load_named_value("llm_rome2_orders_v1", "", context)
     local id = gi:load_named_value(campaign_id_key, "", context)
     B.saved[campaign_id_key] = type(id) == "string" and id ~= "" and id or nil
     log("campaign slot loaded=" .. tostring(B.saved[campaign_id_key] ~= nil))
 end)
 add_callback("SavingGame", function(context)
+    local native = rawget(_G, "STATE_WRITER_NATIVE_MOCK")
+    if native and native.save_orders then
+        local gi = B.game_interface or find_game_interface()
+        gi:save_named_value("llm_rome2_orders_v1", native.save_orders(), context)
+    end
     local id = B.saved[campaign_id_key]
     if type(id) == "string" and id ~= "" then
         local gi = B.game_interface or find_game_interface()

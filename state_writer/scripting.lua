@@ -238,6 +238,19 @@ do
     end
 end
 
+if LLM_BRIDGE and type(LLM_BRIDGE.order_data) == "string" and LLM_BRIDGE.order_data ~= "" then
+    local native = rawget(_G, "STATE_WRITER_NATIVE_MOCK")
+    local ok, data = pcall(json.decode, LLM_BRIDGE.order_data)
+    if ok and native and native.restore_orders then
+        ok = pcall(native.restore_orders, data)
+    end
+    if not ok then
+        LLM_BRIDGE.native_recruitment_only = true
+        print("[ROME2] unreadable order ledger, disabling stock grants")
+    end
+    LLM_BRIDGE.order_data = nil
+end
+
 local DEFAULT_BASE_DIR = "state_writer"
 local POLL_TRIGGER_ID = "state_writer_poll"
 local POLL_INTERVAL_SECONDS = 1

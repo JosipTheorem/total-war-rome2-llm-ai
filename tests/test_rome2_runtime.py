@@ -39,6 +39,23 @@ class Rome2RuntimeTests(unittest.TestCase):
                          dict(demand_gold=10), dict(actions=["trade_agreement", "military_access"])):
             self.assertFalse(validate_orders([dict(order, actions=["payments"]) | override], view)[0])
 
+    def test_package_is_indivisible_and_failed_break_blocks_war(self):
+        from ai_agent.faction_ai.executor import validate_orders
+        target = "rom_massilia"
+        other = {"key": target, "can_trade": True}
+        view = {"our_faction": {"key": "rom_aedui", "treasury": 123}, "notable_factions": [other]}
+        terms = ["non_aggression_pact", "trade_agreement", "payments"]
+        deal = dict(type="propose_deal", target_faction_key=target, actions=terms, offer_gold=123)
+        self.assertEqual(validate_orders([deal], view)[0][0]["actions"], terms)
+        other["can_trade"] = False
+        self.assertFalse(validate_orders([deal], view)[0])
+        other.update(can_trade=True, treaties_with_us=["non_aggression_pact"])
+        self.assertFalse(validate_orders([deal], view)[0])
+        for treaty in ("non_aggression_pact", "defensive_alliance", "military_alliance", "alliance"):
+            orders = [dict(type="declare_war", target_faction_key=target),
+                      dict(type="break_treaty", target_faction_key=target, treaty=treaty)]
+            self.assertFalse(validate_orders(orders, view)[0])
+
     def test_commander_cost_and_protected_armies(self):
         from ai_agent.faction_ai.executor import validate_orders
         candidate = dict(index=0, character_cqi=0, cost=550, flags=0)
