@@ -810,3 +810,33 @@ No total recurring revenue or spending estimate. All nine hashes restored.
 v0.1.3 build, 306 targeted tests passed. ZIP CRC, EXE, x86 module, reader,
 writer, handlers, core and adapter compared. 31300127 bytes, SHA-256
 3e084b4db9b336ac45c60a3cd90b1f5eb58393ec87e502bea2687c8c09f03824.
+
+## 2026-12-23 | Isolated DEI smoke test and evening handoff
+
+Backup 163115. CA launcher order 10/11/12 inactive for all three Workshop
+items. Local manifests by Steam item ID, in test order:
+
+- 362473569, part1, 6748315868150535396
+- 1405475000, part9, 3000143466695280584
+- 1405479496, part10, 3583316215039463625
+
+No pack dependency entries or overlapping all_scripted.lua / llm_bridge.lua.
+No reliable semantic version in launcher metadata. A separate command-line
+list used add_working_directory for each Workshop directory, the three mod
+filenames in order, then llm_bridge_rome2.pack. Separate profile and
+native_recruitment_only=true. Fresh main_rome, human rom_rome, no save
+input. First tick and heartbeat. 126 factions, 187 regions. rom_aedui
+20000 at emp_gallia_bibracte. Primary dei_main_city_BIBRACTE_1_barb
+and rom_BARBARIAN_artisans_major_1 both 100 health. General 338 four
+cards including cel_car_elite_spearmen_aedui, garrison 486 fourteen.
+One writer, pending_count 0. No watcher or order test under DEI.
+Population script files present. Manpower enforcement, native costs,
+caps, diplomacy, releases and persistence unverified.
+
+At evening wrap-up request the DEI process had already exited. No game
+running. Removed only the test list after exact content check. Reinstalled
+normal packaged bridge via v0.1.3 worker. All six preflight checks passed.
+Confirmed config points at normal LocalAppData. Seven saves and preferences
+matched fresh baseline. CA launcher moddata had seven changed active flags
+for ATTILA dated 19:41. ROME II records and order unchanged. Preserved
+the newer ATTILA choices. No packaged campaign launch or reload before stop.

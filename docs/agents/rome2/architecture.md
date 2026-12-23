@@ -123,3 +123,28 @@ before this call. Unwatched recipients retain the stock evaluator. Normal
 shutdown restores the original response and unregisters the listener.
 After abnormal watcher exit, restart ROME II before playing on. No changes
 are written to the game executable. Player peace uses the companion consent path.
+
+## v0.1.3 campaign adapters
+
+The Python terrain loader reads the local data_rome2.pack PPD v1 tile
+flags for main_rome, main_gaul and main_emperor. It checks settlement
+coordinates against static land tiles. It leaves ground type unknown.
+This bypasses the unsupported DLL terrain probe. The prepared writer
+finance field regional_tax_income is the sum of region:tax_income().
+It is never substituted for recurring income. Reader wealth comes from
+region:region_wealth().
+
+The core saves llm_rome2_orders_v1 via save_named_value. At load the
+writer decodes the JSON after compat installs the adapter. Recruitment
+reconciles by force ID, faction and unit count, reserving unpaid amounts
+and advancing a billed count per key. Rows expire after the next round.
+Army creation reserves the faction/region before dispatch. Failed
+replacement requires a refresh and separate appointment. For isolated
+mod testing, native_recruitment_only=true in config.lua disables stock
+local grants and scripted raises. The installer regenerates that file.
+
+Trade plus a pact may be negotiated together. Validate the entire offer,
+check both relations before dispatch, then require both treaty readbacks
+and exact balance deltas. Active terms cannot be submitted for cancellation.
+The watcher leaves native outgoing offers enabled. Player peace acceptance
+checks that war ended in both directions.

@@ -17,12 +17,12 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Attack settlement | pass for tested paths | Native garrison order in Gaul T3. Suebi owned Vesontio by T4. Distant targets can require multiple approaches |
 | Attack army | pass for tested path | T7 CharacterCompletedBattle names Siraces 320 attacking Cimmeria 192. T6 Parthava only approached before enemy counterattack |
 | Held army garrison entry and exit | pass for tested paths | luna8 T7 join 589 inside by T8. 319 and 251 moved out using move_to. Standalone leave_garrison on observer turn inconclusive |
-| Stances | partial | Native muster verified on three Augustus armies T2 and six new units T3. Other stances lack equivalent coverage |
+| Stances | partial | Native muster verified on three Augustus armies T2 and six new units T3. Suebi 128 march/default confirmed T7. Camp, raid and ambush stayed default at movement_percent 100 |
 | War, peace and trade | pass for tested paths | Helvetii war and consented peace with Arverni, reciprocal Aedui trade with Treverii |
 | Player peace offer | emulated | Queue tested for decline, acceptance and replay rejection |
 | AI proposals | pass for tested terms | Native peace, trade, payments, non-aggression pact, defensive and military alliances, mutual military access. Single treaties or trade plus pact, optional payment. Cancellation unavailable |
 | Incoming native offers | pass for AI rivals | Deferred Pictones peace and Namnetes pact. Carnutes offered the pact back, paid 100 and verified treaty. Unwatched AI evaluated normally. Outgoing stock diplomacy can coexist |
-| Recruitment | pass for tested paths | 9/9 settlement fallback deliveries billed. Native provincial recruitment delivered Warriors in Gaul. Augustus net +27 cards by T6. Late fallback billing remains a risk |
+| Recruitment | pass for tested paths | 9/9 settlement fallback deliveries billed. Native provincial recruitment delivered Warriors in Gaul. Augustus net +27 cards by T6. Delayed billing tested in Lua 5.1. Real interrupted-save settlement billing still unverified |
 | Raise army | pass for tested paths | Explicit roster 490. Existing commander 2 with Leves 675, generated commander 576 with Levy Freemen 535. A failed replacement can leave the initial general in place |
 | Siege control | pass for tested paths | Liguria 298 siege, equipment queue 1 to 2, maintain state 12, assault state 1 with matching encounter |
 | Construction and repairs | pass for tested paths | Aedui salt repair 680 and farm 700, completion and health 100. Luna upgrades on held turns |
@@ -30,7 +30,7 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Land unit management | pass for tested paths | Hastati 40+25 to 65, two levy transfers and one disband verified by rosters |
 | General appointments | pass for tested paths | Antony existing 16 and generated 410 preserved unit counts and cost 575 each |
 | Popup handling | partial | Test watcher declined and dismissed a negotiation reply. Observer dismissed info events |
-| Fresh campaign start | partial | Gaul Arverni 5/5, packaged Augustus Antony 5/5. Fresh Rome via launcher 10/10 |
+| Fresh campaign start | partial | Fresh Rome 10/10, Gaul 12/12 and Augustus 12/12. Two rival courts each |
 | Launcher and F9 | partial | Windows worker installed, launched, attached, watched and cleaned up. F9 tested programmatically only |
 
 
@@ -42,9 +42,12 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Packages | Trade + pact + optional payment passed direct bilateral refusal, acceptance and replay checks. Other combinations and tributary offers unavailable |
 | Break before war | No safe equivalent for ATTILA's four force_break calls. Reject dependent war. Standalone war remains supported |
 | Court response | Deferred notification differs from ATTILA's immediate request. Outgoing CAI interference remains possible |
-| Terrain and economics | Missing tactical terrain, recurring income and expenses affect planning. Treasury and unit upkeep are distinct |
+| Terrain and economics | Static PPD land and sea grids in all three campaigns. Egypt taxes 3530 independently matched. Missing ground types, recurring income and expenses |
 | Checkpoint | Aksum-only experiment excluded. Verify ordinary campaign save/reload separately |
 | Recruitment and raising | Per-unit billing and same-site retry guard added. Live interruption and failed replacement need verification |
+| Augustus attacks | Egypt 62 took Ammonium and Augila. Antony 20 approached Galatia 415, no engagement verified |
+| DEI | Fresh Rome T1 only. Modded units, buildings and treasury read. No gameplay or persistence pass |
+| v0.1.3 package | CRC, payloads, installation and six preflight checks passed. Packaged campaign and reload pending |
 
 ## B. ROME II command layer and UI checks (human faction, earlier work)
 
