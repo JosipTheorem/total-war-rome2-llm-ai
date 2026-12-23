@@ -2868,15 +2868,18 @@ class TestSmartCampaignFeatures(unittest.TestCase):
             mock.patch.object(wt.sw_write, "wait_for_result", return_value={"status": "executed"}),
         ):
             path = Path(folder)
+            for name in ("scotland", "wales"):
+                (path / f"{name}.txt").write_text(name, encoding="utf-8")
             out = wt.watch_turns(
-                faction_key="mk_fact_scotland",
+                faction_key=scotland,
                 max_turns=2,
                 continue_on_error=True,
                 lock_native_diplomacy=False,
                 check_running=False,
+                prompt_file=path / "scotland.txt",
                 memory_file=path / f"{scotland}.json",
-                additional_factions={wales: (wt.config.default_prompt_path(wales), path / f"{wales}.json")},
-                probe_fn=lambda _sec: ({"turn_number": 4, "is_player_turn": True}, {}),
+                additional_factions={wales: (path / "wales.txt", path / f"{wales}.json")},
+                probe_fn=lambda _sec: ({"turn_number": 4, "is_player_turn": not armed}, {}),
                 arm_fn=arm,
                 wait_any_hold_fn=wait_any,
                 wait_phase_fn=lambda *_a, **_kw: {"status": "ready"},
@@ -2887,6 +2890,8 @@ class TestSmartCampaignFeatures(unittest.TestCase):
         self.assertEqual(armed, [(scotland, 4), (wales, 4), (wales, 5)])
         self.assertEqual([t["faction_key"] for t in out["turns"]], [wales, scotland])
         self.assertEqual(out["turns"][0]["status"], "error")
+        self.assertIn("simulated Wales model failure", str(out["turns"][0]))
+        self.assertNotEqual(out["turns"][1].get("status"), "error")
         self.assertEqual(out["status"], "completed")
         self.assertEqual([call.args[0] for call in release.call_args_list], [wales, scotland])
         self.assertTrue(all(call.kwargs["force_end_turn"] for call in release.call_args_list))

@@ -21,7 +21,8 @@ ROME II process
     lua/handlers.lua                  dev ops: ping, api, state, events, cmd, ui_dump, ui_click, ui_call,
                                       watch, hold_status, release, boot_attila, debug_hooks
     lua/attila_compat.lua             `cm` shim + engine polyfills for the ATTILA Lua
-    lua/rome2_native.lua              stand-in for ATTILA's state_writer.dll
+    lua/rome2_native.lua              Lua adapter for the ROME II x86 bridge
+    rome2_<digest>.dll                campaign engine calls, build-specific
     lua/attila/state_reader.lua       copies of ATTILA's state_reader/scripting.lua (unmodified)
     lua/attila/state_writer.lua       adapted state_writer/scripting.lua
     lua/settlement_keys.lua           generated from the local data_rome2.pack DB (never committed)
@@ -47,14 +48,17 @@ ROME II process
   `model.military_force_for_command_queue_index`, `military_force.command_queue_index` (force id = general cqi;
   ROME II forces have no cqi), `faction.at_war_with/is_trading_with` (from `treaty_details`), `faction.is_horde`
   (false), `character.is_politician` (ROME II spells it `is_polititian`).
-- **Native stand-in** loads through the writer's _G.STATE_WRITER_NATIVE_MOCK hook.
-  Use reload_native after installing loose Lua changes to this module. Avoid duplicate writer boots.
-  Stock pack data generates recruitment.lua locally. Settlement grants use full settlement
-  addresses and delayed unit counts. The pack adds non-random
-  incidents with a negative treasury payload for each unit cost. After delivery the
-  bridge checks the immediate cash delta and reserves any shortfall for this session. Army creation uses create_force and automatic general assignment.
-  The AI policy allows payment-free peace at attitude >= -25 and trade at >= 0 subject to
-  eligibility. Player peace offers wait for companion consent. Native offers are not intercepted.
+- **Native bridge** loads through the existing STATE_WRITER_NATIVE_MOCK interface.
+  Build with `python bridge/native/build.py` before source installation. The installer
+  writes a content-named x86 DLL and native_path.lua. Each entry checks the SHA-256
+  of empire.retail.dll once before using game interfaces. Reinstall loose files
+  and run `python bridge/client.py reload_native` between tests. Writer and compat
+  edits require a fresh campaign session. Stop negotiation reporting before a reload.
+  The bridge reads health, queues paid construction, reads muster and recruits
+  provincial units. It also issues field and settlement attacks, manages sieges,
+  reorganizes units and appoints commanders. Force IDs change on appointment.
+  Initial army creation uses create_force. The local settlement fallback charges
+  delivered units with stock-price incidents and reserves pending costs.
 - **Turn hold:** ATTILA's own mechanism works unchanged on ROME II: `FactionTurnStart` ->
   `disable_movement_for_faction` + `disable_end_turn(true)` -> native `FactionBeginTurnPhaseNormal` ->
   held at `FactionAboutToEndTurn` -> LLM orders -> `enable_movement_for_faction`, `disable_end_turn(false)`,
@@ -94,7 +98,7 @@ ROME II process
   checks taking a key.
 - `action_points_remaining_percent` is not a reliable "can move" signal yet (ATTILA: 0 = full, 100 = spent).
 
-## Fresh campaigns and diplomacy in 0.1.1
+## Fresh campaigns and diplomacy in 0.1.2
 
 The launch menu supports saved campaigns and an allowlist of new campaign
 and player pairs in game_controler/rome2_paths.py. Fresh sessions use
@@ -107,7 +111,15 @@ For a proposal between two watched rivals, the watcher calls the recipient's
 existing offer handler before writing the batch. The decision must match
 the request ID. The writer forwards that decision to the ROME II Lua
 backend. A refusal stops the transaction before payment. Unassigned rivals
-use a simplified attitude rule. Native CAI negotiations remain independent.
-Payments use a stock-price incident and treasury_mod. The planner limits
-offers to 1000 and demands to 500 in steps of 100. Payment and treaty
-are separate engine calls. Check both balances and reciprocal treaties.
+evaluate deals through the campaign negotiation system. Negative native gold
+means the proposer pays. The bridge verifies both balances and treaty state.
+An engine negotiation-close subscriber collects settled AI offers. The Lua
+adapter resolves faction names and filters recipients. The watcher delivers
+native_outcome reports in the next briefing. During watching, a version-checked
+in-memory change to the single campaign AI response call sends unsolicited
+AI offers for watched recipients through the native decline routine. Their
+terms carry a deferred outcome for counteroffers. The player branch runs
+before this call. Unwatched recipients retain the stock evaluator. Normal
+shutdown restores the original response and unregisters the listener.
+After abnormal watcher exit, restart ROME II before playing on. No changes
+are written to the game executable. Player peace uses the companion consent path.

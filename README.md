@@ -32,17 +32,30 @@ backups and personal data. Normal Steam launches omit the bridge mod list.
 
 ## Compatibility
 
-Grand Campaign and fresh Caesar in Gaul starts have live readbacks. Other campaign databases are supported
+Grand Campaign, Imperator Augustus and fresh Caesar in Gaul starts have live readbacks. Other campaign databases are supported
 where stock tables provide the relevant keys. Other DLC and arbitrary mod compatibility
 remain unverified. An older Caesar in Gaul save exited before the campaign loaded.
 Use a fresh save made on your current build.
 
-Recruitment is instant at eligible settlements and charges stock prices on delivery.
-Late deliveries can escape billing. The game manages construction. AI trade and peace
-use simplified rules for unassigned rivals. Watched courts can answer each other's
-offers. Gold gifts and payments use multiples of 100 up to 1000, with demands capped
-at 500. Incoming native AI negotiations, fine-grained army management
-and siege orders remain incomplete. Acknowledged attacks may have no effect.
+The native bridge targets the April 2026 Steam build of empire.retail.dll.
+It checks the game binary before using native orders. The launcher can give
+rivals construction control. They can queue repairs, upgrades and demolition of secondary buildings, recruit
+from the provincial pool, reorganize land units, replace non-leader generals
+and order sieges. A new army can keep its
+automatically assigned general or pay for a replacement. The pool and price
+can change during creation. Check the army before retrying an appointment.
+The settlement grant fallback bills on delivery and can miss late deliveries.
+Orders can fail because of movement, terrain, queues or campaign rules.
+
+AI rivals can propose trade, peace, non-aggression pacts and defensive or
+military alliances, plus mutual military access. Each proposal can include
+one payment. Watched courts decide proposals
+from other watched courts. The game evaluates proposals to unassigned rivals.
+While watching, the mod temporarily redirects the game’s AI deal response
+in memory. It declines unsolicited AI proposals to watched rivals and passes
+the terms to their next briefing for counteroffers. Stop the watcher before
+changing campaigns. Restart the game if the watcher exits unexpectedly.
+Player peace still requires consent. Treaty cancellation remains unavailable.
 
 ## Source and build
 

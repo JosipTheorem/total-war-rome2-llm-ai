@@ -34,7 +34,7 @@ invent results; verify by readback and log real outcomes.
    (`python bridge/install.py --lua-only`, no restart).
 3. ATTILA's adapted `state_reader` and `state_writer` Lua run on ROME II via
    `bridge/lua/live/attila_compat.lua` (`cm` shim, forwarding to `game_interface`, interface polyfills) and
-   `bridge/lua/live/rome2_native.lua` (stand-in for ATTILA's native DLL). The core autoboots them once per
+   `bridge/lua/live/rome2_native.lua` (Lua adapter for bridge/native/rome2.cpp). The core autoboots them once per
    session. `python state_reader/read.py` and `python state_writer/write.py` work against ROME II.
 4. ATTILA turn hold works on ROME II, and ATTILA's `watch_turns` played one full `rom_aedui` turn with
    `claude` (6 valid orders, executed, released, exit 0). Held AI armies can be moved.
@@ -46,26 +46,19 @@ invent results; verify by readback and log real outcomes.
 
 ## Current status and remaining campaign work
 
-Process checks and one-, two- and three-rival five-turn blocks passed with Codex
-gpt-6-luna low. See experiment-log through packaged Imperator Augustus 0.1.1. Battles are excluded by user request.
-The last test session is closed and its backup restored. See README for the player launcher.
+Read the December 23 campaign results and the current capability matrix.
+Version 0.1.2 uses a game-build-checked x86 DLL for projects, land armies,
+sieges, attacks and diplomacy. Build it with python bridge/native/build.py
+before installing from source. Use the launcher installer again when switching
+to packaged mode. Check hashes after Steam sync. Battles are excluded.
 
-The extracted Windows worker completed five Iceni turns with 9/9 deliveries
-billed after replacing the Lua time deadline. The game now points at the installed
-app data folder. Reinstall the bridge when switching to source. Recheck backup
-hashes after Steam finishes syncing. Verify campaign ID on reload in the next session.
-
-1. Verify short attack approaches and occupied-town protection in fresh holds.
-   luna8 confirmed entry and movement out. Check attack outcomes and the test observer guard.
-2. Paid trade and gifts passed. The bridge asks a watched recipient before publishing.
-   Verify spontaneous multi-court deals. Implement incoming native AI offers, wider terms
-   and native evaluation. Keep explicit player consent.
-3. Local recruitment and automatic-general army creation work. Explicit rosters and
-   real treasury deductions work via generated incidents. Test delayed charges and field recruitment.
-4. Construction, repair, merge, transfer, disband, general selection and siege orders
-   remain unresolved. The human UI cannot target rival factions.
-5. Exercise launcher profile persistence, F9 chat and peace buttons interactively
-   only if user restrictions allow it.
+The watcher defers unsolicited AI proposals for counteroffers. Stop it before
+changing campaigns or reloading native modules. Unwatched AI uses the game
+evaluator. Treaty cancellation, arbitrary packages, extra DLC coverage and
+the legacy terrain and finance probes remain open. The settlement grant
+fallback can miss late charges. Army creation and commander replacement
+are two operations, so refresh after a partial result. F9 and popup behavior
+have programmatic coverage only.
 
 ## Dev loop cheat sheet
 

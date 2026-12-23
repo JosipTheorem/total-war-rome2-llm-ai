@@ -263,6 +263,7 @@ local SUPPORTED_ACTIONS = {
     disable_movement_for_faction = true,
     construct_building = true,
     repair_building = true,
+    dismantle_building = true,
     instantly_dismantle_building = true,
     recruit_unit = true,
     force_change_cai_faction_personality = true,
@@ -1845,6 +1846,23 @@ local function run_single_action(cm, model, world, action)
             end
         end
 
+    elseif action.type == "dismantle_building" then
+        local nat = ensure_native()
+        if not nat or not nat.dismantle_building or type(action.region_key) ~= "string"
+            or type(action.faction_key) ~= "string" or type(action.slot_index) ~= "number" then
+            detail = "dismantle requires native support, faction, region and slot index"
+        else
+            local _, slot, _, err = find_region_slot(world, action.region_key, action.slot_index, action.slot_name)
+            if not slot then
+                detail = err or "slot unavailable"
+            else
+                local ok, started, msg = pcall(nat.dismantle_building, model, slot, action.faction_key)
+                ok_call = ok and started == true
+                detail = tostring(ok and msg or started)
+                res.return_value = ok_call
+            end
+        end
+
     elseif action.type == "construct_building" then
         if type(action.region_key) ~= "string" or type(action.building_key) ~= "string" or action.building_key == "" then
             detail = "construct_building requires region_key, slot_index/slot_name, and building_key"
@@ -1857,7 +1875,7 @@ local function run_single_action(cm, model, world, action)
                 if not slot_obj then
                     detail = find_err or "slot not found"
                 else
-                    local ok_p, n_ok, n_msg = pcall(nat.construct_building, model, slot_obj, action.building_key)
+                    local ok_p, n_ok, n_msg = pcall(nat.construct_building, model, slot_obj, action.building_key, action.faction_key)
                     if not ok_p then
                         detail = "native construct_building exception: " .. tostring(n_ok)
                     else
@@ -1893,7 +1911,7 @@ local function run_single_action(cm, model, world, action)
                             and select(2, pcall(reg_obj.owning_faction, reg_obj)) or nil
                         local tr_before = (safe_interface_exists(fac_obj) and type(fac_obj.treasury) == "function")
                             and select(2, pcall(fac_obj.treasury, fac_obj)) or nil
-                        local ok_p, n_ok, n_msg = pcall(nat.repair_building, model, slot_obj)
+                        local ok_p, n_ok, n_msg = pcall(nat.repair_building, model, slot_obj, action.faction_key)
                         if not ok_p then
                             detail = "native repair_building exception: " .. tostring(n_ok)
                         elseif n_ok ~= true then

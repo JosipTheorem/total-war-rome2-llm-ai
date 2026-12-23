@@ -1886,7 +1886,8 @@ def build_state_writer_batches(
         elif otype == "dismantle_building":
             immediate_actions.append(
                 {
-                    "type": "instantly_dismantle_building",
+                    "type": ("dismantle_building" if faction_key.startswith(config.ROME2_FACTION_PREFIXES)
+                             else "instantly_dismantle_building"),
                     "faction_key": faction_key,
                     "region_key": order["region_key"],
                     "slot_index": order["slot_index"],

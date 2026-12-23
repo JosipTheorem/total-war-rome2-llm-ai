@@ -14,18 +14,21 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Turn hold and release | pass | Luna low completed 5/5, 10/10 and 15/15 in separate five-turn blocks with normal process checks |
 | Claude | pass (1 turn) | 6 valid orders, later quota limit |
 | Held AI movement | pass | T12 reader confirmed exact moves for Carnutes 269 and Sequani 319 |
-| Attack settlement | partial | Three ACKs without capture or siege at Nemetocenna. New distance guard tested offline |
+| Attack settlement | pass for tested paths | Native garrison order in Gaul T3. Suebi owned Vesontio by T4. Distant targets can require multiple approaches |
+| Attack army | pass for tested path | T7 CharacterCompletedBattle names Siraces 320 attacking Cimmeria 192. T6 Parthava only approached before enemy counterattack |
 | Held army garrison entry and exit | pass for tested paths | luna8 T7 join 589 inside by T8. 319 and 251 moved out using move_to. Standalone leave_garrison on observer turn inconclusive |
-| Stances | unresolved | Writer receipts alone are inconclusive |
+| Stances | partial | Native muster verified on three Augustus armies T2 and six new units T3. Other stances lack equivalent coverage |
 | War, peace and trade | pass for tested paths | Helvetii war and consented peace with Arverni, reciprocal Aedui trade with Treverii |
 | Player peace offer | emulated | Queue tested for decline, acceptance and replay rejection |
-| AI proposals | partial | Gaul gift 200 and paid trade 500 verified. Luna recipient declined 200 and accepted 1000 in Augustus, both read back. Other AI decisions use an attitude rule |
-| Incoming native AI offers and diplomacy lock | stub | No engine interception. Court routing only covers bridge proposals |
-| Settlement recruitment | partial | Real DB price debits verified. Iceni 9/9 delivered and billed after switching to faction transitions. Field recruitment unverified |
-| Raise army | partial | Carnutes 572 with explicit levy and Slingers cost 490. General automatic |
-| Siege detection | partial | Negative readback verified. Positive case and siege orders outstanding |
-| Slot inspection and repair | partial | Nemossos probe read barb_artisan_1. Health setter unverified, writer rejected repair |
-| Construction, merge, transfer, disband and general selection | stub | Native construction left to game AI |
+| AI proposals | pass for tested terms | Native peace, trade, payments, non-aggression pact, defensive and military alliances, mutual military access. Single treaty and optional payment. Cancellation unavailable |
+| Incoming native offers | pass for AI rivals | Deferred Pictones peace and Namnetes pact. Carnutes offered the pact back, paid 100 and verified treaty. Unwatched AI evaluated normally. Outgoing stock diplomacy can coexist |
+| Recruitment | pass for tested paths | 9/9 settlement fallback deliveries billed. Native provincial recruitment delivered Warriors in Gaul. Augustus net +27 cards by T6. Late fallback billing remains a risk |
+| Raise army | pass for tested paths | Explicit roster 490. Existing commander 2 with Leves 675, generated commander 576 with Levy Freemen 535. A failed replacement can leave the initial general in place |
+| Siege control | pass for tested paths | Liguria 298 siege, equipment queue 1 to 2, maintain state 12, assault state 1 with matching encounter |
+| Construction and repairs | pass for tested paths | Aedui salt repair 680 and farm 700, completion and health 100. Luna upgrades on held turns |
+| Demolition | pass for tested path | Packaged worker, Samnium slot 2 queued at zero cost then empty T2. Olive and port intact |
+| Land unit management | pass for tested paths | Hastati 40+25 to 65, two levy transfers and one disband verified by rosters |
+| General appointments | pass for tested paths | Antony existing 16 and generated 410 preserved unit counts and cost 575 each |
 | Popup handling | partial | Test watcher declined and dismissed a negotiation reply. Observer dismissed info events |
 | Fresh campaign start | partial | Gaul Arverni 5/5, packaged Augustus Antony 5/5. Fresh Grand Campaign menu entry untested |
 | Launcher and F9 | partial | Windows worker installed, launched, attached, watched and cleaned up. F9 tested programmatically only |

@@ -45,6 +45,7 @@ SUPPORTED_ACTIONS = (
     "disable_movement_for_faction",
     "construct_building",
     "repair_building",
+    "dismantle_building",
     "instantly_dismantle_building",
     "recruit_unit",
     "force_change_cai_faction_personality",

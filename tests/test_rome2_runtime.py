@@ -12,6 +12,15 @@ from game_controler import launch_rome2 as launch, rome2_paths
 
 
 class Rome2RuntimeTests(unittest.TestCase):
+    def test_rome_demolition_uses_queued_project(self):
+        from ai_agent.faction_ai.executor import build_state_writer_batches
+        order = dict(type="dismantle_building", region_key="rom_italia_samnium",
+                     slot_index=2, slot_name="secondary")
+        for faction, expected in (("rom_rome", "dismantle_building"),
+                                  ("mk_fact_scotland", "instantly_dismantle_building")):
+            batches = build_state_writer_batches([order], faction, mid_turn=True)
+            self.assertEqual(batches[0]["actions"], [dict(order, type=expected, faction_key=faction)])
+
     def test_native_rival_terms_and_consent_boundary(self):
         from ai_agent.faction_ai.executor import validate_orders
         view = {"our_faction": {"key": "emp_antony", "treasury": 123},

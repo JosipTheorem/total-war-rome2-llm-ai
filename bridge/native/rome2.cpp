@@ -177,7 +177,13 @@ extern "C" __declspec(dllexport) int slot_project(void* L) {
         auto project = read<uintptr_t>(site + 12);
         if (key && project) return 0;
         char result[8192] = {};
-        if (!project && key && !strcmp(key, "@repair")) {
+        if (key && !strcmp(key,"@dismantle")) {
+            if (!read<uintptr_t>(site+8)) return 0;
+            auto budget=string(L,3,nullptr);
+            int price=reinterpret_cast<int(__thiscall*)(uintptr_t)>(base+0x8c8930)(site);
+            if (!budget || price>atoi(budget)) return 0;
+            reinterpret_cast<void(__thiscall*)(uintptr_t)>(base+0x8c8830)(site);
+        } else if (!project && key && !strcmp(key, "@repair")) {
             auto building = read<uintptr_t>(site + 8);
             if (!building) return 0;
             float hp = read<float>(building + 0x18);
@@ -195,7 +201,7 @@ extern "C" __declspec(dllexport) int slot_project(void* L) {
         }
         project = read<uintptr_t>(site + 12);
         if (key && !project) return 0;
-        if (project) snprintf(result, sizeof(result), "@%u", read<unsigned>(project + 0x14));
+        if (project) snprintf(result, sizeof(result), "@%d", read<int>(project + 0x14));
         push(L, result);
         return 1;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }

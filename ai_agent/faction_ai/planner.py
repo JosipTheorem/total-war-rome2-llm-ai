@@ -585,7 +585,7 @@ def _order_schema_text(
         else ""
     )
     if rome2:
-        unavailable = {"break_treaty", "dismantle_building"}
+        unavailable = {"break_treaty"}
         examples = [example.replace('"non_aggression_pact","trade_agreement"', '"trade_agreement"')
                     for example in examples if json.loads(example)["type"] not in unavailable]
     orders_block = ",\n    ".join(examples)

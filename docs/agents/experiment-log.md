@@ -684,3 +684,31 @@ and recipient queue showed deferred with 111. Disabled watcher, same gift
 settled. Enabled Sequani again. Treverii received 111 and court-approved
 Sequani received another 111. Verified Aedui 1367, Sequani 2222, Treverii
 2111 and stopped listener. No human negotiations intercepted.
+
+## 2026-12-23 | Native rival offers and building demolition
+
+Grand Campaign courtdip, backup ending 111454. Luna Low completed 10/10
+releases for Aedui and Carnutes (five each), T6 pending_count 0. T2
+Pictones offered Carnutes 600 for peace. Deferred and still at war in
+both T2 and T3 snapshots. T3 Carnutes join-war offer to Aedui and Namnetes
+request for 100 for a pact with Carnutes reached the prompt. Carnutes
+countered and verified a non-aggression pact with net -100. Stock outgoing
+peace with Pictones changed war and balance (+500) at T4, triggering a
+replan. Observer declined Namnetes alliance demanding 1520.
+
+T6 Samnium secondary slot 2 rome_religious_1, demolition queued with
+zero cost, 7082 before and after. Guarded primary, ownership and duplicate
+orders. Observer declined Namnetes 1050, reached T7. Added missing Python
+writer permission for dismantle_building. Game already closed at 15:31.
+Restored 111454, all eight original files byte-identical.
+
+v0.1.2 worker, backup 153241. ZIP CRC, EXE, embedded x86 module and Lua
+matched. Installed, passed preflight, launched Arverni_test copy, armed
+Aedui with native deferral, stopped and released with pending_count 0.
+Writer executed dismantle_building at rom_italia_samnium:2. Independent
+read showed construction in progress at cost 0. After observer peace with
+Aedui and end turn, T2 slot empty and queue clear, olive and port intact.
+256 offline tests passed including writer batching and isolated faction
+failure. Lua parsed in 5.1. Separate experimental attempt to cancel the
+Aedui/Carnutes alliance timed out and the process exited. Restored 153241,
+eight original files matched again.

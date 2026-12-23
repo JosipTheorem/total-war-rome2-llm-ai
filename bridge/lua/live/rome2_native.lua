@@ -624,9 +624,10 @@ function M.probe_slot(model, slot)
     return true, result
 end
 
-local function start_project(model, slot, key)
+local function start_project(model, slot, key, owner)
     local r = slot:region()
     local f = r:owning_faction()
+    if owner and f:name()~=owner then return false,"settlement owner changed" end
     if f:is_human() or r:garrison_residence():is_under_siege() then
         return false, "requires AI settlement outside a siege"
     end
@@ -636,26 +637,34 @@ local function start_project(model, slot, key)
     local budget = available(f)
     if not key then
         if not info.health_pct or info.health_pct >= 100 then return false, "no damaged building" end
+    elseif key=="@dismantle" then
+        if not owner or slot:type()~="secondary" or not info.has_building then
+            return false,"requires an occupied secondary slot"
+        end
     elseif not info.options[key] or info.options[key].create_cost > budget then
         return false, "building unavailable or unaffordable"
     end
     local before = f:treasury()
     local started = project(slot, key or "@repair", tostring(budget))
     if not started then return false, "engine declined project" end
-    local cost = tonumber(started:match("^@(%d+)$"))
-    if not cost or project(slot) ~= started or before - f:treasury() ~= cost then
+    local cost = tonumber(started:match("^@(%-?%d+)$"))
+    if not cost or project(slot) ~= started or before - f:treasury() ~= math.max(cost,0) then
         return false, "project or treasury mismatch, refresh before retrying"
     end
     return true, "started " .. (key or "repair") .. " project cost=" .. cost
 end
 
-function M.construct_building(model, slot, key)
-    if type(key) ~= "string" then return false, "missing building key" end
-    return start_project(model, slot, key)
+function M.dismantle_building(model,slot,owner)
+    return start_project(model,slot,"@dismantle",owner)
 end
 
-function M.repair_building(model, slot)
-    return start_project(model, slot)
+function M.construct_building(model, slot, key, owner)
+    if type(key) ~= "string" or key:sub(1,1)=="@" then return false, "missing building key" end
+    return start_project(model, slot, key, owner)
+end
+
+function M.repair_building(model, slot, owner)
+    return start_project(model, slot, nil, owner)
 end
 
 local function army_size(ch)
