@@ -282,11 +282,53 @@ local function army_cap(f)
     if caps then return caps[f:imperium_level()] end
 end
 
+local function candidates(model, f)
+    local result = json.array()
+    if not M.commanders or f:is_human() then return result end
+    local ids = armies(f)
+    for id in pairs(ids) do
+        local ch = model:character_for_command_queue_index(id)
+        local data = ch and M.commanders(model, ch)
+        if data then
+            for index, cqi, price, flags in data:gmatch("(%d+):(%d+):(%d+):(%d+),") do
+                if flags == "0" then
+                    result[#result+1] = {index=tonumber(index), character_cqi=tonumber(cqi),
+                        cost=tonumber(price), flags=0}
+                end
+            end
+            break
+        end
+    end
+    return result
+end
+
+function M.appoint_general(model, ch, candidate)
+    local f = ch:faction()
+    if not M.commanders or f:is_human() or f:faction_leader():cqi()==ch:cqi() or not ch:has_military_force() or ch:is_besieging()
+        or ch:character_type("colonel") or not ch:military_force():is_army()
+        or ch:military_force():general_character():cqi() ~= ch:cqi() then
+        return false, "requires a rival land army outside a siege"
+    end
+    local choice = candidate or "auto"
+    if type(choice) == "userdata" then
+        if choice:faction():name() ~= f:name() then return false, "foreign candidate" end
+        choice = "cqi:" .. choice:cqi()
+    end
+    local before, old = f:treasury(), ch:cqi()
+    local reason, id, price = M.commanders(model, ch, choice, tostring(available(f)))
+    if not id then return false, "no eligible commander "..tostring(reason).." "..tostring(choice) end
+    local forces = armies(f)
+    if not forces[id] or forces[old] or id == old then return false, "commander change unconfirmed" end
+    local spent = before - f:treasury()
+    if spent ~= price then return false, "commander changed but treasury mismatch " .. spent .. "/" .. price end
+    return true, json.encode({appointed=true,character_cqi=id,force_cqi=id,cost=spent})
+end
+
 function M.probe_force_management(model, f)
     local _, n = armies(f)
     local cap = army_cap(f)
     return true, json.encode({ army_count = n, army_cap = cap, can_raise_army = cap ~= nil and n < cap,
-        rome2_available_gold = available(f), engine_treasury = f:treasury(), general_selection = "automatic" })
+        rome2_available_gold = available(f), engine_treasury = f:treasury(), general_selection = "automatic_on_raise", candidates = candidates(model, f) })
 end
 
 function M.raise_army(model, f, settlement, candidate, requested)
@@ -578,7 +620,6 @@ function M.attack_garrison(model, ch, gar)
 end
 
 for _, name in ipairs({
-    "appoint_general",
     "probe_terrain_map", "probe_negotiation",
     "probe_faction_finance", "save_experiment_checkpoint",
 }) do

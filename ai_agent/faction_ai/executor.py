@@ -821,7 +821,13 @@ def validate_orders(
                 if force_mgmt.get("can_raise_army") is False and acnt >= acap:
                     rejected.append({"order": order, "reason": "force_management reports can_raise_army=false"})
                     continue
-            cand_cqi, cand_idx, cost, cerr = _validate_candidate_choice(order, force_mgmt, remaining_treasury)
+            if str(own_key).startswith(config.ROME2_FACTION_PREFIXES):
+                if order.get("candidate_cqi") is not None or order.get("candidate_index") is not None:
+                    rejected.append({"order": order, "reason": "Rome II assigns the initial commander. Appoint a replacement separately."})
+                    continue
+                cand_cqi, cand_idx, cost, cerr = None, None, 0, None
+            else:
+                cand_cqi, cand_idx, cost, cerr = _validate_candidate_choice(order, force_mgmt, remaining_treasury)
             if cerr:
                 rejected.append({"order": order, "reason": cerr})
                 continue

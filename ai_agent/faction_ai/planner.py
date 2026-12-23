@@ -585,7 +585,7 @@ def _order_schema_text(
         else ""
     )
     if rome2:
-        unavailable = {"appoint_general", "break_treaty", "dismantle_building"}
+        unavailable = {"break_treaty", "dismantle_building"}
         examples = [example.replace('"non_aggression_pact","trade_agreement"', '"trade_agreement"')
                     for example in examples if json.loads(example)["type"] not in unavailable]
     orders_block = ",\n    ".join(examples)
@@ -623,7 +623,9 @@ def _order_schema_text(
         )
         roster_rule = (
             "- Raise an army only below the army cap at an eligible home settlement. "
-            "The game assigns the general. Request up to three eligible local units. "
+            "The game assigns the initial general. Request up to three eligible local units. "
+            "Use appoint_general alone on a non-leader army outside siege with a candidate_index "
+            "from force_management.candidates. Budget its cost and expect the army CQI to change. "
             "Keep a garrison slot clear for a returning army. Transfer non-commanders within 8 tiles. "
             "Merge depleted matching units by index. Disband only surplus non-commanders. "
             "During a siege, build available equipment or maintain the encirclement."

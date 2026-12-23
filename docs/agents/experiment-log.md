@@ -610,3 +610,13 @@ confirmed. Game closed by resumption. Restored eight files from 203507.
 
 103 runtime, construction, launcher, web and staging tests passed. A prior
 253-test run including legacy faction tests had 2 failures and 10 errors.
+
+### 2026-12-23 • Augustus (backup 105349), emp_antony
+First two generated appointments returned nil without changing army or funds.
+Instrumented the native call. Generated candidate 0 replaced 18 with 406
+(five units, 5000 to 4450). Existing candidate 11 replaced 12 but cost
+zero instead of 575. Added the engine command debit when the creator
+leaves treasury unchanged. Existing candidate 16 replaced 20 (seven units,
+4450 to 3875), then generated candidate 0 replaced 11 with 410 (six units,
+3875 to 3300). Independently re-read all four forces including leader 13.
+Luna Low queued six recruits and started construction on T1.

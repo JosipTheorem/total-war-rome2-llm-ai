@@ -425,6 +425,7 @@ static_assert(sizeof(Candidate)==0x44);
 }
 
 extern "C" __declspec(dllexport) int commanders(void* L) {
+    volatile uintptr_t fault=0;
     static const uintptr_t base = engine();
     if (!base) return 0;
     __try {
@@ -474,23 +475,36 @@ extern "C" __declspec(dllexport) int commanders(void* L) {
                 unsigned bodyguard[8]{};
                 reinterpret_cast<void(__thiscall*)(unsigned*,uintptr_t,uintptr_t)>(
                     base+0x71cac0)(bodyguard,guards.data[0],model);
+                auto treasury=reinterpret_cast<int(__thiscall*)(uintptr_t)>(base+0x7a0e30);
+                int before=treasury(faction+0x168);
                 Candidate copy=*chosen;
                 reinterpret_cast<void(__thiscall*)(Units*,Units*)>(base+0x139020)(&copy.traits,&chosen->traits);
                 appointed=reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t,Candidate,uintptr_t,unsigned*)>(
                     base+0x982180)(creator,copy,force,bodyguard);
+                // Generated commanders are billed inside the creator. Existing
+                // characters use the separate campaign command debit.
+                if (appointed && cost && treasury(faction+0x168)==before)
+                    reinterpret_cast<void(__thiscall*)(uintptr_t,int,int)>(base+0x79ff40)(faction+0x168,cost,2);
                 if (bodyguard[7]) reinterpret_cast<void(__cdecl*)(uintptr_t)>(base+0xff7f0)(bodyguard[7]);
             }
             if (guards.data) reinterpret_cast<void(__cdecl*)(void*)>(base+0xff7f0)(guards.data);
         }
         reinterpret_cast<void(__thiscall*)(Units*)>(base+0x773ed0)(&pool.people);
-        if (wanted && !appointed) return 0;
+        if (wanted && !appointed) {
+            reinterpret_cast<void(__cdecl*)(void*,const char*)>(base+0xf4b2f0)(L,chosen?"refused":wanted);
+            return 1;
+        }
         reinterpret_cast<void(__cdecl*)(void*,const char*)>(base+0xf4b2f0)(L,out);
         if (!appointed) return 1;
         auto push=reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0);
         push(L,float(read<unsigned>(appointed+0xa0)));
         push(L,float(cost));
         return 3;
-    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+    } __except((fault=uintptr_t(GetExceptionInformation()->ExceptionRecord->ExceptionAddress)-base,EXCEPTION_EXECUTE_HANDLER)) {
+        char msg[40]; snprintf(msg,sizeof(msg),"fault %x",unsigned(fault));
+        reinterpret_cast<void(__cdecl*)(void*,const char*)>(base+0xf4b2f0)(L,msg);
+        return 1;
+    }
 }
 
 extern "C" __declspec(dllexport) int army_stance(void* L) {
