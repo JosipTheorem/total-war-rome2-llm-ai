@@ -2185,6 +2185,15 @@ def _record_walked(
         walked[cqi] = walked.get(cqi, 0.0) + math.dist(start, end)
 
 
+def _exact_movement_cqis(state: dict[str, Any], faction_key: str) -> set[int]:
+    """Characters whose remaining movement was read from the engine, so no estimate is needed."""
+    return {
+        ch["cqi"]
+        for fac in state.get("factions") or [] if fac.get("key") == faction_key
+        for ch in fac.get("characters") or [] if ch.get("movement_exact") and ch.get("cqi") is not None
+    }
+
+
 def _apply_movement_estimates(
     briefing: dict[str, Any], walked: dict[int, float], per_turn: dict[int, float], exhausted: set[int],
 ) -> None:
@@ -3772,7 +3781,10 @@ def run_faction_turn(
                     ) else None,
                 )
                 restore_briefing_context(next_briefing)
-                _apply_movement_estimates(next_briefing, walked_tiles, ap_per_turn, movement_exhausted)
+                _apply_movement_estimates(
+                    next_briefing, walked_tiles, ap_per_turn,
+                    movement_exhausted | _exact_movement_cqis(current_state, faction_key),
+                )
                 live_refreshed = True
                 court_briefing_cache.clear()
             else:

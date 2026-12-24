@@ -1173,6 +1173,11 @@ local function snapshot_character(model, cqi)
     read_num("display_position_x", "display_x")
     read_num("display_position_y", "display_y")
     read_num("action_points_remaining_percent", "movement_percent")
+    local native = rawget(_G, "STATE_WRITER_NATIVE_MOCK")
+    if type(native) == "table" and type(native.movement_spent) == "function" then
+        local ok, spent = pcall(native.movement_spent, ch)
+        if ok and type(spent) == "number" then snap.movement_percent = spent end
+    end
     read_num("action_points_per_turn", "movement_per_turn")
     if type(ch.in_settlement) == "function" then
         local ok_is, in_s = pcall(ch.in_settlement, ch)

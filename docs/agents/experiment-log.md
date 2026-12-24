@@ -921,3 +921,32 @@ Carnutes net 2398, treasury change 2398. Rome 1923 against 1882. Aedui 2790
 against 3790. Arverni 2066 against -673. The differences were not traced;
 the summary holds recurring items only, so one-off payments and spending
 during the turn are outside it.
+
+**Interrupted settlement grants (vanilla Rome T3, December 24).** A scratch
+adapter used the fallback grant path and never billed. Aedui 251 and Carnutes
+269 each received two Cel_Levy_Freemen, 210 each. Saved while unbilled, game
+killed, save loaded with the real adapter. Each rival was charged 420 once
+(3354 to 2934, 3218 to 2798). A second load of the same save gave the same
+result. Unit counts stayed at 8 and 9. pending_count 0.
+
+**Field stances.** Aedui 251 held on its own turn, moved from (214,470) to
+(208,460). Camp, ambush, raid, march and default all read back. The army was
+left in march and was gone on the next turn, so do not read this as advice.
+
+**Movement left.** action_points_remaining_percent divides two integers before
+multiplying by 100. It returns 0 at full movement, 100 for anything less, and
+a wrapped number above full. action_points in the DLL reads both raw values.
+The reader and writer now report the real percentage as movement_percent and
+set movement_exact, which turns off ATTILA's distance estimate.
+
+**Movement left, live.** Aedui 251 moved (214,470) to (210,462) and read 24
+percent used, which fits ATTILA's figure of about 37 open tiles a turn.
+Carnutes 269 covered 23 tiles in one order and read 100.
+
+**Army creation failure paths (vanilla Rome T5, native raise).** Aedui had
+5198 gold and 2/4 armies. Raised 602 for 325, queued Cel_Levy_Freemen for 189,
+and a unit key that does not exist was refused without a charge (4684). A
+second raise in the same region, a foreign candidate and candidate index 99
+were refused, gold stayed 4684. Valid replacement 602 to 603 cost 350 (4334).
+The old id was then rejected. The stock AI raised its own army 601 in the
+same turn.

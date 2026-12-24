@@ -33,6 +33,14 @@ local function try_m(obj, method, ...)
     return nil
 end
 
+-- ROME II's percent getter only returns 0 or 100. The native build reads the real value.
+local function exact_movement(ch)
+    local native = rawget(_G, "STATE_WRITER_NATIVE_MOCK")
+    if type(native) ~= "table" or type(native.movement_spent) ~= "function" then return nil end
+    local ok, spent = pcall(native.movement_spent, ch)
+    if ok and type(spent) == "number" then return spent end
+end
+
 local function log_msg(msg)
     if type(print) == "function" then print("[STATE_READER] " .. tostring(msg)) end
 end
@@ -195,7 +203,8 @@ local function collect_characters(faction, full, is_focus)
                 is_ambushing = try_m(ch, "is_ambushing"),
                 is_blockading = try_m(ch, "is_blockading"),
                 is_hidden = try_m(ch, "is_hidden"),
-                movement_percent = try_m(ch, "action_points_remaining_percent"),
+                movement_percent = exact_movement(ch) or try_m(ch, "action_points_remaining_percent"),
+                movement_exact = exact_movement(ch) ~= nil or nil,
                 turns_at_sea = try_m(ch, "turns_at_sea"),
                 turns_in_enemy_regions = try_m(ch, "turns_in_enemy_regions"),
             }

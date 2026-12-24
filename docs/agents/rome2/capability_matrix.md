@@ -22,7 +22,7 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Player peace offer | emulated | Queue tested for decline, acceptance and replay rejection |
 | AI proposals | pass for tested terms | Native peace, trade, payments, non-aggression pact, defensive and military alliances, mutual military access. Single treaties or trade plus pact, optional payment |
 | Treaty cancellation | pass | Pact, defensive, military and generic alias, refusals, same-bundle war. Direct engine call, both sides read back, stable two turns later |
-| Incoming native offers | pass for AI rivals | Deferred Pictones peace and Namnetes pact. Carnutes offered the pact back, paid 100 and verified treaty. Unwatched AI evaluated normally. Outgoing stock diplomacy can coexist |
+| Incoming native offers | pass for AI rivals | Deferred Pictones peace and Namnetes pact. Carnutes offered the pact back, paid 100 and verified treaty. Unwatched AI evaluated normally. Stock offers from watched rivals are declined |
 | Recruitment | pass for tested paths | 9/9 settlement fallback deliveries billed. Native provincial recruitment delivered Warriors in Gaul. Augustus net +27 cards by T6. Delayed billing tested in Lua 5.1. Real interrupted-save settlement billing still unverified |
 | Raise army | pass | December 24: engine creator with real cap and price. DEI army 731 for 600 plus two queued units, second raise refused at 2/2. Earlier scripted path: Explicit roster 490. Existing commander 2 with Leves 675, generated commander 576 with Levy Freemen 535. A failed replacement can leave the initial general in place |
 | Siege control | pass for tested paths | Liguria 298 siege, equipment queue 1 to 2, maintain state 12, assault state 1 with matching encounter |
@@ -42,8 +42,8 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Fresh Rome | T6 observer, ten Luna Low releases for two rivals, zero pending |
 | Packages | Trade + pact + optional payment passed direct bilateral refusal, acceptance and replay checks. Other combinations and tributary offers unavailable |
 | Break before war | Pass December 24 for all four force_break calls. War is refused if the cancellation fails |
-| Court response | Deferred notification differs from ATTILA's immediate request. Stock AI offers sent for a watched rival are declined in the response hook, live count pending |
-| Terrain and economics | Static PPD land and sea grids in all three campaigns. Egypt taxes 3530 independently matched. Missing ground types, recurring income and expenses |
+| Court response | Deferred notification differs from ATTILA's immediate request. Stock AI offers sent for a watched rival are declined in the response hook (2 live under DEI). Stock war declarations and offers to the human are not covered |
+| Terrain and economics | Static PPD land and sea grids in all three campaigns. Egypt taxes 3530 independently matched. Recurring income and expenses come from the engine summary (Carnutes 2398, exact). Missing ground types |
 | Checkpoint | Aksum-only experiment excluded. Verify ordinary campaign save/reload separately |
 | Recruitment and raising | Per-unit billing and same-site retry guard added. Live interruption and failed replacement need verification |
 | Augustus attacks | Egypt 62 took Ammonium and Augila. Antony 20 approached Galatia 415, no engagement verified |

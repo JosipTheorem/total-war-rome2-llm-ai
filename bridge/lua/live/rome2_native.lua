@@ -7,11 +7,12 @@ local M = {}
 local dir = LLM_BRIDGE.dir .. "/lua/"
 local json = dofile(dir .. "json.lua")
 local loaded, dll = pcall(dofile, dir .. "native_path.lua")
-local health, project, army, siege, attack, recruit, events, negotiate, route, access, cancel, stance, raise, finance
+local health, project, army, siege, attack, recruit, events, negotiate, route, access, cancel, stance, raise, finance, points
 if loaded and type(dll) == "string" and dll:match("^rome2_%x+%.dll$") and package and package.loadlib then
     route = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "trade_route")
     access = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "access_turns")
     cancel = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "cancel_treaty")
+    points = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "action_points")
     finance = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "faction_finance")
     raise = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "raise_army")
     stance = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "set_stance")
@@ -906,6 +907,14 @@ end
 
 -- Regional taxes are one revenue component. They cannot substitute for
 -- ATTILA's recurring income, expenses or a net-income projection.
+-- Movement used this turn, 0 to 100, in ATTILA's inverted convention.
+function M.movement_spent(ch)
+    if not points then return nil end
+    local left, total = points(ch)
+    if not left or total <= 0 then return nil end
+    return math.max(0, math.min(100, 100 - math.floor(100 * left / total + 0.5)))
+end
+
 function M.probe_faction_finance(model, faction)
     local regions, taxes = faction:region_list(), 0
     for i = 0, regions:num_items() - 1 do

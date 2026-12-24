@@ -887,6 +887,23 @@ extern "C" __declspec(dllexport) int set_stance(void* L) {
         return 2;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
+// Raw values behind action_points_remaining_percent (A11B10). The Lua getter
+// divides these integers before multiplying by 100, so it only returns 0 or 100.
+extern "C" __declspec(dllexport) int action_points(void* L) {
+    static const uintptr_t base=engine();
+    if (!base) return 0;
+    __try {
+        auto ch=object(base,L,1,"CHARACTER_SCRIPT_INTERFACE");
+        if (!ch) return 0;
+        auto table=read<uintptr_t>(ch);
+        auto total=reinterpret_cast<int(__thiscall*)(uintptr_t)>(read<uintptr_t>(table+0x18))(ch);
+        auto value=reinterpret_cast<int(__thiscall*)(uintptr_t,int)>(read<uintptr_t>(table+0x14))(ch,0);
+        auto push=reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0);
+        push(L,float(value));
+        push(L,float(total));
+        return 2;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
 // Recurring totals from the engine's last economic summary, as read by its
 // own CND_*_REGULAR_INCOME and CND_*_REGULAR_EXPENDITURE conditions.
 extern "C" __declspec(dllexport) int faction_finance(void* L) {
