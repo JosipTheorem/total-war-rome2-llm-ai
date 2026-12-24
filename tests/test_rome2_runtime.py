@@ -41,7 +41,7 @@ class Rome2RuntimeTests(unittest.TestCase):
         cancel = dict(type="break_treaty", target_faction_key="emp_egypt", treaty="military_alliance")
         valid, rejected = validate_orders([cancel], view)
         self.assertFalse(valid)
-        self.assertIn("cancellation unavailable", rejected[0]["reason"])
+        self.assertIn("to cancel", rejected[0]["reason"])
         order = dict(type="propose_deal", target_faction_key="emp_egypt", offer_gold=123)
         for term in ("payments", "non_aggression_pact", "defensive_alliance", "military_alliance", "military_access"):
             valid, rejected = validate_orders([dict(order, actions=[term])], view)
@@ -63,10 +63,22 @@ class Rome2RuntimeTests(unittest.TestCase):
         self.assertFalse(validate_orders([deal], view)[0])
         other.update(can_trade=True, treaties_with_us=["non_aggression_pact"])
         self.assertFalse(validate_orders([deal], view)[0])
-        for treaty in ("non_aggression_pact", "defensive_alliance", "military_alliance", "alliance"):
+        for held, treaty, action in (
+            ("non_aggression_pact", "nap", "force_break_non_aggression_pact"),
+            ("defensive_alliance", "defensive_alliance", "force_break_defensive_alliance"),
+            ("military_alliance", "military_alliance", "force_break_military_alliance"),
+            ("military_alliance", "alliance", "force_break_alliance"),
+        ):
+            other["treaties_with_us"] = [held]
             orders = [dict(type="declare_war", target_faction_key=target),
                       dict(type="break_treaty", target_faction_key=target, treaty=treaty)]
-            self.assertFalse(validate_orders(orders, view)[0])
+            valid, rejected = validate_orders(orders, view)
+            self.assertFalse(rejected)
+            self.assertEqual([o["type"] for o in valid], ["break_treaty", "declare_war"])
+            self.assertEqual(valid[0]["state_writer_type"], action)
+        # An unusable cancellation must not let the dependent war through.
+        orders[1]["treaty"] = "trade_agreement"
+        self.assertFalse(validate_orders(orders, view)[0])
 
     def test_commander_cost_and_protected_armies(self):
         from ai_agent.faction_ai.executor import validate_orders
@@ -253,14 +265,14 @@ class Rome2OrdersTests(unittest.TestCase):
             self.assertIn('"actions":["trade_agreement"]', prompt)
             self.assertIn('"type":"raise_army"', prompt)
             self.assertIn('"type":"transfer_units"', prompt)
-            self.assertNotIn('"non_aggression_pact"', prompt)
+            self.assertIn('"type":"break_treaty"', prompt)
         self.assertIn('"type":"transfer_units"', build_turn_system_prompt(""))
 
     def test_stock_campaign_profiles(self):
         from ai_agent.faction_ai import config
         from campaign_data.launcher import app, profiles
         raw = app._profile_template(app.DEFAULT_PROFILE)
-        for prefix in config.ROME2_FACTION_PREFIXES:
+        for prefix in ("rom_", "gaul_", "emp_", "dei_", "anymod_"):
             player, rival = prefix + "player", prefix + "rival"
             profile = profiles.resolve_profile(dict(raw, watched=[rival]))
             state = {"player_faction": player, "factions": [

@@ -1143,7 +1143,7 @@ def _extract_mobile_armies(
         )
         # ROME II exposes no active_stance. Keep UNKNOWN visible and allow the
         # engine to evaluate a move, with position readback deciding the result.
-        unknown_rome = stance == "UNKNOWN" and str(faction.get("key", "")).startswith(config.ROME2_FACTION_PREFIXES)
+        unknown_rome = stance == "UNKNOWN" and config.is_rome2_faction(faction.get("key", ""))
         can_move = remaining_pct > 0 and (stance in ("DEFAULT", "MARCH") or unknown_rome)
         entry: dict[str, Any] = {
             "cqi": gen_cqi,

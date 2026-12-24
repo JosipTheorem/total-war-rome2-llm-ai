@@ -35,7 +35,15 @@ STRATEGIC_PLAN_ASYNC: bool = True
 
 # Controlled AI faction and human player faction keys
 FACTION_KEY: str = "rom_aedui"
-ROME2_FACTION_PREFIXES = ("rom_", "gaul_", "pel_", "pun_", "emp_", "3c_", "inv_", "pro_")
+# Key prefixes of the ATTILA campaigns that share this Python layer.
+ATTILA_FACTION_PREFIXES = ("att_", "mk_")
+
+
+def is_rome2_faction(key: object) -> bool:
+    """Whether ROME II rules apply. Mods add their own prefixes, so never list the ROME II ones."""
+    return bool(key) and not str(key).startswith(ATTILA_FACTION_PREFIXES)
+
+
 PLAYER_FACTION_KEY: str = "rom_arverni"
 # Optional protection for campaign test observers.
 PEACEFUL_OBSERVER_FACTION: str | None = None

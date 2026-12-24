@@ -7,10 +7,11 @@ local M = {}
 local dir = LLM_BRIDGE.dir .. "/lua/"
 local json = dofile(dir .. "json.lua")
 local loaded, dll = pcall(dofile, dir .. "native_path.lua")
-local health, project, army, siege, attack, recruit, events, negotiate, route, access
+local health, project, army, siege, attack, recruit, events, negotiate, route, access, cancel
 if loaded and type(dll) == "string" and dll:match("^rome2_%x+%.dll$") and package and package.loadlib then
     route = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "trade_route")
     access = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "access_turns")
+    cancel = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "cancel_treaty")
     events = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "diplomacy_events")
     negotiate = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "negotiate")
     M.army_stance = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "army_stance")
@@ -354,6 +355,67 @@ function M.propose_deal(model,a,b,spec,offer,demand,consent)
         return false,"native deal declined or settlement unconfirmed"
     end
     return true,"native agreement verified "..(package_terms or "gift").." net="..gold
+end
+
+-- Cancel one established treaty. Never opens a negotiation. Both relations
+-- must hold the treaty before and lose it after, and other terms must survive.
+local cancellable = { non_aggression_pact=true, defensive_alliance=true, military_alliance=true }
+local function treaty_set(a, b, skip)
+    local out = {}
+    for _, value in ipairs(a:treaty_details()[b:name()] or {}) do
+        if value ~= "current_treaty_" .. skip then out[#out+1] = value end
+    end
+    table.sort(out)
+    return table.concat(out, ",")
+end
+
+function M.cancel_treaty(model, a, b, term)
+    if not cancel then return false, "native treaty cancellation unavailable" end
+    if a:is_human() or a:name() == b:name() then return false, "requires an AI faction cancelling with another faction" end
+    if term == "alliance" then
+        term = active(a, b, "military_alliance") and "military_alliance" or "defensive_alliance"
+    end
+    if not cancellable[term] then return false, "unsupported treaty " .. tostring(term) end
+    if not active(a, b, term) or not active(b, a, term) then return false, "no active " .. term end
+    local ab, ba, ga, gb = treaty_set(a, b, term), treaty_set(b, a, term), a:treasury(), b:treasury()
+    if cancel(model, a, b, term) ~= 1 then return false, "engine refused to cancel " .. term end
+    if active(a, b, term) or active(b, a, term) then return false, term .. " still active" end
+    if a:at_war_with(b) or treaty_set(a, b, term) ~= ab or treaty_set(b, a, term) ~= ba
+        or a:treasury() ~= ga or b:treasury() ~= gb then
+        return false, term .. " cancelled with other changes. Refresh before retrying"
+    end
+    return true, "cancelled " .. term
+end
+
+local function force_break(term)
+    return function(_, source, target)
+        local model = gi():model()
+        local a, b = model:world():faction_by_key(source), model:world():faction_by_key(target)
+        local ok, message = M.cancel_treaty(model, a, b, term)
+        -- A war ordered in the same bundle depends on this cancellation.
+        local blocked = LLM_BRIDGE.unbroken or {}
+        LLM_BRIDGE.unbroken = blocked
+        local held = false
+        for name in pairs(cancellable) do
+            if (name == term or (term == "alliance" and name ~= "non_aggression_pact"))
+                and (active(a, b, name) or active(b, a, name)) then held = true end
+        end
+        blocked[source .. ">" .. target] = held and model:turn_number() or nil
+        if not ok then error(message, 0) end
+        return message
+    end
+end
+cm.force_break_non_aggression_pact = force_break("non_aggression_pact")
+cm.force_break_defensive_alliance = force_break("defensive_alliance")
+cm.force_break_military_alliance = force_break("military_alliance")
+cm.force_break_alliance = force_break("alliance")
+
+function cm:force_declare_war(source, target)
+    local blocked = LLM_BRIDGE.unbroken or {}
+    if blocked[source .. ">" .. target] == gi():model():turn_number() then
+        error("treaty cancellation failed this turn, war not declared", 0)
+    end
+    return gi():force_declare_war(source, target)
 end
 
 local function armies(f)

@@ -1942,7 +1942,7 @@ def watch_turns(
             )
             sys_prompt = _rt_mod.build_turn_system_prompt(
                 pers_text,
-                rome2=fkey.startswith(config.ROME2_FACTION_PREFIXES),
+                rome2=config.is_rome2_faction(fkey),
                 debug_reasons=debug_reasons,
                 directed_movement=directed_movement,
                 split_tactical=split_tactical,
@@ -2497,7 +2497,7 @@ def watch_turns(
 
         if lock_native_diplomacy:
             _apply_native_diplomacy_locks()
-        elif (primary_faction.startswith(config.ROME2_FACTION_PREFIXES)
+        elif (config.is_rome2_faction(primary_faction)
               and arm_fn is arm_faction_hold and pop_offers_fn is None and not dry_run):
             observing_deals = observe_native_deals()
             _log(f"Native AI offer deferral enabled={observing_deals}")
@@ -3418,7 +3418,7 @@ def watch_turns(
                             executor.resolve_rome2_deals(batches, faction_key, profiles, _resolve_offer_obj)
                             check_cancel()
 
-                        resolver = resolve_deals if multi and faction_key.startswith(config.ROME2_FACTION_PREFIXES) else None
+                        resolver = resolve_deals if multi and config.is_rome2_faction(faction_key) else None
                         token = executor.rome2_offer_resolver.set(resolver)
                         try:
                             turn_res = run_turn_fn(**turn_kwargs)

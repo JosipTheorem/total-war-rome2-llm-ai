@@ -587,7 +587,7 @@ def validate_orders(
                 if offer_gold > 0 and demand_gold > 0:
                     rejected.append({"order": order, "reason": "cannot both offer_gold and demand_gold in one deal"})
                     continue
-                if str(own_key).startswith(config.ROME2_FACTION_PREFIXES):
+                if config.is_rome2_faction(own_key):
                     terms = set(norm_acts) - {"payments"}
                     if target == player_key or terms - {"peace", "trade_agreement", "non_aggression_pact", "military_alliance", "defensive_alliance", "military_access"} or (
                         len(terms) > 1 and terms != {"trade_agreement", "non_aggression_pact"}
@@ -621,7 +621,7 @@ def validate_orders(
                 if active_with_target:
                     filtered_acts = [a for a in norm_acts if a not in active_with_target]
                     removed = [a for a in norm_acts if a in active_with_target]
-                    if removed and str(own_key).startswith(config.ROME2_FACTION_PREFIXES):
+                    if removed and config.is_rome2_faction(own_key):
                         rejected.append({"order": order, "reason": f"treaty {removed} already active with {target!r}"})
                         continue
                     if removed and not any(a != "payments" for a in filtered_acts) and (
@@ -650,7 +650,7 @@ def validate_orders(
                     cannot_trade_target = target not in own["verified_trade_partners"]
                 if "trade_agreement" in norm_acts and cannot_trade_target:
                     filtered_trade = [a for a in norm_acts if a != "trade_agreement"]
-                    if str(own_key).startswith(config.ROME2_FACTION_PREFIXES) and len(terms) > 1:
+                    if config.is_rome2_faction(own_key) and len(terms) > 1:
                         rejected.append({"order": order, "reason": "trade_agreement unavailable for package"})
                         continue
                     if not any(a != "payments" for a in filtered_trade) and (
@@ -679,15 +679,20 @@ def validate_orders(
                     }
                 )
             elif otype == "break_treaty":
-                if str(own_key).startswith(config.ROME2_FACTION_PREFIXES):
-                    blocked_wars.add(target)
-                    rejected.append({"order": order, "reason": "ROME II treaty cancellation unavailable"})
-                    continue
                 treaty_tok = str(order.get("treaty") or "").strip().lower()
                 lua_type = _BREAK_TREATY_ACTIONS.get(treaty_tok)
                 if not lua_type:
+                    if config.is_rome2_faction(own_key):
+                        blocked_wars.add(target)
                     rejected.append({"order": order, "reason": f"unsupported break_treaty type {order.get('treaty')!r}"})
                     continue
+                if config.is_rome2_faction(own_key):
+                    treaties = (notable_by_key.get(target) or {}).get("treaties_with_us")
+                    wanted = {"nap": "non_aggression_pact", "non_aggression": "non_aggression_pact"}.get(treaty_tok, treaty_tok)
+                    held = set(treaties or ())
+                    if wanted not in held and not (wanted == "alliance" and held & {"defensive_alliance", "military_alliance"}):
+                        rejected.append({"order": order, "reason": f"no {treaty_tok} with {target!r} to cancel"})
+                        continue
                 if (target, lua_type) in seen_broken_treaties:
                     rejected.append({"order": order, "reason": f"duplicate break_treaty {treaty_tok!r} for {target!r}"})
                     continue
@@ -837,7 +842,7 @@ def validate_orders(
                 if force_mgmt.get("can_raise_army") is False and acnt >= acap:
                     rejected.append({"order": order, "reason": "force_management reports can_raise_army=false"})
                     continue
-            rome2 = str(own_key).startswith(config.ROME2_FACTION_PREFIXES)
+            rome2 = config.is_rome2_faction(own_key)
             if rome2 and order.get("candidate_cqi") is None and order.get("candidate_index") is None:
                 cand_cqi, cand_idx, cost, cerr = None, None, 0, None
             else:
@@ -995,7 +1000,7 @@ def validate_orders(
                 continue
 
         if otype == "appoint_general":
-            if str(own_key).startswith(config.ROME2_FACTION_PREFIXES) and (
+            if config.is_rome2_faction(own_key) and (
                 army.get("is_faction_leader") or army.get("is_besieging")
             ):
                 rejected.append({"order": order, "reason": "cannot replace a faction leader or besieging general"})
@@ -1488,7 +1493,7 @@ def validate_orders(
                 rejected.append({"order": order, "reason": f"army {cqi} is already at {destination}"})
                 continue
             join_city = bool(target_city and start and math.dist(start, destination) <= 6)
-            if join_city and str(own_key).startswith(config.ROME2_FACTION_PREFIXES):
+            if join_city and config.is_rome2_faction(own_key):
                 occupant = next((other for other, info in own_armies.items()
                                  if other != cqi and info.get("in_settlement") and not info.get("is_navy")
                                  and info.get("region_key") == target_city and other not in moved_cqis), None)
@@ -1507,7 +1512,7 @@ def validate_orders(
                         rejected.append({"order": order, "reason": f"Land destination {destination} is blocked. The terrain map shows no nearby passable approach."})
                         continue
                     routed_waypoints = [fallback]
-            if terrain_map is None and land_army and start and str(own_key).startswith(config.ROME2_FACTION_PREFIXES):
+            if terrain_map is None and land_army and start and config.is_rome2_faction(own_key):
                 # Long Rome II field moves can return success without leaving the town.
                 # Dispatch a short approach and retain the original goal for the next turn.
                 step = _rome2_approach(start, destination)
@@ -1594,7 +1599,7 @@ def validate_orders(
             if support_error:
                 rejected.append({"order": order, "reason": support_error})
                 continue
-            if (terrain_map is None and str(own_key).startswith(config.ROME2_FACTION_PREFIXES) and rc_check
+            if (terrain_map is None and config.is_rome2_faction(own_key) and rc_check
                     and not already_besieging_target and not army.get("is_navy") and not army.get("is_at_sea")
                     and _is_number(army.get("x")) and _is_number(army.get("y"))):
                 start_xy = (round(army["x"]), round(army["y"]))
@@ -1902,7 +1907,7 @@ def build_state_writer_batches(
         elif otype == "dismantle_building":
             immediate_actions.append(
                 {
-                    "type": ("dismantle_building" if faction_key.startswith(config.ROME2_FACTION_PREFIXES)
+                    "type": ("dismantle_building" if config.is_rome2_faction(faction_key)
                              else "instantly_dismantle_building"),
                     "faction_key": faction_key,
                     "region_key": order["region_key"],

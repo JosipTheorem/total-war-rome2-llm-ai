@@ -787,3 +787,41 @@ extern "C" __declspec(dllexport) int access_turns(void* L) {
         return 2;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
+
+// The engine lapses treaties by calling these methods on the diplomacy
+// manager of the cancelling faction: CCQ_DIPLOMACY_PROPOSE_BREAK_* actions
+// (B9F480, B9A970, BA0940) and allies refusing a war (895790). They update
+// both relations, attitudes and listeners. No negotiation is opened, so an
+// established treaty never reaches the term builder.
+extern "C" __declspec(dllexport) int cancel_treaty(void* L) {
+    static const uintptr_t base=engine();
+    if (!base) return 0;
+    __try {
+        auto model=object(base,L,1,"MODEL_SCRIPT_INTERFACE");
+        auto a=object(base,L,2,"FACTION_SCRIPT_INTERFACE");
+        auto b=object(base,L,3,"FACTION_SCRIPT_INTERFACE");
+        auto kind=reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0)(L,4,nullptr);
+        if (!model || !a || !b || a==b || !kind || read<unsigned char>(a+0x730) ||
+            read<uintptr_t>(model+0x1bd4) || read<uintptr_t>(read<uintptr_t>(a+0x158)+0x58)!=model ||
+            read<uintptr_t>(read<uintptr_t>(b+0x158)+0x58)!=model) return 0;
+        auto manager=read<uintptr_t>(a+0x708), other=read<uintptr_t>(b+0x708);
+        if (!manager || !other || read<uintptr_t>(manager)!=a || read<uintptr_t>(other)!=b) return 0;
+        auto get=reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t,uintptr_t)>(base+0x89dc40);
+        auto ab=get(manager,b), ba=get(other,a);
+        if (!ab || !ba) return 0;
+        // Relation record type: 2 defensive, 3 military. The pact is a separate flag.
+        bool pact=!strcmp(kind,"non_aggression_pact");
+        unsigned type=!strcmp(kind,"defensive_alliance") ? 2 : !strcmp(kind,"military_alliance") ? 3 : 0;
+        auto active=[&](uintptr_t relation) {
+            return pact ? read<unsigned char>(relation+0xed)==1 :
+                read<unsigned>(read<uintptr_t>(relation+0x10)+0x14)==type;
+        };
+        if ((!pact && !type) || !active(ab) || !active(ba)) return 0;
+        reinterpret_cast<void(__thiscall*)(uintptr_t,uintptr_t,uintptr_t,int,int)>(
+            base+(pact ? 0x896ae0 : type==2 ? 0x895dc0 : 0x895f70))(manager,b,0,0,0);
+        ab=get(manager,b); ba=get(other,a);
+        if (!ab || !ba || active(ab) || active(ba)) return 0;
+        reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0)(L,1);
+        return 1;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}

@@ -206,6 +206,10 @@ C.make_trade_agreement = { desc = "forced trade agreement (no AI consent): targe
     return gi:force_make_trade_agreement(acting_faction_key(model, args), existing_faction(model, args, "target"))
 end }
 
+C.autosave = { desc = "write auto_save.save as soon as the campaign allows it", fn = function(gi, model, args)
+    return gi:autosave_at_next_opportunity()
+end }
+
 C.end_turn = { desc = "end the player's turn", fn = function(gi, model, args)
     return gi:end_turn(true)
 end }

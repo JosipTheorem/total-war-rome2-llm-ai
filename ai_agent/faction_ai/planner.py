@@ -585,9 +585,8 @@ def _order_schema_text(
         else ""
     )
     if rome2:
-        unavailable = {"break_treaty"}
         examples = [example.replace('"non_aggression_pact","trade_agreement"', '"trade_agreement"')
-                    for example in examples if json.loads(example)["type"] not in unavailable]
+                    for example in examples]
     orders_block = ",\n    ".join(examples)
     diplomacy_policy_line = (
         '\n  "diplomacy_policy": {"auto_accept": ["trade_agreement"], "auto_reject": ["military_access"]},'
@@ -615,7 +614,10 @@ def _order_schema_text(
             "defensive_alliance, mutual military_access) or trade_agreement plus non_aggression_pact with optional offer_gold or demand_gold, or a gift using payments. "
             "No payment to humans. In incoming_offers, deferred means the game declined on your behalf. "
             "If you want the deal, propose fresh terms back to the proposer. Reverse the payment direction "
-            "and check affordability. Accepted deals already took effect. Cancellations are unavailable."
+            "and check affordability. Accepted deals already took effect. "
+            "break_treaty cancels one listed treaty with that faction (non_aggression_pact, defensive_alliance, "
+            "military_alliance, or alliance for either kind). Cancel every such treaty before declare_war "
+            "on the same faction. Both orders may go in the same turn."
         )
         recruitment_and_siege = (
             "- Recruit up to three listed local units per army per turn in a friendly province. "
@@ -930,7 +932,7 @@ def build_turn_messages(
     """Return `(system_prompt, user_prompt)` separating static rules/identity from per-turn state."""
     system_prompt = build_turn_system_prompt(
         personality_prompt,
-        rome2=str((briefing.get("our_faction") or {}).get("key")).startswith(config.ROME2_FACTION_PREFIXES),
+        rome2=config.is_rome2_faction((briefing.get("our_faction") or {}).get("key")),
         debug_reasons=debug_reasons,
         directed_movement=bool(briefing.get("directed_movement")),
         split_tactical=bool(briefing.get("split_tactical_mode")),
@@ -968,7 +970,7 @@ def build_turn_prompt(
     include_redevelop_military = has_redevelop_military_hint(briefing)
     is_split_tactical = bool(briefing.get("split_tactical_mode"))
     native_construction = bool(briefing.get("native_construction"))
-    rome2 = str((briefing.get("our_faction") or {}).get("key")).startswith(config.ROME2_FACTION_PREFIXES)
+    rome2 = config.is_rome2_faction((briefing.get("our_faction") or {}).get("key"))
     if (
         rome2 or use_debug
         or native_construction

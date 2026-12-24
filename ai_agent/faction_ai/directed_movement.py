@@ -158,7 +158,7 @@ def resolve_orders(
                 continue
 
         center, start = _xy(anchor), _xy(army)
-        engine_route = terrain is None and own_key.startswith(config.ROME2_FACTION_PREFIXES)
+        engine_route = terrain is None and config.is_rome2_faction(own_key)
         if (not terrain and not engine_route) or center is None or start is None:
             rejected.append({"order": order, "reason": "rally requires known army positions and a terrain map"})
             continue
