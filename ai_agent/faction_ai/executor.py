@@ -589,10 +589,10 @@ def validate_orders(
                     continue
                 if config.is_rome2_faction(own_key):
                     terms = set(norm_acts) - {"payments"}
-                    if target == player_key or terms - {"peace", "trade_agreement", "non_aggression_pact", "military_alliance", "defensive_alliance", "military_access", "make_tributary"} or (
+                    if terms - {"peace", "trade_agreement", "non_aggression_pact", "military_alliance", "defensive_alliance", "military_access", "make_tributary"} or (
                         len(terms) > 1 and (terms & {"peace", "make_tributary"} or len(terms - {"trade_agreement", "military_access"}) > 1)
                     ):
-                        rejected.append({"order": order, "reason": "Use offer_peace for the player. peace and make_tributary each stand alone. trade_agreement and military_access can be combined with each other and with one pact or alliance."})
+                        rejected.append({"order": order, "reason": "peace and make_tributary each stand alone. trade_agreement and military_access can be combined with each other and with one pact or alliance."})
                         continue
                     if "make_tributary" in terms:
                         theirs = notable_by_key.get(target) or {}

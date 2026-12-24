@@ -663,6 +663,11 @@ bool add_term(uintptr_t base, uintptr_t negotiation, unsigned index, int gold) {
         reinterpret_cast<void(__thiscall*)(void*,int)>(base+0x298ae0)(terms,-1);
         reinterpret_cast<void(__thiscall*)(void*,int)>(base+0x1b1d40)(terms,-1);
     }
+    if (index==17) {
+        // The access treaty of the player's window. The other one is refused there.
+        reinterpret_cast<void(__thiscall*)(void*,int)>(base+0xa39e10)(terms,-1);
+        reinterpret_cast<void(__thiscall*)(void*,int)>(base+0xa3a060)(terms,-1);
+    }
     // Subject terms carry a direction. The first flag of each pair is tested
     // live: the recipient becomes the proposer's subject.
     if (index==8) terms[0xb9]=1;
@@ -690,9 +695,11 @@ extern "C" __declspec(dllexport) int negotiate(void* L) {
         auto b=object(base,L,3,"FACTION_SCRIPT_INTERFACE");
         auto str=reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0);
         auto term=str(L,4,nullptr), amount=str(L,5,nullptr), mode=str(L,6,nullptr);
-        if (!model || !a || !b || a==b || !term || !amount || !mode ||
-            (strcmp(mode,"court") && strcmp(mode,"ai")) ||
-            read<unsigned char>(a+0x730) || read<unsigned char>(b+0x730) ||
+        if (!model || !a || !b || a==b || !term || !amount || !mode) return 0;
+        // "player" opens the game's own window and leaves the answer to the player.
+        bool ask_player=!strcmp(mode,"player");
+        if ((!ask_player && strcmp(mode,"court") && strcmp(mode,"ai")) ||
+            read<unsigned char>(a+0x730) || (read<unsigned char>(b+0x730)!=0)!=ask_player ||
             read<uintptr_t>(model+0x1bd4)) return 0;
         int gold=atoi(amount);
         if (gold>1000000 || gold < -1000000) return 0;
@@ -700,7 +707,7 @@ extern "C" __declspec(dllexport) int negotiate(void* L) {
         // this negotiation. Peace stands alone. Trade and military access can be
         // joined with each other and with one pact or alliance.
         static const struct { const char* name; unsigned index, group; } known[]{
-            {"trade_agreement",0,1},{"military_access",1,2},{"non_aggression_pact",16,4},
+            {"trade_agreement",0,1},{"military_access",1,2},{"soft_military_access",17,2},{"non_aggression_pact",16,4},
             {"defensive_alliance",19,4},{"military_alliance",3,4},{"peace",9,7},
             {"vassal",8,7},{"client_state",20,7}};
         unsigned terms[3]{}, n=0, used=0;
@@ -729,15 +736,18 @@ extern "C" __declspec(dllexport) int negotiate(void* L) {
         if (ready && (!gold || add_term(base,neg,n ? 7 : 6,gold))) {
             if (!strcmp(mode,"court"))
                 reinterpret_cast<void(__thiscall*)(uintptr_t)>(base+0x9e9e00)(neg);
-            else if (!strcmp(mode,"ai")) {
+            else if (ask_player)
+                reinterpret_cast<void(__thiscall*)(uintptr_t,int)>(base+0x9ecae0)(neg,0);
+            else {
                 bridge_offer=true;
                 __try {
                     reinterpret_cast<void(__thiscall*)(uintptr_t,int)>(base+0x9ecae0)(neg,0);
                 } __finally { bridge_offer=false; }
             }
             result=read<uintptr_t>(model+0x1bd4)==neg ? read<int>(neg+0x20) : -2;
+            if (ask_player && result==0) result=4;
         }
-        if (read<uintptr_t>(model+0x1bd4)==neg)
+        if (result!=4 && read<uintptr_t>(model+0x1bd4)==neg)
             reinterpret_cast<void(__thiscall*)(uintptr_t)>(base+0x77d4f0)(model);
         reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0)(L,float(result));
         return 1;
@@ -791,11 +801,17 @@ namespace {
 struct RivalCourts {
     uintptr_t model=0;
     uintptr_t factions[128]{};
+    char keys[128][64]{};
     unsigned count=0;
+    uintptr_t player=0;
+    char player_key[64]{};
+    bool open(uintptr_t negotiation) const {
+        return count && model && observer.first!=uintptr_t(&observer.tail) &&
+            read<uintptr_t>(observer.first+8)==model+0x230 &&
+            read<uintptr_t>(model+0x1bd4)==negotiation;
+    }
     bool handles(uintptr_t negotiation) const {
-        if (!count || !model || observer.first==uintptr_t(&observer.tail) ||
-            read<uintptr_t>(observer.first+8)!=model+0x230 ||
-            read<uintptr_t>(model+0x1bd4)!=negotiation) return false;
+        if (!open(negotiation)) return false;
         auto from=read<uintptr_t>(negotiation+0x10);
         auto to=read<uintptr_t>(negotiation+0x14);
         if (!from || !to || read<unsigned char>(from+0x730) || read<unsigned char>(to+0x730)) return false;
@@ -812,8 +828,79 @@ struct RivalCourts {
 };
 RivalCourts courts;
 
+// Ask the watcher over ATTILA's pipe. The campaign waits, as it does there.
+// Returns 1 accept, 0 refuse, -1 no answer.
+int ask_court(const char* request, const char* id, unsigned wait_ms) {
+    const char* name="\\\\.\\pipe\\tw_attila_dip_rpc";
+    auto connect=[&]{ return CreateFileA(name,GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_EXISTING,0,nullptr); };
+    HANDLE pipe=connect();
+    if (pipe==INVALID_HANDLE_VALUE && GetLastError()==ERROR_PIPE_BUSY && WaitNamedPipeA(name,250)) pipe=connect();
+    if (pipe==INVALID_HANDLE_VALUE) return -1;
+    int answer=-1;
+    char reply[4096]{};
+    DWORD used=0, size=DWORD(strlen(request)), wrote=0, start=GetTickCount();
+    if (WriteFile(pipe,request,size,&wrote,nullptr) && wrote==size) {
+        while (GetTickCount()-start<wait_ms) {
+            DWORD ready=0, got=0;
+            if (!PeekNamedPipe(pipe,nullptr,0,nullptr,&ready,nullptr)) break;
+            if (!ready) { Sleep(2); continue; }
+            if (used+1>=sizeof(reply) ||
+                !ReadFile(pipe,reply+used,min(ready,DWORD(sizeof(reply)-1-used)),&got,nullptr) || !got) break;
+            used+=got;
+            if (!strchr(reply,'\n')) continue;
+            auto accept=strstr(reply,"\"accept\"");
+            if (strstr(reply,id) && accept && (accept=strchr(accept,':'))) {
+                accept+=1+strspn(accept+1," ");
+                answer=!strncmp(accept,"true",4) ? 1 : !strncmp(accept,"false",5) ? 0 : -1;
+            }
+            break;
+        }
+    }
+    CloseHandle(pipe);
+    return answer;
+}
+
+// The player proposed something to a rival played by a model. Same answer as
+// ask_court. A declaration of war is not a question.
+int player_offer(uintptr_t neg) {
+    if (!courts.player || !courts.open(neg) || read<uintptr_t>(neg+0x10)!=courts.player) return -1;
+    unsigned rival=0;
+    while (rival<courts.count && courts.factions[rival]!=read<uintptr_t>(neg+0x14)) ++rival;
+    auto actions=read<uintptr_t*>(neg+0x514);
+    auto n=read<unsigned>(neg+0x510);
+    if (rival==courts.count || !actions || n>32) return -1;
+    static const char* names[32]{"trade_agreement","military_access",nullptr,"military_alliance",nullptr,nullptr,
+        "payments","payments","make_tributary","peace","war","join_war",nullptr,nullptr,nullptr,nullptr,
+        "non_aggression_pact","military_access",nullptr,"defensive_alliance","make_tributary"};
+    char terms[512]{}, id[48], request[1024];
+    size_t used=0;
+    int gold=0;
+    for (unsigned i=0;i<n;++i) {
+        if (!actions[i] || !reinterpret_cast<bool(__thiscall*)(uintptr_t)>(observer.module+0x9a7030)(actions[i])) continue;
+        if (i==10) return -1;
+        // Without an amount the watcher refuses. Instalments are such a case, as in ATTILA.
+        if ((i==6 || i==7) && read<int>(actions[i]+0x18)==1) gold=read<int>(actions[i]+0x14);
+        if (names[i]) used+=snprintf(terms+used,sizeof(terms)-used,"%s%s",used ? "," : "",names[i]);
+        else used+=snprintf(terms+used,sizeof(terms)-used,"%sterm_%u",used ? "," : "",i);
+    }
+    if (!used) return -1;
+    static unsigned sequence=0;
+    snprintf(id,sizeof(id),"dip-%lu-%u",GetTickCount(),++sequence);
+    snprintf(request,sizeof(request),
+        "{\"request_id\":\"%s\",\"proposer\":\"%s\",\"recipient\":\"%s\",\"actions\":\"%s\","
+        "\"offer_gold\":%d,\"demand_gold\":%d,\"recipient_treasury\":%d}\n",
+        id,courts.player_key,courts.keys[rival],terms,gold<0 ? -gold : 0,gold>0 ? gold : 0,
+        reinterpret_cast<int(__thiscall*)(uintptr_t)>(observer.module+0x7a0e30)(courts.factions[rival]+0x168));
+    return ask_court(request,id,45000);
+}
+
 void __fastcall respond_to_rival(uintptr_t cai, uintptr_t, uintptr_t neg, int arg) {
     auto base=observer.module;
+    int answer=player_offer(neg);
+    if (answer>=0) {
+        reinterpret_cast<void(__thiscall*)(uintptr_t)>(base+(answer ? 0x9e9e00 : 0x9eb600))(neg);
+        return;
+    }
     if (courts.handles(neg) && observer.count<128) {
         bool deferred=courts.watched(read<uintptr_t>(neg+0x14));
         if (deferred) deferred_offer=neg; else ++declined_outgoing;
@@ -860,7 +947,18 @@ extern "C" __declspec(dllexport) int diplomacy_events(void* L) {
             auto f=object(base,L,3,"FACTION_SCRIPT_INTERFACE");
             if (!f || read<unsigned char>(f+0x730) || courts.model!=model ||
                 courts.count>=128 || !court_response(true)) return 0;
+            auto key=reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0)(L,4,nullptr);
+            if (!key || strlen(key)>=sizeof(courts.keys[0])) return 0;
+            strcpy_s(courts.keys[courts.count],key);
             courts.factions[courts.count++]=f;
+            strcpy_s(buf,"ok");
+        } else if (!strcmp(op,"player")) {
+            auto f=object(base,L,3,"FACTION_SCRIPT_INTERFACE");
+            auto key=reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0)(L,4,nullptr);
+            if (!f || !read<unsigned char>(f+0x730) || courts.model!=model ||
+                !key || strlen(key)>=sizeof(courts.player_key)) return 0;
+            strcpy_s(courts.player_key,key);
+            courts.player=f;
             strcpy_s(buf,"ok");
         } else if (!strcmp(op,"id")) {
             auto f=object(base,L,3,"FACTION_SCRIPT_INTERFACE");
@@ -881,6 +979,7 @@ extern "C" __declspec(dllexport) int diplomacy_events(void* L) {
             bool start=!strcmp(op,"start");
             if (!start && strcmp(op,"stop")) return 0;
             courts.count=0;
+            courts.player=0;
             courts.model=start ? model : 0;
             if (o.module && !court_response(false)) return 0;
             if (start) {
@@ -1090,8 +1189,10 @@ extern "C" __declspec(dllexport) int access_turns(void* L) {
         auto ba=get(read<uintptr_t>(b+0x708),a);
         if (!ab || !ba) return 0;
         auto push=reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0);
-        push(L,float(read<int>(ab+12)));
-        push(L,float(read<int>(ba+12)));
+        // Rivals use the first treaty, the player's window the second.
+        auto turns=[](uintptr_t side){ int n=read<int>(side+12); return float(n ? n : read<int>(side+0xf0)); };
+        push(L,turns(ab));
+        push(L,turns(ba));
         return 2;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }

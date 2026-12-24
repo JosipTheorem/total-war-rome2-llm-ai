@@ -47,8 +47,9 @@ class Rome2RuntimeTests(unittest.TestCase):
             valid, rejected = validate_orders([dict(order, actions=[term])], view)
             self.assertFalse(rejected)
             self.assertEqual(valid[0]["offer_gold"], 123)
-        for override in (dict(offer_gold=124), dict(target_faction_key="emp_octavian"),
-                         dict(demand_gold=10), dict(actions=["peace", "trade_agreement"]),
+        # The player answers in the game's own window.
+        self.assertTrue(validate_orders([dict(order, actions=["payments"], target_faction_key="emp_octavian")], view)[0])
+        for override in (dict(offer_gold=124), dict(demand_gold=10), dict(actions=["peace", "trade_agreement"]),
                          dict(actions=["non_aggression_pact", "defensive_alliance"])):
             self.assertFalse(validate_orders([dict(order, actions=["payments"]) | override], view)[0])
         package = ["trade_agreement", "military_access", "defensive_alliance"]

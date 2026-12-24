@@ -185,6 +185,8 @@ function M.dispatch(B, req_id, op, args)
         -- The writer caches this table. Replace methods without reinstalling its event callbacks.
         local current = rawget(_G, "STATE_WRITER_NATIVE_MOCK")
         if type(current) ~= "table" then return respond(req_id, { ok = false, error = "writer not loaded" }) end
+        -- The next DLL will not touch a call site that this one still holds.
+        if current.disable_diplomacy_hook then pcall(current.disable_diplomacy_hook) end
         local updated = dofile(DIR .. "/lua/rome2_native.lua")
         for key, value in pairs(updated) do current[key] = value end
         return respond(req_id, { reloaded = true })

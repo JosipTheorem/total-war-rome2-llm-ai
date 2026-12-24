@@ -615,7 +615,7 @@ def _order_schema_text(
             "or send a gift using payments. A refused package can be retried as a smaller one. "
             "make_tributary, alone, asks the target to become our client state or satrapy. Use it only when "
             "our_faction has can_take_subjects, at peace, and the target has no overlord. "
-            "No payment to humans. In incoming_offers, deferred means the game declined on your behalf. "
+            "propose_deal to the player opens the game's own window and the player decides, one open window at a time. In incoming_offers, deferred means the game declined on your behalf. "
             "If you want the deal, propose fresh terms back to the proposer. Reverse the payment direction "
             "and check affordability. Accepted deals already took effect. "
             "break_treaty cancels one listed treaty with that faction (non_aggression_pact, defensive_alliance, "

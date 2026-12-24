@@ -112,7 +112,7 @@ function M.query_treaty(fa, fb)
         for i=0,factions:num_items()-1 do
             local other = factions:item_at(i)
             local key = other:name()
-            if key~=fa:name() and contacts[key] and not other:is_human() then
+            if key~=fa:name() and contacts[key] then
                 if route and not fa:trade_route_limit_reached() and not other:trade_route_limit_reached()
                     and not fa:at_war_with(other) and not fa:is_trading_with(other)
                     and route(fa,other)==1 then partners[#partners+1]=key end
@@ -168,7 +168,7 @@ end
 local diplomatic_terms = {
     [0]="trade_agreement", [1]="military_access", [3]="military_alliance", [6]="payments", [7]="payments",
     [8]="make_tributary", [20]="make_tributary",
-    [9]="peace", [10]="war", [11]="join_war", [16]="non_aggression_pact", [19]="defensive_alliance",
+    [9]="peace", [10]="war", [11]="join_war", [16]="non_aggression_pact", [17]="military_access", [19]="defensive_alliance",
 }
 local watched = {}
 function M.enable_diplomacy_hook(keys)
@@ -183,7 +183,10 @@ function M.enable_diplomacy_hook(keys)
         for key in pairs(watched) do remaining[key]=true end
         for i=0,list:num_items()-1 do
             local f=list:item_at(i)
-            if watched[f:name()] and not f:is_human() and events(model,"watch",f)=="ok" then
+            if f:is_human() then
+                -- The court answers the player's own proposals at once.
+                events(model,"player",f,f:name())
+            elseif watched[f:name()] and events(model,"watch",f,f:name())=="ok" then
                 remaining[f:name()]=nil
             end
         end
@@ -230,13 +233,14 @@ function M.pop_incoming_offers()
     return true,json.encode(result)
 end
 
--- The companion presents these offers on the next player turn. No treaty is
--- changed until a matching, unexpired offer is explicitly accepted.
+-- Open the game's own window. If another one is open, the companion presents the
+-- offer on the next player turn. No treaty is changed until the player accepts.
 function cm:faction_offers_peace_to_other_faction(source, target)
     local bridge = LLM_BRIDGE
     local model = gi():model()
     local a, b = model:world():faction_by_key(source), model:world():faction_by_key(target)
     if a:is_human() or not b:is_human() or not a:at_war_with(b) then error("invalid peace offer") end
+    if M.propose_deal(model, a, b, "peace", 0, 0) then return "opened the player's window" end
     bridge.peace_offers = bridge.peace_offers or {}
     bridge.peace_seq = (bridge.peace_seq or 0) + 1
     local id = bridge.load_id .. "-" .. source .. "-" .. model:turn_number() .. "-" .. bridge.peace_seq
@@ -362,7 +366,8 @@ end
 function M.propose_deal(model,a,b,spec,offer,demand,consent)
     if not negotiate then return false,"native diplomacy unavailable" end
     if consent==false then return false,"recipient court declined" end
-    if a:is_human() or b:is_human() or a:name()==b:name() then return false,"requires distinct AI factions" end
+    if a:is_human() or a:name()==b:name() then return false,"requires another faction" end
+    local ask_player=b:is_human()
     offer,demand=tonumber(offer),tonumber(demand)
     if not offer or not demand or offer<0 or demand<0 or (offer>0 and demand>0)
         or offer>available(a) or demand>available(b) then return false,"invalid or unaffordable payment" end
@@ -404,18 +409,21 @@ function M.propose_deal(model,a,b,spec,offer,demand,consent)
         local ab,ba=access(a,b)
         if ab~=0 or ba~=0 then return false,"requires no existing access in either direction" end
     end
-    if type(b:faction_attitudes()[a:name()])~="number" then return false,"no diplomatic contact" end
+    local judge,other=ask_player and a or b, ask_player and b or a
+    if type(judge:faction_attitudes()[other:name()])~="number" then return false,"no diplomatic contact" end
     local aa,bb=a:treasury(),b:treasury()
     local gold=demand-offer
     local package_terms=table.concat(terms,",")
-    local mode=consent and "court" or "ai"
-    local result
+    local mode=ask_player and "player" or consent and "court" or "ai"
     if wanted.make_tributary then
         -- The culture decides whether the game offers client states or satrapies.
         package_terms=relation(a,b,"subjects")%2==1 and "client_state" or "vassal"
-        result=negotiate(model,a,b,package_terms,tostring(gold),mode)
-    else
-        result=negotiate(model,a,b,package_terms,tostring(gold),mode)
+    end
+    if ask_player then package_terms=package_terms:gsub("military_access","soft_military_access") end
+    local result=negotiate(model,a,b,package_terms,tostring(gold),mode)
+    if ask_player then
+        if result==4 then return true,"dispatched_to_human actions="..package_terms.." net="..gold end
+        return false,"the player's window could not be opened"
     end
     if not result or result==-1 then return false,"native negotiation unavailable" end
     local settled=a:treasury()==aa+gold and b:treasury()==bb-gold

@@ -745,6 +745,9 @@ def handle_pending_diplomacy_request(
     )
     if unknown_payment:
         policy_hit = (False, "ROME II's diplomacy bridge could not verify the payment amount or who pays.")
+    own_gold, demanded = offer.get("recipient_treasury"), offer.get("demand_gold")
+    if type(own_gold) is int and type(demanded) is int and demanded > max(own_gold, 0):
+        policy_hit = (False, f"We cannot pay {demanded}. Our treasury holds {own_gold}.")
     if policy_hit is not None:
         p_accept, p_reason = policy_hit
         decision: dict[str, Any] = {
@@ -2473,7 +2476,7 @@ def watch_turns(
             diplomacy_attempted = lock_diplomacy_fn is lock_faction_diplomacy
             if diplomacy_attempted and config.is_rome2_faction(primary_faction):
                 # The engine asks these locks before the stock AI declares or joins a war or
-                # sends an offer. Incoming offers are deferred by the listener, without ATTILA's pipe.
+                # sends an offer. The listener defers AI offers and asks the court about the player's.
                 command = sw_write.build_command(
                     [{"type": "force_diplomacy", "faction_key": key, "target_faction_key": "all",
                       "diplomacy": "all", "can_offer": False, "can_accept": True, "bidirectional": False}
@@ -2485,7 +2488,7 @@ def watch_turns(
                 locked = sw_write.wait_for_result(command["command_id"], result_path, timeout_s=20.0)
                 if locked.get("status") != "executed":
                     raise RuntimeError(f"Failed to lock stock diplomacy for {list(profiles)}: {locked}")
-                observing_deals = observe_native_deals()
+                observing_deals = hook_active = observe_native_deals()
                 _log(f"Locked stock diplomacy for {', '.join(profiles)}. Offer deferral enabled={observing_deals}")
                 return
             hook_csv = ",".join(profiles) if multi else primary_faction
@@ -2552,7 +2555,7 @@ def watch_turns(
             _apply_native_diplomacy_locks()
         elif (config.is_rome2_faction(primary_faction)
               and arm_fn is arm_faction_hold and pop_offers_fn is None and not dry_run):
-            observing_deals = observe_native_deals()
+            observing_deals = hook_active = observe_native_deals()
             _log(f"Native AI offer deferral enabled={observing_deals}")
         if config.is_rome2_faction(primary_faction) and arm_fn is arm_faction_hold and not dry_run:
             try:

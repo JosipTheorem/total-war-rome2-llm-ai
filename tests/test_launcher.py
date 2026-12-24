@@ -515,7 +515,7 @@ class WatcherControlTests(unittest.TestCase):
         pipe.start.side_effect = OSError("pipe failed")
         self.kwargs["lock_native_diplomacy"] = True
         with (
-            # The shared pipe path. ROME II locks without it.
+            # The shared ATTILA path.
             mock.patch.object(watcher.config, "is_rome2_faction", return_value=False),
             mock.patch.object(watcher, "_DipRpcPipeServer", return_value=pipe),
             mock.patch.object(watcher.sw_write, "write_command"),
@@ -529,7 +529,7 @@ class WatcherControlTests(unittest.TestCase):
         self.assertEqual(result["release_status"], "released")
         self.assertEqual(self.events[-1]["event"], "stopped")
 
-    def test_rome2_locks_stock_diplomacy_without_pipe_and_restores(self) -> None:
+    def test_rome2_locks_stock_diplomacy_and_restores(self) -> None:
         self.kwargs["lock_native_diplomacy"] = True
         self.kwargs["arm_fn"] = mock.Mock(side_effect=RuntimeError("stop here"))
         with (
@@ -539,7 +539,8 @@ class WatcherControlTests(unittest.TestCase):
             mock.patch.object(watcher, "restore_native_diplomacy", return_value={"status": "executed"}) as restore,
         ):
             watcher.watch_turns(**self.kwargs)
-        pipe.assert_not_called()
+        pipe.return_value.start.assert_called_once()  # answers the player's proposals
+        pipe.return_value.stop.assert_called_once()
         sent = [a for call in write.call_args_list for a in call.args[0]["actions"]]
         lock = next(a for a in sent if a["type"] == "force_diplomacy")
         self.assertEqual((lock["faction_key"], lock["target_faction_key"], lock["can_offer"], lock["can_accept"]),
@@ -581,6 +582,16 @@ class WatcherControlTests(unittest.TestCase):
         self.assertFalse(result["accept"])
         self.assertIn("could not verify the payment amount or who pays", result["reason"])
         self.assertFalse(memory_path.exists())
+        offer.update(offer_gold=0, demand_gold=5400, recipient_treasury=477)
+        with mock.patch.object(planner, "_invoke_agent_text") as ask:
+            result = watcher.handle_pending_diplomacy_request(
+                agent="agy", faction_key=faction, player_faction_key=human,
+                prompt_file=config.default_prompt_path(faction), memory_file=memory_path,
+                state_file=self.path / "state.json", rpc_dir=self.path, offer=offer, write_response_file=False,
+            )
+        ask.assert_not_called()
+        self.assertFalse(result["accept"])
+        self.assertIn("cannot pay 5400", result["reason"])
 
     def test_same_turn_offer_keeps_that_turns_memory(self) -> None:
         # Reproduces a real campaign: England played turn 2, then answered the player's peace offer on
