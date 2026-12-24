@@ -213,6 +213,7 @@ end
 local applied = {}
 function M.apply_polyfills()
     local gi = B.game_interface
+    CM.game_interface = gi -- ATTILA's shroud and camera actions call it directly
     local world = gi:model():world()
     local samples = { model = gi:model() }
     local flist = world:faction_list()
