@@ -44,73 +44,47 @@ invent results; verify by readback and log real outcomes.
    (`bridge/ui_tool.py`, `bridge/ui_actions.py`) with verified flows for recruitment, research, events, AI
    offers to the player, pre-battle autoresolve and battle results (human faction UI only).
 
-## Resume here after the December 23 evening stop
+## Resume here (December 24)
 
-Code shipped in v0.1.3 at 51e438a. Check git status -sb and git log -3
-first, preserve anything newer. Read the last four experiment-log sections
-and matrix A. ATTILA reference remains read-only. No reset or force push.
+Read the December 24 sections of experiment-log.md and the matrix first.
+Check git status -sb and git log -5, and preserve anything newer.
 
-**Shutdown state.** No Rome2.exe at the final check. The packaged worker
-reinstalled the standard bridge and passed six preflight checks with no
-ROME2_AI_DATA_DIR override. Removed the separate DEI test mod list. Seven
-saves and preferences matched this session's SHA-256 baseline. The CA
-launcher metadata changed later for ATTILA only. Preserve that newer file.
-Never restore a historical backup over current files.
+**Verified on December 24.**
+- Packaged v0.1.3: two rivals, two turns, save and reload.
+- Treaty cancellation through the engine: pact, defensive, military.
+- Mods: `bridge/mods.py` reads data from every active pack. DEI played T1 to
+  T7 with Haiku Low in an isolated data folder. No DEI-specific code.
+- `raise_army` uses the stock AI's own creator with the engine's cap and price.
+- Settlement grants saved while unbilled were charged once after a reload.
+- Stances in the field, field attacks, taking over a siege, assault.
+- Exact movement left, recurring income and expenses.
+- Stock AI offers sent for a watched rival are declined.
 
-**Evidence.** Luna Low controlled two rivals in each fresh campaign.
-Rome T1–5 Aedui/Carnutes, Gaul T1–6 Arverni/Suebi, Augustus T1–6
-Antony/Egypt. All 34 releases completed and observer snapshots reached
-T6/T7/T7 with zero pending. The observer made peace to avoid battles.
-Rome ran before combined deals were enabled. The trade+pact+123 test was
-direct via writer, after unhook. Gaul ran before terrain and stance checks.
-Augustus used static routing. Egypt 62 captured Ammonium and Augila.
-The 306-test command is in BUILD_COMMANDS.txt. The legacy ATTILA installer
-suite is separate and refused a foreign DLL. Never replace that DLL.
+**Landmines.**
+- NEVER send an active treaty through the negotiation term builder. It
+  crashed the game twice. Cancellation has its own path.
+- `action_points_remaining_percent` only returns 0 or 100. Use movement_spent.
+- After an assault the siege and pending battle objects are gone. Do not read
+  them. Read the city owner on the next snapshot.
+- Buttons in hidden containers claim to be visible. Walk from the root.
+- The bridge is silent during a movie. That is not a crash.
+- Never release a held turn while pending_battle is active.
+- `reload_native` swaps the DLL and rome2_native.lua. Stop the watcher first.
+  Changes to state_reader or state_writer need a new session.
+- Never load a vanilla save with mods, or the other way round.
 
-**Next work in order**
+**Open.**
+- Stock AI war declarations by a watched rival, and its offers to the human,
+  do not pass through the response hook.
+- Deals beyond trade plus pact with payment, and tributary proposals.
+- Terrain data has no ground types.
+- DEI beyond T7, population effects and battles.
+- Waiting through a movie is only covered by a unit test.
 
-1. Finish the v0.1.3 packaged campaign test. Only installation and preflight,
-   ZIP CRC and embedded files have been verified on this release. Use a
-   fresh backup and isolated profile. Reload a newly made compatible disposable
-   campaign, compare turn, ownership, army IDs and rosters, treasury, pending
-   orders and court memory. Arm a rival, stop and verify movement, end-turn
-   release, listener stop and debug_hooks pending_count 0. No automatic
-   restoration over newer saves. The launcher now chooses an unused suffix.
-2. Exercise settlement fallback delivery and interrupted-save recovery in
-   game. Most recent Luna recruits went through the provincial queue. Lua
-   tests cover partial and late settlement deliveries. The ledger expires
-   after the next round and infers delivery from unit counts. Verify a real
-   save/load and partial army creation followed by failed appointment,
-   including duplicate rejection and exact balances. Refresh before retries.
-3. No safe bilateral treaty-break call found. ATTILA Venice T27 vs Milan
-   used cm.force_break_* for pact and alliances. Keep ROME II cancellation
-   and dependent war disabled until independent evidence. NEVER resubmit
-   established terms to the negotiation builder (two historical exits).
-   Preserve build guards. Test both parties, unrelated terms, failure,
-   replay, generic alliance alias and same-turn war. Current bundles support
-   trade + pact and payment. Arbitrary terms, tributary proposals, blocking
-   outgoing CAI and immediate handling of unsolicited offers remain gaps.
-4. Repeat long runs with final code. Check terrain-based staging, camp,
-   ambush and raid with movement available, siege continuation, stuck moves,
-   popup handling, real commander failure and cleanup. Cross-check finance
-   against recurring income and expenses. Regional taxes are only one part.
-   Aksum-only experiment checkpoints are outside routine gameplay.
-5. DEI is a separate fresh-start smoke test only. See log for pack order.
-   Use native_recruitment_only=true in the isolated generated config before
-   boot. It disables local grants and create_force, and hides stock army
-   caps. Never assume the launcher's normal profile enables DEI or its guard.
-   Verify manpower, restrictions, pricing, caps, diplomacy, holds and reload.
-   Do not use vanilla saves. Do not edit the normal mod list or Workshop packs.
-
-**Local evidence only.** C:\Users\dujme\Documents\Codex\2026-12-23\i-s\work
-contains grand, gaul and aug snapshots, events, prompts, latest_autosave.save,
-dei_state.json and logs. Review any helper before adapting. Historical PIDs,
-paths, close/restore logic and backups are unsafe to reuse. The Gaul and
-Augustus autosaves have not yet been reloaded. Do not commit any of this.
-Use an isolated ROME2_AI_DATA_DIR, launch_rome2.py or the packaged worker.
-No Computer Use, mouse, screenshots, batch files or battle orders. Stop
-watchers and verify release before reload or campaign changes. Restore normal
-packaged config afterwards. Commit short titles to main and push regularly.
+**Test setup.** Use a separate ROME2_AI_DATA_DIR and disposable saves. Take a
+SHA-256 baseline first. Tests use Claude Haiku at low effort. No Computer Use,
+mouse, screenshots, batch files or battle control. Restore the normal bridge
+configuration afterwards. Never commit saves, dumps or binaries.
 
 ## Dev loop cheat sheet
 
