@@ -469,7 +469,7 @@ def read_campaign_state(
                             raw = state_path.read_text(encoding="utf-8")
                         return json.loads(raw)
             except (OSError, json.JSONDecodeError):
-                pass
+                last_sig = None  # busy file: look again even if it does not change
         time.sleep(poll_interval_s)
     raise TimeoutError(f"Timed out after {timeout_s:.1f}s waiting for state_reader token {token}")
 

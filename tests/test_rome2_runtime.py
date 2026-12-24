@@ -33,6 +33,24 @@ class Rome2RuntimeTests(unittest.TestCase):
             batches = build_state_writer_batches([order], faction, mid_turn=True)
             self.assertEqual(batches[0]["actions"], [dict(order, type=expected, faction_key=faction)])
 
+    def test_snapshot_is_read_again_after_a_sharing_violation(self):
+        from ai_agent.faction_ai import run_turn
+        real, busy = Path.open, [True]
+
+        def open_busy_once(path, *args, **kwargs):
+            if path.name == "state.json" and busy:
+                busy.clear()
+                raise PermissionError("busy")
+            return real(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "state.json").write_text('{"request_id": "token"}', encoding="utf-8")
+            with mock.patch.object(run_turn.app_paths, "state_reader_dir", return_value=Path(tmp)), \
+                 mock.patch.object(run_turn.uuid, "uuid4", return_value=mock.Mock(hex="token")), \
+                 mock.patch.object(Path, "open", open_busy_once):
+                run_turn._ORIG_REFRESH_LIVE_STATE(timeout=0.5)
+        self.assertFalse(busy)
+
     def test_native_rival_terms_and_consent_boundary(self):
         from ai_agent.faction_ai.executor import validate_orders
         view = {"our_faction": {"key": "emp_antony", "treasury": 123},

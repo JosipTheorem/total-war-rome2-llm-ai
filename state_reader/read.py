@@ -66,7 +66,7 @@ while time.monotonic() < deadline:
                     print(text)
                     raise SystemExit(0)
         except OSError:
-            pass
+            last_sig = None  # busy file: look again even if it does not change
     time.sleep(0.02)
 
 raise SystemExit("Timed out waiting for game. Make sure ROME II is running with a loaded campaign.")

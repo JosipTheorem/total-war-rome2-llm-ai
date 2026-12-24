@@ -170,7 +170,7 @@ def refresh_live_state(
                         if any(m in full_text for m in markers):
                             return
             except OSError:
-                pass
+                last_sig = None  # busy file: look again even if it does not change
         time.sleep(0.02)
     raise RuntimeError("state_reader timeout waiting for game. Make sure ROME II is running with a loaded campaign.")
 
