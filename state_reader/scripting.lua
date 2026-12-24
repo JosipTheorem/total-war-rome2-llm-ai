@@ -1182,7 +1182,6 @@ local WATCH_EVENTS = {
     "RecruitmentItemIssuedByPlayer",
     "ResearchStarted",
     "ResearchCompleted",
-    "GovernorshipTaxRateChanged",
     "CharacterCreated",
     "CharacterConvalescedOrKilled",
     "CharacterCharacterTargetAction",

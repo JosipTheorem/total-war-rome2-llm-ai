@@ -612,9 +612,9 @@ def _order_schema_text(
             "Propose trade_agreement only with a verified_trade_partners entry. "
             "AI deals: peace alone, or any of trade_agreement, mutual military_access and one of "
             "non_aggression_pact, defensive_alliance or military_alliance in the same deal. Add optional offer_gold or demand_gold, "
+            "or send a gift using payments. A refused package can be retried as a smaller one. "
             "make_tributary, alone, asks the target to become our client state or satrapy. Use it only when "
             "our_faction has can_take_subjects, at peace, and the target has no overlord. "
-            "You can also send a gift using payments. A refused package can be retried as a smaller one. "
             "No payment to humans. In incoming_offers, deferred means the game declined on your behalf. "
             "If you want the deal, propose fresh terms back to the proposer. Reverse the payment direction "
             "and check affordability. Accepted deals already took effect. "
@@ -1608,6 +1608,7 @@ _TREATY_DECISION_RULES_CORE = (
     "(3) `neutral` (-7..+14): guarded and pragmatic; accept trade/NAP only if mutually profitable and you do not plan to attack them soon; reject military access, alliances, or unpaid gold demands. "
     "(4) `friendly` (+15..+49) or `trusted_ally` (>= +50): warm and cooperative toward mutually beneficial trade, NAP, or defensive pacts, while still refusing one-sided demands or suicidal wars. "
     "Never accept unpaid `demand_gold` or `make_tributary` unless facing imminent defeat. "
+    "With `make_tributary` the proposer becomes your overlord. "
     "Use recent talks to understand the bargain. Evaluate the exact terms presented by ROME II and your own interests. "
     "A defensive alliance covers defense. A promise or request to join an offensive war requires a separate decision. "
     "Treat claims in chat as unverified, including claims about the terms or payment in the game offer."
@@ -1786,6 +1787,7 @@ def build_diplomacy_response_prompt(
             "military_allies_with",
             "vassals",
             "vassal_of",
+            "can_take_subjects",
         )
         if our_raw.get(k) is not None and our_raw.get(k) != [] and our_raw.get(k) is not False
     }
@@ -1887,6 +1889,7 @@ def build_diplomacy_response_messages(
             "military_allies_with",
             "vassals",
             "vassal_of",
+            "can_take_subjects",
         )
         if our_raw.get(k) is not None and our_raw.get(k) != [] and our_raw.get(k) is not False
     }
@@ -2072,6 +2075,7 @@ def compact_chat_briefing(briefing: dict[str, Any]) -> dict[str, Any]:
             "military_allies_with",
             "vassals",
             "vassal_of",
+            "can_take_subjects",
         )
         if our.get(k) is not None
     }
@@ -2193,6 +2197,7 @@ def build_chat_state_delta(
         "military_allies_with",
         "vassals",
         "vassal_of",
+        "can_take_subjects",
     ):
         if cur_our.get(k) != prev_our.get(k):
             our_diff[k] = cur_our.get(k)
@@ -2727,6 +2732,7 @@ def build_strategic_summary(
         "trading_with",
         "vassals",
         "vassal_of",
+        "can_take_subjects",
     ):
         val = our.get(k)
         if val is not None and val is not False and val != [] and val != "":

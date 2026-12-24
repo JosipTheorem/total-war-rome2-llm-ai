@@ -2815,7 +2815,7 @@ class TestOptimizedReaderAndWriterBundles(unittest.TestCase):
             lua.execute(lua_src)
             lua.execute("""
             reader_listeners.state_reader_ev_CharacterConvalescedOrKilled({})
-            for _ = 1, 201 do reader_listeners.state_reader_ev_GovernorshipTaxRateChanged({}) end
+            for _ = 1, 201 do reader_listeners.state_reader_ev_BuildingCompleted({}) end
             """)
             (td_path / "request.txt").write_text("tok-c|focus=f2", encoding="utf-8")
             lua.globals().state_reader.check_request()

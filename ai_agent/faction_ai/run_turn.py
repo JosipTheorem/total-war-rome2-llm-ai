@@ -200,17 +200,7 @@ def _build_briefing_from_prepared(
         own_fac["verified_trade_partners"], own_fac["trade_eligibility_status"] = cached_trade
     tv = prepared_briefing.get("treaty")
     if isinstance(tv, dict) and own_fac is not None:
-        for field in (
-            "non_aggression_pacts_with",
-            "defensive_allies_with",
-            "military_allies_with",
-            "military_access_with",
-            "vassals",
-            "vassal_of",
-        ):
-            if isinstance(tv.get(field), list):
-                own_fac[field] = tv[field]
-        own_fac["can_take_subjects"] = tv.get("can_take_subjects") is True
+        _copy_treaties(own_fac, tv)
     wv = prepared_briefing.get("world_vassals")
     if isinstance(wv, dict):
         for f_item in local_state["factions"]:
@@ -1645,16 +1635,7 @@ def _load_and_probe_briefing(
                 probe_ok = True
                 tv = prepared_briefing["treaty"]
                 if own_fac is not None:
-                    for field in (
-                        "non_aggression_pacts_with",
-                        "defensive_allies_with",
-                        "military_allies_with",
-                        "military_access_with",
-                        "vassals",
-                        "vassal_of",
-                    ):
-                        if isinstance(tv.get(field), list):
-                            own_fac[field] = tv[field]
+                    _copy_treaties(own_fac, tv)
                     if isinstance(tv.get("can_trade"), list):
                         bundled_can_trade = [str(x) for x in tv["can_trade"] if isinstance(x, str)]
                 wv = prepared_briefing.get("world_vassals")
@@ -1732,16 +1713,7 @@ def _load_and_probe_briefing(
                         if not (act.get("ok") and isinstance(rv, dict)):
                             continue
                         if kind == "treaty" and own_fac is not None:
-                            for field in (
-                                "non_aggression_pacts_with",
-                                "defensive_allies_with",
-                                "military_allies_with",
-                                "military_access_with",
-                                "vassals",
-                                "vassal_of",
-                            ):
-                                if isinstance(rv.get(field), list):
-                                    own_fac[field] = rv[field]
+                            _copy_treaties(own_fac, rv)
                             if isinstance(rv.get("can_trade"), list):
                                 bundled_can_trade = [str(x) for x in rv["can_trade"] if isinstance(x, str)]
                         elif kind == "force_mgmt":
@@ -1770,16 +1742,7 @@ def _load_and_probe_briefing(
                     probe_ok = True
                     rv = ((qt_res.get("actions") or [{}])[0]).get("return_value")
                     if isinstance(rv, dict) and own_fac is not None:
-                        for field in (
-                            "non_aggression_pacts_with",
-                            "defensive_allies_with",
-                            "military_allies_with",
-                            "military_access_with",
-                            "vassals",
-                            "vassal_of",
-                        ):
-                            if isinstance(rv.get(field), list):
-                                own_fac[field] = rv[field]
+                        _copy_treaties(own_fac, rv)
                         if isinstance(rv.get("can_trade"), list):
                             bundled_can_trade = [str(x) for x in rv["can_trade"] if isinstance(x, str)]
                 except TimeoutError:
@@ -1873,6 +1836,16 @@ def _load_and_probe_briefing(
             include_leader_profile=include_leader_profile,
         )
     return state, briefing, probe_ok
+
+
+def _copy_treaties(own_fac: dict[str, Any], treaty: dict[str, Any]) -> None:
+    """Add the native treaty lists, which the reader's snapshot lacks."""
+    for field in ("non_aggression_pacts_with", "defensive_allies_with", "military_allies_with",
+                  "military_access_with", "vassals", "vassal_of"):
+        if isinstance(treaty.get(field), list):
+            own_fac[field] = treaty[field]
+    if treaty.get("can_take_subjects"):
+        own_fac["can_take_subjects"] = True
 
 
 def _probe_live_recruit_pools(state: dict[str, Any], faction_key: str) -> dict[int, list[dict[str, Any]]]:
