@@ -22,8 +22,9 @@ Battle automation is outside the port.
    running bridge game and select living rival factions. Remove any unavailable entries.
    The launcher rejects the human faction. Save a separate profile for each campaign.
 5. Attach to the running campaign if necessary. Wait until the watcher is ready before
-   ending your turn. Use **Campaign Feed** for decisions, **F9** for court chat and
-   the main window for peace offers. Use windowed or borderless mode for chat.
+   ending your turn. Use **Campaign Feed** for decisions and **F9** for court chat.
+   Rivals' offers open in the game's diplomacy window. A peace offer that finds the
+   window busy waits in the main window of the app. Use windowed or borderless mode for chat.
    Respond to campaign dialogs yourself. Stop the watcher before switching campaigns.
 
 Profiles, chat, backups and memory live under %LOCALAPPDATA%\ROME II LLM AI.
@@ -57,15 +58,18 @@ are blocked for the rest of that turn.
 Orders can fail because of movement, terrain, queues or campaign rules.
 
 AI rivals can propose trade, peace, non-aggression pacts and defensive or
-military alliances, plus mutual military access. Each proposal can include
-one payment. Trade and non-aggression can be combined in one offer.
-Watched courts decide proposals
-from other watched courts. The game evaluates proposals to unassigned rivals.
-While watching, the mod temporarily redirects the game’s AI deal response
-in memory. It declines unsolicited AI proposals to watched rivals and passes
+military alliances, plus mutual military access. Trade, access and one pact or
+alliance can be combined, with one payment. Cultures that can take subjects may
+ask for a client state or satrapy.
+Watched courts decide proposals from other watched courts and from you. The
+game waits a few seconds while the court thinks. It refuses payment by
+instalments. The game evaluates proposals to unassigned rivals.
+While watching, the game's own AI cannot start wars or send offers for a watched
+rival. Stopping the watcher or loading the save undoes this. The mod also
+temporarily redirects the game’s AI deal response in memory. It declines unsolicited AI proposals to watched rivals and passes
 the terms to their next briefing for counteroffers. Stop the watcher before
 changing campaigns. Restart the game if the watcher exits unexpectedly.
-Player peace still requires consent. Rivals can also cancel pacts and alliances.
+Offers to you always need your consent, or your automatic diplomacy setting. Rivals can also cancel pacts and alliances.
 
 The three tested campaigns use static movement grids from the local stock pack.
 These show land and sea routes. Forest, climate and temporary obstacles are

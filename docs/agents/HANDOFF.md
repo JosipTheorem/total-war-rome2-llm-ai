@@ -61,7 +61,10 @@ Check git status -sb and git log -5, and preserve anything newer.
 - Settlement grants saved while unbilled were charged once after a reload.
 - Stances in the field, field attacks, taking over a siege, assault.
 - Exact movement left, recurring income and expenses.
-- Stock AI offers sent for a watched rival are declined.
+- Stock AI offers sent for a watched rival are declined, and it cannot declare
+  war or offer for one. The lock is cleared on stop and on load.
+- Player proposals answered by the court, rival proposals in the game's window.
+- Ground types, strait crossings, client states, satrapies.
 
 **Landmines.**
 - NEVER send an active treaty through the negotiation term builder. It
@@ -77,10 +80,8 @@ Check git status -sb and git log -5, and preserve anything newer.
 - Never load a vanilla save with mods, or the other way round.
 
 **Open.**
-- Stock AI war declarations by a watched rival, and its offers to the human,
-  do not pass through the response hook.
-- Tributary proposals, and an alliance inside a larger deal (allowed, untested).
-- Terrain data has no ground types.
+- No model has accepted client status yet (native path verified with consent).
+- Payments by instalments from the player are refused, not live tested.
 - DEI population effects, and DEI attacks or construction by the model.
 - Loading auto_save.save lands inside the AI round. Rivals that move in the
   first seconds play one stock turn before the watcher is armed.

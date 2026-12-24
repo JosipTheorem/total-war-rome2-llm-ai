@@ -118,18 +118,26 @@ adapter resolves faction names and filters recipients. The watcher delivers
 native_outcome reports in the next briefing. During watching, a version-checked
 in-memory change to the single campaign AI response call sends unsolicited
 AI offers for watched recipients through the native decline routine. Their
-terms carry a deferred outcome for counteroffers. The player branch runs
-before this call. Unwatched recipients retain the stock evaluator. Normal
+terms carry a deferred outcome for counteroffers. Offers to the player branch
+off before this call. Unwatched recipients retain the stock evaluator. Normal
 shutdown restores the original response and unregisters the listener.
 After abnormal watcher exit, restart ROME II before playing on. No changes
-are written to the game executable. Player peace uses the companion consent path.
+are written to the game executable. 
+
+A proposal from the player to a watched rival blocks the campaign thread while
+the hook asks the court over ATTILA's pipe (45 seconds at most, then the stock
+AI answers). Request fields match ATTILA plus recipient_treasury. War is never
+passed on as a question.
 
 ## v0.1.3 campaign adapters
 
 The Python terrain loader reads the local data_rome2.pack PPD v1 tile
 flags for main_rome, main_gaul and main_emperor. It checks settlement
 coordinates against static land tiles. It leaves ground type unknown.
-This bypasses the unsupported DLL terrain probe. The prepared writer
+Class 0 is land and class 5 the landing of a strait crossing. The watcher asks
+`terrain_map` in the DLL once per campaign and mod list for the ground type and
+land bridge of every tile (terrain_cache, .ground) and joins it to the grid.
+Without that file the grid still routes, with unknown ground. The prepared writer
 finance field regional_tax_income is the sum of region:tax_income().
 It is never substituted for recurring income. Reader wealth comes from
 region:region_wealth().
@@ -174,5 +182,14 @@ and hides refusals. Codes: 2 cannot change now, 4 not allowed here or not
 enough movement.
 The response hook also declines offers the stock AI sends for a watched
 rival to another AI. Offers from the bridge set `bridge_offer` and pass.
-Nothing is stored in the save. Offers to the human do not reach this call. Player peace acceptance
-checks that war ended in both directions.
+The hook stores nothing in the save. The stock lock does: force_diplomacy sets
+can_offer false for every watched rival, which also stops its own wars. The
+writer saves the locked list (llm_locked_factions) and clears both on load.
+
+Deals and peace for the player use negotiate mode "player". It dispatches the
+negotiation and leaves it open, so the game shows its window. Only one can be
+open. Military access is term 17 there (turns at relation+0xf0) and term 1
+between rivals (relation+0xc). Peace that finds the window busy goes to the
+app's queue, whose acceptance checks that war ended in both directions.
+
+bridge/client.py locks request.lock around each request and its answer.

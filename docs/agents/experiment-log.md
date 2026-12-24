@@ -1052,3 +1052,72 @@ compared.
 put back auto_save.save. All nine baseline hashes match. The release build
 installed the bridge with its default data folder, vanilla mods and native
 recruitment for every faction. Installed Lua and DLL match the source.
+
+## December 24, remaining ATTILA campaign features (Haiku Low, vanilla Rome)
+
+**Stock diplomacy lock.** `force_diplomacy` stores 0 all, 1 offer only, 2
+accept only, 3 nothing at relation+0x5c+4*term. The stock AI reads it before
+wars, joined wars and offers. The watcher now locks its rivals' own offers and
+wars. Carthage, Seleucids and Arverni: T8 to T12 in two runs, 13 and 12
+releases, all reports ok. In the second run the bridge logged every
+FactionLeaderDeclaresWar: 9 wars, none declared by a watched rival. Nabatea
+and the Ptolemies attacked the Seleucids themselves. Wars ordered by a model
+pass the lock. Stopping the watcher unlocks everything.
+
+**The lock is saved with the game.** The writer keeps the locked list in the
+save and clears it on the first tick. Loaded an autosave made under the lock
+without a watcher: three factions cleared, all flags 0.
+
+**First lock run stopped early.** `ui_dump` timed out. The game was fine: my
+probe overwrote request.txt while the observer waited for its answer. The app
+and the worker could do the same to each other. client.py now takes a lock file
+per request. Four processes for eight seconds, no request lost.
+
+**Ground types.** ROME II keeps ATTILA's campaign map objects at the same
+offsets, except the type value at +0x10. 1016x720 tiles, 16 types. Compared with
+the pack's routing classes: all 154,695 class 1 tiles are sea, 39,357 of 39,390
+mountains are impassable. 115 land bridge tiles form nine crossings. Class 5 of
+the pack marks the landings on both sides, which the router had treated as
+blocked. Held Getae army 208 crossed the Danube bridge from 471,427 to exactly
+475,412 with 53 percent movement left. An earlier order for Roman army 3 to a
+blocked goal tile sent it to sea.
+
+**Client states and satrapies.** `make_tributary` makes the target the
+proposer's subject. The culture decides the kind and tribes cannot take any.
+Carthage and Epirus (client state), Baktria and Parthia (satrapy), refusals,
+repeats, and one client state after a reload, all read back on both sides.
+First run with two Haiku courts: rejected, because the briefing never received
+can_take_subjects (treaty fields were copied in four places). After the fix
+Carthage proposed twice and Epirus refused twice for its own reasons. No model
+has accepted yet. The accepted cases used a given consent.
+
+**Alliance in a package.** Trade, access and defensive alliance with 100 gold
+(Carthage, Arevaci), and the same with a military alliance (Macedon, Ardiaei).
+Both sides, both treasuries.
+
+**The player's offers.** The response hook used to leave offers from the player
+to the stock AI. It now asks the rival's court over ATTILA's pipe and applies
+the answer. Driven through the game's own diplomacy window by component clicks:
+trade and pact refused, then accepted, payments in the right direction. Real
+Haiku courts: Carthage refused trade, a pact and a demand (attitude -104),
+Massilia accepted trade and a pact (+37). About 2.5 seconds each. The campaign
+waits meanwhile, as in ATTILA. A demand for more than the rival owns was
+accepted once by my test handler and left Ardiaei at -5423, so the hook now
+sends the exact treasury and the court refuses. Payment by instalments is
+refused as unverified, as in ATTILA. That case was not reached live because
+the scripted click does not switch the window's payment buttons.
+
+**Offers to the player.** `propose_deal` and `offer_peace` to the player open the
+game's own window. Pact with 50 gold declined and accepted (Sparta), trade,
+defensive alliance and 100 gold (Ardiaei), access and pact (Athens), peace
+declined and accepted (Etruscans). While a window is open a second peace offer
+goes to the app's list. The window uses term 17 for military access, not term 1
+as between rivals. The first try with term 1 left an empty window. Haiku as the
+Veneti proposed a pact in the AI round, automatic diplomacy accepted it, and
+the next briefing listed it.
+
+**Peace buttons of the app.** Clicked Accept and Decline in the real main window
+by script. Decline kept the war, Accept ended it, and the card closed.
+
+**Reader events.** Half of the 200-event window was a tax event nobody reads.
+Removed.

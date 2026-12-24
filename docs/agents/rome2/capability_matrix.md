@@ -19,7 +19,8 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Held army garrison entry and exit | pass for tested paths | luna8 T7 join 589 inside by T8. 319 and 251 moved out using move_to. Standalone leave_garrison on observer turn inconclusive |
 | Stances | partial | December 24: synchronous engine call with refusal reason. Muster, march and default pass. Camp, ambush, raid and march also pass in the field (Aedui 251), camp and ambush are refused in settlements. Earlier: Native muster verified on three Augustus armies T2 and six new units T3. Suebi 128 march/default confirmed T7. Camp, raid and ambush stayed default at movement_percent 100 |
 | War, peace and trade | pass for tested paths | Helvetii war and consented peace with Arverni, reciprocal Aedui trade with Treverii |
-| Player peace offer | emulated | Live on December 24 through the queue: decline, accept, replay, stale and expired offers. Clicking the app buttons not tested |
+| Offers to the player | pass | The game's own window: pact, trade, alliance, access, payment, peace, accepted and declined. App queue as fallback, its buttons tested in the real window |
+| Offers from the player | pass | Real Haiku courts accept and refuse in about 2.5 seconds. Exact treasury check |
 | AI proposals | pass for tested terms | Native peace, trade, payments, non-aggression pact, defensive and military alliances, mutual military access. Single treaties, or trade, access and one pact or alliance in one deal, optional payment. Trade, access and pact with 300 verified |
 | Treaty cancellation | pass | Pact, defensive, military and generic alias, refusals, same-bundle war. Direct engine call, both sides read back, stable two turns later |
 | Incoming native offers | pass for AI rivals | Deferred Pictones peace and Namnetes pact. Carnutes offered the pact back, paid 100 and verified treaty. Unwatched AI evaluated normally. Stock offers from watched rivals are declined |
@@ -40,10 +41,10 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Feature | Evidence and remaining work |
 |---|---|
 | Fresh Rome | T6 observer, ten Luna Low releases for two rivals, zero pending |
-| Packages | Trade + pact + optional payment passed direct bilateral refusal, acceptance and replay checks. Other combinations and tributary offers unavailable |
+| Packages | Trade + pact + optional payment passed direct bilateral refusal, acceptance and replay checks. Trade, access and either alliance in one deal pass. Client states and satrapies pass with a given consent, a Haiku court refused twice |
 | Break before war | Pass December 24 for all four force_break calls. War is refused if the cancellation fails |
-| Court response | Deferred notification differs from ATTILA's immediate request. Stock AI offers sent for a watched rival are declined in the response hook (2 live under DEI). Stock war declarations and offers to the human are not covered |
-| Terrain and economics | Static PPD land and sea grids in all three campaigns. Egypt taxes 3530 independently matched. Recurring income and expenses come from the engine summary (Carnutes 2398, exact). Missing ground types |
+| Court response | Deferred notification differs from ATTILA's immediate request. Stock AI offers sent for a watched rival are declined in the response hook (2 live under DEI). Since 0.1.5 the stock AI of a watched rival cannot declare war or make offers (9 wars logged, none by a watched rival). Player proposals are answered by the court at once |
+| Terrain and economics | Static PPD land and sea grids in all three campaigns. Egypt taxes 3530 independently matched. Recurring income and expenses come from the engine summary (Carnutes 2398, exact). Ground types and nine land bridges come from memory in main_rome |
 | Checkpoint | Aksum-only experiment excluded. Verify ordinary campaign save/reload separately |
 | Recruitment and raising | Per-unit billing and same-site retry guard added. Live interruption and failed replacement need verification |
 | Augustus attacks | Egypt 62 took Ammonium and Augila. Antony 20 approached Galatia 415, no engagement verified |
