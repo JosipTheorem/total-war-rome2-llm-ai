@@ -33,7 +33,7 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | General appointments | pass for tested paths | Antony existing 16 and generated 410 preserved unit counts and cost 575 each |
 | Popup handling | partial | Test watcher declined and dismissed a negotiation reply. Observer dismissed info events |
 | Fresh campaign start | partial | Fresh Rome 10/10, Gaul 12/12 and Augustus 12/12. Two rival courts each |
-| Launcher and F9 | partial | Windows worker installed, launched, attached, watched and cleaned up. F9 tested programmatically only |
+| Launcher and F9 | pass | Packaged app installed, launched, attached, watched and cleaned up. Overlay above the live game with focus return, chat answered by two courts. F9 itself was not pressed |
 
 
 ### ATTILA campaign comparison, December 23 follow-up
@@ -41,14 +41,17 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Feature | Evidence and remaining work |
 |---|---|
 | Fresh Rome | T6 observer, ten Luna Low releases for two rivals, zero pending |
-| Packages | Trade + pact + optional payment passed direct bilateral refusal, acceptance and replay checks. Trade, access and either alliance in one deal pass. Client states and satrapies pass with a given consent, a Haiku court refused twice |
+| Packages | Trade + pact + optional payment passed direct bilateral refusal, acceptance and replay checks. Trade, access and either alliance in one deal pass. Client states and satrapies pass. Haiku courts refused twice and, with a prompt leaning that way, accepted once |
 | Break before war | Pass December 24 for all four force_break calls. War is refused if the cancellation fails |
 | Court response | Deferred notification differs from ATTILA's immediate request. Stock AI offers sent for a watched rival are declined in the response hook (2 live under DEI). Since 0.1.5 the stock AI of a watched rival cannot declare war or make offers (9 wars logged, none by a watched rival). Player proposals are answered by the court at once |
-| Terrain and economics | Static PPD land and sea grids in all three campaigns. Egypt taxes 3530 independently matched. Recurring income and expenses come from the engine summary (Carnutes 2398, exact). Ground types and nine land bridges come from memory in main_rome |
+| Terrain and economics | Static PPD land and sea grids in all three campaigns. Egypt taxes 3530 independently matched. Recurring income and expenses come from the engine summary (Carnutes 2398, exact). Ground types and land bridges come from memory (main_rome and main_emperor nine crossings, main_gaul one) |
 | Checkpoint | Aksum-only experiment excluded. Verify ordinary campaign save/reload separately |
+| Loading an autosave | pass | The round waits for the courts. Antony, Lepidus and Egypt all held on the Augustus autosave |
+| Movies | pass | 19 seconds of a stock movie inside a held turn, session continued |
 | Recruitment and raising | Per-unit billing and same-site retry guard added. Live interruption and failed replacement need verification |
 | Augustus attacks | Egypt 62 took Ammonium and Augila. Antony 20 approached Galatia 415, no engagement verified |
-| DEI | Pass for tested paths. Two Haiku rivals T1 to T5, recruitment, trade, pact, alliance, cancellation, stances, native raise and cap, save and reload equal (126 factions, 187 regions). No battle or long run yet |
+| DEI | pass | Haiku rivals T1 to T20 over several sessions: recruitment, 16 buildings, an assault on Tyros (lost), diplomacy, stances, native raise and cap. DEI charges recruits to the region population by itself (525 men for 3 units) |
+| v0.1.5 package | pass | Augustus, DEI and Rome with three rivals each. Runs and numbers in the experiment log |
 | v0.1.4 package | Pass. Three rivals each: Gaul 18 releases, Augustus 12 and 10 after a reload, DEI 15, all ok with nothing pending. Two Augustus tries and one DEI try stopped on player windows the test observer could not handle |
 | v0.1.3 package | Pass. Two rivals held and released over two turns, save and reload equal in ownership, rosters, treasuries and court ID |
 

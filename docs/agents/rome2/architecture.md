@@ -192,4 +192,13 @@ open. Military access is term 17 there (turns at relation+0xf0) and term 1
 between rivals (relation+0xc). Peace that finds the window busy goes to the
 app's queue, whose acceptance checks that war ended in both directions.
 
+auto_save.save resumes inside the AI round, though the first tick still reports
+the player's turn. The worker writes state_writer/hold_on_load.txt (expiry and
+watched factions) before launch. On first tick the writer disables end turn,
+freezes the first watched faction to start, and repeats its events after
+`release_loaded_round`. It gives up after 45 seconds.
+
+`keep_waiting` extends any wait while the game runs and heartbeat.txt is old,
+which is what a movie looks like.
+
 bridge/client.py locks request.lock around each request and its answer.

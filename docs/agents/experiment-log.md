@@ -1187,3 +1187,29 @@ Four tries on the Augustus autosave:
    repeated once the holds are armed. Antony, Lepidus and Egypt all played.
    Antony took Thapsacus and Lepidus took Cirta in that round.
 Without a watcher the hold ends after 45 seconds.
+
+**A real movie in a held turn.** register_instant_movie played a stock movie while
+Lepidus was held (Augustus, packaged). First try failed: the script was silent
+for 37 seconds, a war declaration timed out after 15 and the session ended. The
+earlier movie wait only covered the release. Now every wait on the game (command
+pickup, command result, both snapshot readers) lasts while the game runs and its
+heartbeat is old, up to six minutes. Second try, rebuilt package: 19 seconds of
+silence, Antony, Lepidus and Egypt all reported ok. The movie call was a scratch
+probe and is not in the product.
+
+**Final v0.1.5 package.** Augustus T7 to T8 with the movie, 6 releases. Rome T8 to T11,
+Carthage, Seleucids and Massilia, 12 releases, three peace orders ended wars.
+All reports ok, pending_count 0. A player-turn save loaded without a watcher: the
+load hold ended by itself after 45 seconds and the turn ended normally.
+
+**A model accepted client status.** Haiku Carthage proposed make_tributary with 500
+gold, Haiku Epirus accepted, and the engine lists Epirus as Carthage's client.
+Both test prompts leaned towards the deal.
+
+**Gaul on the final package.** T6 to T9, Arverni, Suebi and Nervii, 12 releases, all
+reports ok. The reader timeout did not come back.
+
+**Restored after testing.** Removed 25 llm_s1224 saves made by these tests and put
+back auto_save.save. All nine baseline hashes match. The packaged app installed the
+bridge with its default data folder, vanilla mods and native recruitment for every
+faction. Installed Lua matches the source.

@@ -50,8 +50,8 @@ Read the December 24 sections of experiment-log.md and the matrix first.
 Check git status -sb and git log -5, and preserve anything newer.
 
 **Verified on December 24.**
-- Packaged v0.1.4, three rivals each: Gaul T1 to T7, Augustus T1 to T5 and a
-  reload T4 to T8, DEI T7 to T12. Source build in Rome T3 to T9.
+- Packaged v0.1.5, three rivals each: Gaul, Augustus, DEI and Rome, see the
+  last log section.
 - Peace offers to the player: accept, decline, replay, stale, expired.
 - Ally attacked and dilemma windows of ROME II for automatic answers.
 - Treaty cancellation through the engine: pact, defensive, military.
@@ -65,6 +65,9 @@ Check git status -sb and git log -5, and preserve anything newer.
   war or offer for one. The lock is cleared on stop and on load.
 - Player proposals answered by the court, rival proposals in the game's window.
 - Ground types, strait crossings, client states, satrapies.
+- Loading auto_save.save: the writer holds the round until the courts are armed.
+- A movie during a held turn. DEI attacks, construction and population charges.
+- F9 over the live game and chat with two courts.
 
 **Landmines.**
 - NEVER send an active treaty through the negotiation term builder. It
@@ -73,21 +76,18 @@ Check git status -sb and git log -5, and preserve anything newer.
 - After an assault the siege and pending battle objects are gone. Do not read
   them. Read the city owner on the next snapshot.
 - Buttons in hidden containers claim to be visible. Walk from the root.
-- The bridge is silent during a movie. That is not a crash.
+- The bridge is silent during a movie. That is not a crash. client.keep_waiting
+  covers all waits.
+- Numbers in the game's Lua are 32-bit floats. Never add seconds to os.time().
 - Never release a held turn while pending_battle is active.
 - `reload_native` swaps the DLL and rome2_native.lua. Stop the watcher first.
   Changes to state_reader or state_writer need a new session.
 - Never load a vanilla save with mods, or the other way round.
 
 **Open.**
-- No model has accepted client status yet (native path verified with consent).
 - Payments by instalments from the player are refused, not live tested.
-- DEI population effects, and DEI attacks or construction by the model.
-- Loading auto_save.save lands inside the AI round. Rivals that move in the
-  first seconds play one stock turn before the watcher is armed.
 - Loading the writer again in a running game (boot_attila force=1) leaves the
   old copy answering. Start a new session instead.
-- Waiting through a movie is only covered by a unit test.
 
 **Test setup.** Use a separate ROME2_AI_DATA_DIR and disposable saves. Take a
 SHA-256 baseline first. Tests use Claude Haiku at low effort. No Computer Use,
