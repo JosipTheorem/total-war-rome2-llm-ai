@@ -543,6 +543,16 @@ def _probe_rome2_ground(state_file: Path, command_path: Path, result_path: Path)
     _log(f"Ground types ready={terrain_map.probe_ground_types(state, execute)}")
 
 
+def _release_loaded_round(command_path: Path, result_path: Path) -> None:
+    """Let an AI round continue that the writer held on load until our holds were armed."""
+    command = sw_write.build_command([{"type": "release_loaded_round"}], turn_phase="immediate",
+                                     command_id=sw_write.make_command_id("watch_resume"),
+                                     lite_snap=True, skip_before=True)
+    sw_write.write_command(command, command_path)
+    result = sw_write.wait_for_result(command["command_id"], result_path, timeout_s=12.0)
+    _log(f"Loaded round: {(result.get('actions') or [{}])[0].get('message')}")
+
+
 def lock_faction_diplomacy(
     faction_key: str,
     *,
@@ -2670,6 +2680,9 @@ def watch_turns(
                         owned_holds[pending[key]] = key
                     emit("hold_armed", faction_key=key, turn=min_turns[key], command_id=pending[key])
                     _log(f"Armed FactionTurnStart hold for {key} (min_turn={min_turns[key]}, id={pending[key]}).")
+
+                if (command_path.parent / "round_held.txt").exists():
+                    _release_loaded_round(command_path, result_path)
 
                 _prewarm_eligible_factions()
 

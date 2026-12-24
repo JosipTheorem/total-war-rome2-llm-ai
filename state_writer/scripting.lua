@@ -322,6 +322,7 @@ local SUPPORTED_ACTIONS = {
     save_experiment_checkpoint = true,
     end_turn = true,
     disable_end_turn = true,
+    release_loaded_round = true,
     force_end_turn = true,
     respond_diplomacy = true,
     respond_dilemma = true,
@@ -2633,6 +2634,10 @@ local function run_single_action(cm, model, world, action)
             res.return_value = ret
         end
 
+    elseif action.type == "release_loaded_round" then
+        ok_call = true
+        detail = M.release_loaded_round("watcher armed") and "round released" or "round was not held"
+
     elseif action.type == "force_end_turn" then
         if type(cm.end_turn) ~= "function" then
             detail = "cm.end_turn unavailable"
@@ -4929,7 +4934,50 @@ local function is_completed_on_disk(cmd_id)
     return false
 end
 
+-- ROME II writes auto_save inside the AI round, so a loaded one resumes with the first rivals
+-- moving at once. The launcher leaves hold_on_load.txt (an expiry time) before it starts the
+-- game, followed by the watched factions. The round then waits until the watcher has armed its
+-- holds, or for LOAD_HOLD_SECONDS. A watched faction whose turn starts meanwhile is frozen, and
+-- M.load_hold_replay repeats its turn events once its hold command is there.
+local LOAD_HOLD_SECONDS = 45
+
+function M.release_loaded_round(why)
+    if not M.load_hold_until then return false end
+    M.load_hold_until = nil
+    pcall(os.remove, join_path(M.base_dir, "round_held.txt"))
+    local cm = get_campaign_manager()
+    local frozen = M.load_hold_frozen
+    M.load_hold_frozen = nil
+    if frozen and why == "watcher armed" then
+        M.load_hold_replay = frozen -- the timer finishes this, outside the running command
+    else
+        if frozen then pcall(cm.enable_movement_for_faction, cm, frozen.faction_key) end
+        pcall(cm.disable_end_turn, cm, false)
+    end
+    log_msg("loaded round released: " .. why .. (frozen and (", replaying " .. frozen.faction_key) or ""))
+    return true
+end
+
+local function hold_loaded_round()
+    if M.load_hold_until then return end -- first tick can arrive twice
+    local note = join_path(M.base_dir, "hold_on_load.txt")
+    local text = read_file(note) or ""
+    local expiry = tonumber(text:match("^%s*(%d+)"))
+    pcall(os.remove, note)
+    pcall(os.remove, join_path(M.base_dir, "round_held.txt"))
+    local cm = get_campaign_manager()
+    if not expiry or os.time() > expiry or not cm then return end
+    -- The first tick still reports the player's turn, so both kinds of save wait here.
+    cm:disable_end_turn(true)
+    M.load_hold_keys = {}
+    for key in text:gmatch("[%a_][%w_]*") do M.load_hold_keys[key] = true end
+    M.load_hold_until = os.clock() + LOAD_HOLD_SECONDS -- 32-bit floats: os.time() is too coarse
+    write_file_atomic(join_path(M.base_dir, "round_held.txt"), tostring(M.session_id) .. "\n")
+    log_msg("loaded round held for the watcher, player turn " .. tostring(cm:model():is_player_turn()))
+end
+
 function M.poll()
+    if M.load_hold_until and os.clock() >= M.load_hold_until then M.release_loaded_round("no watcher") end
     local cmd_path = join_path(M.base_dir, "command.json")
     local raw = read_file(cmd_path)
     if raw and raw:sub(1, 3) == "\239\187\191" then
@@ -5141,6 +5189,14 @@ local function dispatch_turn_event(event_name, faction_key, char_cqi)
     M.active_phase = event_name
     M.active_faction = faction_key
     if char_cqi ~= nil then M.active_char_cqi = char_cqi end
+    if M.load_hold_until and faction_key and M.load_hold_keys[faction_key] then
+        if event_name == "FactionTurnStart" then
+            local hold_cm = get_campaign_manager()
+            pcall(hold_cm.disable_movement_for_faction, hold_cm, faction_key)
+            M.load_hold_frozen = { faction_key = faction_key, events = {} }
+        end
+        if M.load_hold_frozen and char_cqi == nil then table.insert(M.load_hold_frozen.events, event_name) end
+    end
 
     -- Always check for fresh command.json before matching pending turn triggers.
     pcall(tick_debug, event_name)
@@ -5202,6 +5258,18 @@ function M.on_time_trigger(context)
     local ok_p, p_res, p_err = pcall(M.poll)
     if not ok_p then
         log_msg("poll error in TimeTrigger: " .. tostring(p_res))
+    end
+    local replay = M.load_hold_replay
+    if replay then
+        M.load_hold_replay = nil
+        local matched = 0
+        for _, name in ipairs(replay.events) do matched = matched + dispatch_turn_event(name, replay.faction_key, nil) end
+        if matched == 0 then
+            local cm = get_campaign_manager()
+            pcall(cm.enable_movement_for_faction, cm, replay.faction_key)
+            pcall(cm.disable_end_turn, cm, false)
+        end
+        log_msg("replayed " .. table.concat(replay.events, ",") .. " for " .. replay.faction_key .. ", commands " .. matched)
     end
     arm_poll_timer()
 end
@@ -5314,6 +5382,8 @@ function M.on_first_tick()
     ensure_native()
     pcall(write_file_atomic, join_path(M.base_dir, "session_id.txt"), tostring(M.session_id) .. "\n")
     if not M.timer_armed then arm_poll_timer() end
+    local ok_h, h_res = pcall(hold_loaded_round)
+    if not ok_h then log_msg("could not hold the loaded round: " .. tostring(h_res)) end
     local ok_l, l_res = pcall(clear_saved_locks)
     if not ok_l then log_msg("could not clear saved diplomacy locks: " .. tostring(l_res)) end
     log_msg("first_tick timer_armed=" .. tostring(M.timer_armed) .. " native_loaded=" .. tostring(M.native ~= nil))

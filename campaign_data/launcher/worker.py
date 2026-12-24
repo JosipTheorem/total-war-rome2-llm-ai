@@ -568,6 +568,11 @@ class SessionWorker:
                 )
                 self.emit("save_backed_up", path=str(backup))
             self._check_cancel()
+            # auto_save resumes inside the AI round. Ask the writer to wait for our holds.
+            note = writer.DEFAULT_COMMAND_PATH.parent / "hold_on_load.txt"
+            note.parent.mkdir(parents=True, exist_ok=True)
+            note.write_text("\n".join([str(int(time.time()) + 900), *(f.key for f in profile.factions)]),
+                            encoding="utf-8")
             launched = launch_rome2.launch_campaign(profile.game_root, profile.save_name)
             if not launched.get("ready"):
                 raise RuntimeError("The campaign did not load the ROME II bridge.")

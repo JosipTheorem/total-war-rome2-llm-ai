@@ -91,6 +91,7 @@ SUPPORTED_ACTIONS = (
     "save_experiment_checkpoint",
     "end_turn",
     "disable_end_turn",
+    "release_loaded_round",
     "force_end_turn",
     "respond_diplomacy",
     "respond_dilemma",
