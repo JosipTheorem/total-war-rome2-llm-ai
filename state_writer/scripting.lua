@@ -641,6 +641,8 @@ local function resolve_deal_unlock_types(action, spec)
     return out
 end
 
+local find_ally_attacked
+
 local BLOCKING_UI_NAMES = {
     "end_turn_warning",
     "dilemma",
@@ -827,12 +829,12 @@ local function collect_ui_children(comp, ui_ctor, depth)
 end
 
     for _, name in ipairs(BLOCKING_UI_NAMES) do
-        local comp = find_ui_component(root, name)
+        local comp = name == "ally_attacked" and find_ally_attacked(root) or find_ui_component(root, name)
         if comp then
             local snap = read_component_snapshot(comp)
             if snap.visible == true then
                 local entry = {
-                    id = snap.id or name,
+                    id = name == "ally_attacked" and name or snap.id or name,
                     current_state = snap.current_state,
                     interactive = snap.interactive,
                     children = collect_ui_children(comp, ui_ctor, 2),
@@ -970,6 +972,19 @@ local function find_ui_descendant_by_id(comp, ui_ctor, want_id, depth)
         end
     end
     return nil
+end
+
+-- ROME II shows ATTILA's ally_attacked as an event. A hidden event still reports
+-- visible, so its parent window must be open too.
+find_ally_attacked = function(root)
+    local comp = find_ui_component(root, "ally_attacked")
+    if comp then return comp end
+    local ui_ctor = resolve_global("UIComponent")
+    local manager = find_ui_component(root, "panel_manager")
+    local events = manager and find_ui_descendant_by_id(manager, ui_ctor, "events", 2)
+        or find_ui_descendant_by_id(root, ui_ctor, "events", 1)
+    if not events or read_component_snapshot(events).visible ~= true then return nil end
+    return find_ui_descendant_by_id(events, ui_ctor, "event_ally_attacked", 3)
 end
 
 local function find_visible_clickable_in_tree(comp, ui_ctor, candidates, skip_ids, depth)
@@ -2697,7 +2712,7 @@ local function run_single_action(cm, model, world, action)
             if not root then
                 detail = "cannot respond to diplomacy: ui_root unavailable"
             else
-                local ally_comp = find_ui_component(root, "ally_attacked")
+                local ally_comp = find_ally_attacked(root)
                 local ally_snap = read_component_snapshot(ally_comp)
                 local dip_comp = find_ui_component(root, "diplomacy_dropdown")
                 local dip_snap = read_component_snapshot(dip_comp)
@@ -2722,7 +2737,7 @@ local function run_single_action(cm, model, world, action)
                 if ally_snap.found and ally_snap.visible == true then
                     panel_name = "ally_attacked"
                     local parent = find_ui_component(ally_comp, "button_parent") or ally_comp
-                    local cands = (choice == "accept") and { "button_join_defender", "button_join_attacker", "button_join" } or { "decline_button" }
+                    local cands = (choice == "accept") and { "button_join_defender", "button_join_attacker", "button_join", "assist_button1" } or { "decline_button" }
                     target_btn, target_snap = try_buttons(parent, cands)
                 elseif dip_snap.found and dip_snap.visible == true then
                     panel_name = "diplomacy_dropdown"
