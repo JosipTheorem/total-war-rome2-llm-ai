@@ -25,7 +25,7 @@ from ai_agent.claude_agent.client import find_claude
 from ai_agent.ollama_agent.client import find_ollama, list_models as ollama_models, normalize_model_name
 from ai_agent.ollama_agent.client import unload_model as unload_ollama_model
 from ai_agent.faction_ai import config, diplomatic_chat, watch_turns as watcher
-from bridge import install
+from bridge import install, mods
 from game_controler import launch_rome2, rome2_paths
 from . import campaign_slots, profiles
 
@@ -139,7 +139,7 @@ def preflight(profile: profiles.Profile, *, starting: bool) -> tuple[dict[str, A
     executable = root / "Rome2.exe"
     present = executable.is_file() and (root / "data" / install.STOCK_SOURCE_PACK).is_file()
     info = install.status(root) if present else {}
-    env = {"attila_running": rome2_paths.is_rome2_running(), "used_mods": {"mods": [install.PACK_NAME]}}
+    env = {"attila_running": rome2_paths.is_rome2_running(), "used_mods": {"mods": [install.PACK_NAME, *(p.name for p in mods.selected())]}}
     if starting and profile.save_name and profile.save_name not in rome2_paths.NEW_CAMPAIGNS:
         env["target_save"] = {"path": str(profile.save_dir / profile.save_name)}
     checks = []
@@ -151,6 +151,13 @@ def preflight(profile: profiles.Profile, *, starting: bool) -> tuple[dict[str, A
         appid.read_text(encoding="utf-8").strip() == rome2_paths.EXPECTED_STEAM_APPID, str(executable))
     add("ROME II bridge", all(info.get(k) for k in ("pack_is_ours", "pack_up_to_date", "mod_list_matches",
         "live_lua_up_to_date")), "Use Fix / Install Bridge with ROME II closed if this check fails.")
+    try:
+        wanted = mods.resolve(profile.mods)
+    except ValueError as exc:
+        add("Selected mods", False, str(exc))
+    else:
+        add("Selected mods", wanted == mods.selected(),
+            ", ".join(p.name for p in wanted) or "No mods. Use Fix / Install Bridge after changing mods.")
     if starting:
         save = profile.save_dir / (profile.save_name or "")
         fresh = rome2_paths.NEW_CAMPAIGNS.get(profile.save_name)
@@ -520,7 +527,7 @@ class SessionWorker:
                 if not (target_root / "Rome2.exe").is_file():
                     raise ValueError("Choose the folder containing Rome2.exe.")
                 if name == "install":
-                    install.install(target_root)
+                    install.install(target_root, None if profile is None else mods.resolve(profile.mods))
                     self.emit("install_complete", files=[install.PACK_NAME, install.MOD_LIST_NAME], unchanged=[])
                 else:
                     install.uninstall(target_root)

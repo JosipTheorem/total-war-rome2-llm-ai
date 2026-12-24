@@ -14,6 +14,7 @@ import time
 from typing import Any
 
 import app_paths
+from bridge import mods as mod_packs
 from ai_agent.faction_ai import config
 from .overlay import OVERLAY_HOTKEYS
 from game_controler.rome2_paths import NEW_CAMPAIGNS, default_game_root, save_dir as default_save_dir
@@ -159,6 +160,7 @@ class Profile:
     memory_limits: dict[str, int] = field(default_factory=default_memory_limits)
     ollama_num_ctx: int = config.OLLAMA_NUM_CTX
     construction: str = config.CONSTRUCTION_MODE
+    mods: str | tuple[str, ...] = "vanilla"
 
     def folder(self, base: Path = DATA_DIR) -> Path:
         return base / "sessions" / self.name
@@ -211,6 +213,15 @@ def _ai(values: dict[str, Any], inherited: config.AISettings) -> config.AISettin
     return config.AISettings(agent, model, thinking)
 
 
+def _mods(value: Any) -> str | tuple[str, ...]:
+    """A mode, or an explicit list of pack files for a setup outside the CA launcher."""
+    if isinstance(value, (list, tuple)):
+        if not value or not all(isinstance(v, str) and v for v in value):
+            raise ValueError("Mods must be a mode or a list of pack files.")
+        return tuple(value)
+    return _choice(value, "Mods", mod_packs.MODES)
+
+
 def builtin_profile(preset: str = "custom") -> dict[str, Any]:
     _choice(preset, "preset", ("mk1212", "custom"))
     mk = preset == "mk1212"
@@ -230,6 +241,7 @@ def builtin_profile(preset: str = "custom") -> dict[str, Any]:
         "factions": {key: asdict(ai) for key, ai in (OPTION1_AI if mk else config.FACTION_AI).items()},
         "imperial_mode": "auto" if mk else config.IMPERIAL_MODE,
         "construction": "llm",
+        "mods": "vanilla",
         "interactive": True,
         "auto_battle": None,
         "auto_diplomacy": None,
@@ -342,6 +354,7 @@ def resolve_profile(raw: dict[str, Any]) -> Profile:
         _ollama_num_ctx(values.get("ollama_num_ctx", config.OLLAMA_NUM_CTX)),
         construction=_choice(values.get("construction", config.CONSTRUCTION_MODE), "Construction",
                              config.CONSTRUCTION_MODES),
+        mods=_mods(values.get("mods", "vanilla")),
     )
 
 
@@ -765,13 +778,14 @@ def remove_prompt_references(filename: str, base: Path = DATA_DIR, *, exclude: s
 
 def describe_active_mods(game_root: Path) -> dict[str, Any]:
     from bridge.install import MOD_LIST_NAME, PACK_NAME, mod_list_text
+    chosen = [p.name for p in mod_packs.selected()]
     path = Path(game_root) / MOD_LIST_NAME
     try:
-        active = path.read_text(encoding="utf-8") == mod_list_text()
+        active = path.read_text(encoding="utf-8") == mod_list_text(Path(game_root))
     except OSError:
         active = False
-    return {"exists": active, "is_vanilla": False, "packs": [PACK_NAME] if active else [],
-            "mod_family": "rome2", "summary": "ROME II bridge list" if active else "Bridge not installed"}
+    return {"exists": active, "is_vanilla": False, "packs": [PACK_NAME, *chosen] if active else [],
+            "mod_family": "rome2", "summary": (f"ROME II with {len(chosen)} mods" if chosen else "ROME II bridge list") if active else "Bridge not installed"}
 
 
 def save_mod_mismatch_warning(save_name: str | None, mod_family: str, profile_name: str = "") -> str | None:

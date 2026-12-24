@@ -5,7 +5,6 @@ from __future__ import annotations
 import array
 from dataclasses import dataclass
 import hashlib
-from functools import lru_cache
 import heapq
 import math
 import os
@@ -343,21 +342,28 @@ def parse_rome2_pathfinding(data: bytes) -> TerrainMap:
     return TerrainMap(width, height, tiles, pf_width=width, pf_height=height)
 
 
-@lru_cache(maxsize=3)
-def _rome2_grid(pack: Path, modified_ns: int, campaign: str) -> TerrainMap:
-    from tools.rome2_pack import read_pack_index
+def _rome2_grid(campaign: str) -> TerrainMap | None:
+    """Routing grid the game itself would load: from the first active pack that ships one."""
+    from bridge.mods import PackSet
 
-    directory = "main_rome_map" if campaign == "main_rome" else campaign
-    path = f"campaign_maps/{directory}/pathfinding.ppd"
-    entry = next((e for e in read_pack_index(pack).entries if e.path == path), None)
-    if entry is None or entry.size > 64 * 1024 * 1024:
-        raise ValueError("Missing or oversized pathfinding data")
-    with pack.open("rb") as stream:
-        stream.seek(entry.offset)
-        grid = parse_rome2_pathfinding(stream.read(entry.size))
-    grid.source_path = path
-    return grid
+    packs = PackSet(default_game_root())
+    key = (campaign, *((str(p), p.stat().st_mtime_ns) for p in packs.packs))
+    if key not in _GRIDS:
+        for path in (f"campaign_maps/{campaign}_map/pathfinding.ppd", f"campaign_maps/{campaign}/pathfinding.ppd"):
+            try:
+                grid = parse_rome2_pathfinding(packs.read(path))
+            except KeyError:
+                continue
+            grid.source_path = path
+            break
+        else:
+            return None
+        _GRIDS.clear()
+        _GRIDS[key] = grid
+    return _GRIDS[key]
 
+
+_GRIDS: dict[tuple, TerrainMap] = {}
 
 
 def load_or_probe_terrain_map(
@@ -377,11 +383,12 @@ def load_or_probe_terrain_map(
             pass
 
     campaign = state.get("campaign_name")
-    if probe_fn is None and campaign in ("main_rome", "main_gaul", "main_emperor"):
-        pack = default_game_root() / "data" / "data_rome2.pack"
+    if probe_fn is None and isinstance(campaign, str) and re.fullmatch(r"[A-Za-z0-9_]+", campaign):
         try:
-            grid = _rome2_grid(pack, pack.stat().st_mtime_ns, campaign)
-            # Refuse a stock grid when the campaign's settlements contradict it.
+            grid = _rome2_grid(campaign)
+            if grid is None:
+                return None
+            # Refuse a grid that the campaign's settlements contradict.
             for region in state.get("regions") or []:
                 x, y = region.get("x"), region.get("y")
                 if isinstance(x, int) and isinstance(y, int) and not grid.is_land_passable(x, y):

@@ -86,3 +86,6 @@ docs/agents/reports/
 
 # battle bridge runtime IPC files
 battle_bridge/runtime/
+
+# Mod packs chosen at the last bridge install
+/mods.json

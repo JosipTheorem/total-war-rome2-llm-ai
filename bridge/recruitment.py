@@ -1,10 +1,9 @@
-"""Read stock ROME II land recruitment data from the local PFH4 pack."""
+"""Read ROME II land recruitment data from the active packs (stock plus the player's mods)."""
 import re
 import struct
 from collections import defaultdict
-from pathlib import Path
 
-from tools.rome2_pack import read_entry_bytes
+from bridge.mods import PackSet
 
 
 def _text(data, pos):
@@ -15,14 +14,21 @@ def _text(data, pos):
     return data[pos + 2:end].decode("utf-8"), end
 
 
-def _rows(data, version, fields, tail):
-    pos = 78
-    if version:
-        if data[pos:pos+8] != b"\xfc\xfd\xfe\xff" + struct.pack("<I", version):
-            raise ValueError("unsupported ROME II DB version")
+def _header(data, version):
+    """Row count and first row offset. The GUID and, for version 0, the version block are optional."""
+    pos, found = 0, 0
+    if data[pos:pos+4] == b"\xfd\xfe\xfc\xff":
+        pos += 6 + 2 * struct.unpack_from("<H", data, pos + 4)[0]
+    if data[pos:pos+4] == b"\xfc\xfd\xfe\xff":
+        found = struct.unpack_from("<I", data, pos + 4)[0]
         pos += 8
-    count = struct.unpack_from("<I", data, pos + 1)[0]
-    pos += 5
+    if found != version:
+        raise ValueError(f"expected DB version {version}, found {found}")
+    return struct.unpack_from("<I", data, pos + 1)[0], pos + 5
+
+
+def _rows(data, version, fields, tail):
+    count, pos = _header(data, version)
     for _ in range(count):
         row = []
         for _ in range(fields):
@@ -36,10 +42,8 @@ def _rows(data, version, fields, tail):
 
 def _records(data: bytes, version: int, layout: str):
     """Read versioned PFH4 DB rows. s/o are required/optional UTF-8 strings."""
-    if data[78:86] != b"\xfc\xfd\xfe\xff" + struct.pack("<I", version):
-        raise ValueError(f"expected DB version {version}")
-    pos = 91
-    for _ in range(struct.unpack_from("<I", data, 87)[0]):
+    count, pos = _header(data, version)
+    for _ in range(count):
         fields = []
         for kind in layout:
             if kind == "o":
@@ -68,26 +72,36 @@ def land_units(data):
             if not row[4] and row[5] and row[14] > 0 and row[18] >= 0}
 
 
-def recruitment_lua(pack: Path) -> str:
-    def db(name):
-        return read_entry_bytes(pack, f"db/{name}_tables/{name}")
+def active_land_units(packs: PackSet) -> dict:
+    units = {}
+    for key, row in packs.table("main_units", lambda data: land_units(data).items()):
+        units.setdefault(key, row)
+    return units
 
-    units = land_units(db("main_units"))
-    groups = {g for g, _ in _rows(db("groupings_military"), 0, 1, 0)}
+
+def recruitment_lua(packs: PackSet) -> str:
+    def rows(name, *layout):
+        return packs.table(name, lambda data: list(_rows(data, *layout)))
+
+    def records(name, *layout):
+        return packs.table(name, lambda data: list(_records(data, *layout)))
+
+    units = active_land_units(packs)
+    groups = {g for g, _ in rows("groupings_military", 0, 1, 0)}
     permissions = defaultdict(set)
-    for unit, group, _ in _rows(db("units_to_groupings_military_permissions"), 0, 2, 0):
+    for unit, group, _ in rows("units_to_groupings_military_permissions", 0, 2, 0):
         if unit in units and group in groups:
             permissions[unit].add(group)
     exclusive = defaultdict(dict)
-    for unit, faction, flag in _rows(db("units_to_exclusive_faction_permissions"), 0, 2, 1):
-        exclusive[unit][faction] = bool(flag[0])
+    for unit, faction, flag in rows("units_to_exclusive_faction_permissions", 0, 2, 1):
+        exclusive[unit].setdefault(faction, bool(flag[0]))
     buildings = defaultdict(set)
-    for building, unit, _ in _rows(db("building_units_allowed"), 3, 2, 15):
+    for building, unit, _ in rows("building_units_allowed", 3, 2, 15):
         if unit in permissions:
             buildings[building].add(unit)
 
     def quote(k):
-        if not re.fullmatch(r"[\w'-]+", k, re.ASCII):
+        if not re.fullmatch(r'[^"\\\x00-\x1f]+', k):
             raise ValueError(f"unsafe DB key {k!r}")
         return '"' + k + '"'
 
@@ -95,16 +109,18 @@ def recruitment_lua(pack: Path) -> str:
         return "{" + ",".join(quote(k) for k in sorted(keys)) + "}"
 
     caps = defaultdict(dict)
-    for row in _records(db("fame_levels"), 4, "iiiiiiiiisoo"):
-        caps[row[9]][row[4]] = row[1]
+    for row in records("fame_levels", 4, "iiiiiiiiisoo"):
+        caps[row[9]].setdefault(row[4], row[1])
     lines = ["return { army_caps = {"]
     for campaign, levels in sorted(caps.items()):
         lines.append(f"[{quote(campaign)}]={{")
         lines.extend(f"[{level}]={cap}," for level, cap in sorted(levels.items()))
         lines.append("},")
     lines.append("}, groups = {")
-    for row in _records(db("factions"), 14, "sqssssisobbbssooffffffffffffffffffsofffobbiissosbfffsib"):
-        if row[34] in groups:
+    seen = set()
+    for row in records("factions", 14, "sqssssisobbbssooffffffffffffffffffsofffobbiissosbfffsib"):
+        if row[0] not in seen and row[34] in groups:
+            seen.add(row[0])
             lines.append(f"[{quote(row[0])}]={quote(row[34])},")
     lines.append("}, buildings = {")
     for key, values in sorted(buildings.items()):
@@ -118,8 +134,8 @@ def recruitment_lua(pack: Path) -> str:
     return "\n".join(lines + ["}}", ""])
 
 
-def recruitment_incidents(pack: Path) -> dict[str, bytes]:
-    """Script-only treasury payloads for each stock unit price. Never generated randomly."""
+def recruitment_incidents(packs: PackSet) -> dict[str, bytes]:
+    """Script-only treasury payloads for each active unit price. Never generated randomly."""
     import uuid
 
     def table(name, version, rows):
@@ -131,7 +147,7 @@ def recruitment_incidents(pack: Path) -> dict[str, bytes]:
     def string(value):
         return struct.pack("<H", len(value)) + value.encode("ascii")
 
-    units = land_units(read_entry_bytes(pack, "db/main_units_tables/main_units"))
+    units = active_land_units(packs)
     incidents, payloads = [], []
     for price in sorted({cost for cost, _, _ in units.values()}):
         key = string(f"llm_rome2_recruit_{price}")

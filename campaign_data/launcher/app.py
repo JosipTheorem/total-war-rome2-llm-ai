@@ -220,6 +220,12 @@ SETTING_HELP: dict[str, str] = {
         "hybrid: the AI runs border/crisis provinces, ROME II's own AI runs calm interior ones.\n"
         "council: an Emperor plus several regional governors per turn. Uses MANY more tokens."
     ),
+    "mods": (
+        "Which mods the campaign loads with.\n"
+        "vanilla: only the AI bridge.\n"
+        "launcher: the mods enabled in the ROME II launcher, in its order. Pick the same mods the save was made with.\n"
+        "Click Fix / Install Bridge after changing this or your enabled mods."
+    ),
     "construction": (
         "Who builds in the LLM factions' cities.\n"
         "llm (default): the AI chooses buildings, repairs and demolitions.\n"
@@ -853,7 +859,7 @@ class Launcher:
         self.setup_tab.rowconfigure(1, weight=1)
         for name in (
             "game_root", "save_dir", "save_name", "campaign_folder", "player", "agent",
-            "model", "thinking", "imperial_mode", "construction", "auto_battle", "auto_diplomacy", "prompt",
+            "model", "thinking", "imperial_mode", "mods", "construction", "auto_battle", "auto_diplomacy", "prompt",
             "emperor_preset", "turn_planning", "strategic_plan_interval", "strategic_thinking", "max_steps",
             "overlay_hotkey", "ollama_num_ctx",
         ):
@@ -1625,6 +1631,7 @@ class Launcher:
 
         rule_fields = (
             ("imperial_mode", "Large empires", profiles.MODES),
+            ("mods", "Game mods", profiles.mod_packs.MODES),
             ("construction", "Construction", config.CONSTRUCTION_MODES),
             ("auto_battle", "Battles vs you", ("Off", "autoresolve", "retreat")),
             ("auto_diplomacy", "Offers to you", ("Off", "accept", "decline")),

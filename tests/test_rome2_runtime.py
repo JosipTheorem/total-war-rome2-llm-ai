@@ -289,14 +289,64 @@ class Rome2OrdersTests(unittest.TestCase):
             self.assertIn(app_paths.state_reader_dir().as_posix(), runtime_config())
             self.assertIn(app_paths.state_writer_dir().as_posix(), runtime_config())
 
+    def test_mod_packs_override_and_extend_stock_data(self):
+        import struct
+        from bridge import install, mods, recruitment
+        from tools.rome2_pack import build_pack_bytes
+
+        def table(keys, guid=True):
+            head = b"\xfd\xfe\xfc\xff" + struct.pack("<H", 36) + ("0" * 36).encode("utf-16le") if guid else b""
+            return head + b"\1" + struct.pack("<I", len(keys)) + b"".join(
+                struct.pack("<H", len(k)) + k.encode() for k in keys)
+
+        read = lambda data: [row[0] for row in recruitment._rows(data, 0, 1, 0)]
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"ROME2_AI_DATA_DIR": folder}):
+            game, workshop = Path(folder) / "game", Path(folder) / "workshop"
+            (game / "data").mkdir(parents=True)
+            workshop.mkdir()
+            t = "db/groupings_military_tables/"
+            (game / "data" / mods.STOCK_SOURCE_PACK).write_bytes(build_pack_bytes({
+                t + "stock": table(["a"]), t + "shared": table(["old"]), "lua_scripts/x.lua": b"stock"}))
+            first, second = workshop / "first.pack", workshop / "second.pack"
+            first.write_bytes(build_pack_bytes({t + "_new": table(["any key"], guid=False), t + "broken": b"\1\2",
+                                                "lua_scripts/x.lua": b"first"}))
+            second.write_bytes(build_pack_bytes({t + "shared": table(["new"]), "lua_scripts/x.lua": b"second"}))
+            self.assertEqual(mods.PackSet(game).table("groupings_military", read), ["old", "a"])
+            chosen = mods.resolve([str(first), str(second)])
+            mods.select(chosen)
+            packs = mods.PackSet(game)
+            self.assertEqual(packs.table("groupings_military", read), ["any key", "new", "a"])
+            self.assertEqual(packs.unreadable, {t + "broken"})
+            self.assertEqual(packs.read("lua_scripts/x.lua"), b"first")
+            text = install.mod_list_text(game)
+            self.assertEqual(text.count("add_working_directory"), 1)
+            self.assertLess(text.index(install.PACK_NAME), text.index("first.pack"))
+            self.assertIn("native_recruitment_only = true", install.runtime_config())
+            mods.select([])
+            self.assertIn("native_recruitment_only = false", install.runtime_config())
+            with self.assertRaises(ValueError):
+                mods.resolve([str(workshop / "missing.pack")])
+
+    def test_launcher_mod_selection_is_read_only_and_ordered(self):
+        from bridge import mods
+        rows = [dict(game="rome2", active=True, order=2, packfile="C:/b.pack"),
+                dict(game="rome2", active=True, order=1, packfile="C:/a.pack"),
+                dict(game="rome2", active=False, order=0, packfile="C:/off.pack"),
+                dict(game="attila", active=True, order=0, packfile="C:/other.pack")]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "20190104-moddata.dat"
+            path.write_text(json.dumps(rows), encoding="utf-8")
+            before = path.read_bytes()
+            self.assertEqual([p.name for p in mods.launcher_packs(Path(folder))], ["a.pack", "b.pack"])
+            self.assertEqual(path.read_bytes(), before)
+
     def test_script_only_recruitment_charges(self):
         import struct
         from bridge import recruitment
         units = {"a": (210, 44, 1), "b": (210, 55, 1), "c": (320, 67, 1)}
-        with mock.patch.object(recruitment, "read_entry_bytes", return_value=b""), mock.patch.object(
-                recruitment, "land_units", return_value=units):
-            files = recruitment.recruitment_incidents(Path("test.pack"))
-            self.assertEqual(files, recruitment.recruitment_incidents(Path("test.pack")))
+        with mock.patch.object(recruitment, "active_land_units", return_value=units):
+            files = recruitment.recruitment_incidents(None)
+            self.assertEqual(files, recruitment.recruitment_incidents(None))
         incidents, charges = files.values()
         self.assertEqual(struct.unpack_from("<I", incidents, 87)[0], 2)
         self.assertEqual(struct.unpack_from("<I", charges, 87)[0], 2)
@@ -309,10 +359,11 @@ class Rome2OrdersTests(unittest.TestCase):
     def test_stock_roster_when_installed(self):
         from bridge.recruitment import recruitment_lua
         from bridge.install import STOCK_SOURCE_PACK
+        from bridge.mods import PackSet
         root = rome2_paths.detect_game_root()
         if not root or not (root / "data" / STOCK_SOURCE_PACK).exists():
             self.skipTest("ROME II data pack unavailable")
-        lua = recruitment_lua(root / "data" / STOCK_SOURCE_PACK)
+        lua = recruitment_lua(PackSet(root, []))
         self.assertIn('["rom_aedui"]="gallic"', lua)
         self.assertIn('["Cel_Slingers"]={recruitment_cost=280,', lua)
         self.assertIn('["Cel_Youths"]={recruitment_cost=320,', lua)

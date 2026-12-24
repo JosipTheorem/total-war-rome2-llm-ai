@@ -770,7 +770,7 @@ class LauncherPresentationTests(unittest.TestCase):
             (root / "used_mods.txt").write_text('mod "other.pack";', encoding="utf-8")
             self.assertFalse(profiles.describe_active_mods(root)["exists"])
             mod_list = root / install.MOD_LIST_NAME
-            mod_list.write_text(install.mod_list_text(), encoding="utf-8")
+            mod_list.write_text(install.mod_list_text(root), encoding="utf-8")
             info = profiles.describe_active_mods(root)
             self.assertTrue(info["exists"])
             self.assertEqual(info["packs"], [install.PACK_NAME])
@@ -1307,7 +1307,7 @@ class PackagingAndPathsTests(unittest.TestCase):
         (game / "Rome2.exe").touch()
         pack = game / "data" / install.PACK_NAME
         pack.write_bytes(build_pack_bytes({install.OWNER_MARKER_PATH: install.OWNER_MARKER_TEXT}))
-        (game / install.MOD_LIST_NAME).write_text(install.mod_list_text(), encoding="utf-8")
+        (game / install.MOD_LIST_NAME).write_text(install.mod_list_text(game), encoding="utf-8")
         self.addCleanup(mock.patch.stopall)
         mock.patch.object(install, "is_rome2_running", return_value=False).start()
         mock.patch.object(install, "status", return_value={}).start()

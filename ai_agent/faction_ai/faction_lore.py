@@ -17,6 +17,8 @@ from typing import Any
 from game_controler.rome2_paths import default_game_root
 from game_controler.start_game_continue.launch_continue import parse_used_mods
 
+BRIDGE_MOD_LIST = "llm_bridge_mods.txt"  # bridge/install.py MOD_LIST_NAME
+
 _FACTION_KEY_RE = re.compile(r"[a-z0-9_]{3,64}")
 _CACHE: dict[tuple[str, str, tuple[int, int] | None], dict[str, str]] = {}
 
@@ -190,8 +192,8 @@ def _resolve_active_mod_packs(game_root: Path) -> list[Path]:
             seen.add(key)
             packs.append(p)
 
-    # 1. used_mods.txt + user.script.txt (resolving relative working directories against game_root)
-    script_paths: list[Path] = [game_root / "used_mods.txt"]
+    # 1. Our own mod list (what the campaign really loads), used_mods.txt and user.script.txt (resolving relative working directories against game_root)
+    script_paths: list[Path] = [game_root / BRIDGE_MOD_LIST, game_root / "used_mods.txt"]
     appdata = os.environ.get("APPDATA", "").strip()
     if appdata:
         u_script = Path(appdata) / "The Creative Assembly" / "Rome2" / "scripts" / "user.script.txt"
@@ -249,7 +251,7 @@ def load_campaign_faction_descriptions(
 ) -> dict[str, str]:
     """Load `{faction_key: official_description}` from active mod packs and vanilla fallback."""
     root = Path(game_root)
-    used_mods = root / "used_mods.txt"
+    used_mods = root / BRIDGE_MOD_LIST
     try:
         st = used_mods.stat()
         sig: tuple[int, int] | None = (st.st_mtime_ns, st.st_size)
