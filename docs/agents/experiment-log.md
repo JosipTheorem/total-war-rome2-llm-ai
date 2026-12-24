@@ -1019,3 +1019,12 @@ or break the alliance. The scratch observer could not answer it, so the round
 waited ten minutes. Players see the window and decide. Automatic diplomacy did
 not know it either: ATTILA calls it ally_attacked, ROME II shows
 events/event_ally_attacked. Added. The decline answer closed the real window.
+
+**Packaged v0.1.4, Imperator Augustus, second try.** Antony, Lepidus and
+Egypt, T1 to T5, 12 holds and releases, all reports ok. The round then waited
+ten minutes on Octavian's own "Developmental Focus" dilemma, which the scratch
+observer could not answer. Players choose there themselves. Automatic choice
+looked for ATTILA's choice_button; ROME II names it dilemma_button. Both are
+accepted now. Not confirmed on that window: loading the writer again in a
+running game left the old copy answering. The app never reloads it that way,
+so the fix needs a new game session to test.
