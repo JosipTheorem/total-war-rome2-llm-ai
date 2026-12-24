@@ -887,6 +887,25 @@ extern "C" __declspec(dllexport) int set_stance(void* L) {
         return 2;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
+// Recurring totals from the engine's last economic summary, as read by its
+// own CND_*_REGULAR_INCOME and CND_*_REGULAR_EXPENDITURE conditions.
+extern "C" __declspec(dllexport) int faction_finance(void* L) {
+    static const uintptr_t base=engine();
+    if (!base) return 0;
+    __try {
+        auto faction=object(base,L,1,"FACTION_SCRIPT_INTERFACE");
+        if (!faction) return 0;
+        auto summary=reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t)>(base+0x79fc80)(faction+0x168);
+        if (!summary) return 0;
+        using Total=int(__thiscall*)(uintptr_t);
+        auto income=reinterpret_cast<Total>(base+0x7a0b40)(summary);
+        auto expenses=reinterpret_cast<Total>(base+0x7a0ae0)(summary);
+        auto push=reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0);
+        push(L,float(income));
+        push(L,float(expenses));
+        return 2;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
 // Same reciprocal route check as the trade action constructor. Unlike
 // opening a temporary negotiation, this emits no diplomatic events.
 extern "C" __declspec(dllexport) int trade_route(void* L) {

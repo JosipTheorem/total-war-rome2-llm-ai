@@ -7,11 +7,12 @@ local M = {}
 local dir = LLM_BRIDGE.dir .. "/lua/"
 local json = dofile(dir .. "json.lua")
 local loaded, dll = pcall(dofile, dir .. "native_path.lua")
-local health, project, army, siege, attack, recruit, events, negotiate, route, access, cancel, stance, raise
+local health, project, army, siege, attack, recruit, events, negotiate, route, access, cancel, stance, raise, finance
 if loaded and type(dll) == "string" and dll:match("^rome2_%x+%.dll$") and package and package.loadlib then
     route = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "trade_route")
     access = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "access_turns")
     cancel = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "cancel_treaty")
+    finance = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "faction_finance")
     raise = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "raise_army")
     stance = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "set_stance")
     events = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "diplomacy_events")
@@ -915,7 +916,15 @@ function M.probe_faction_finance(model, faction)
         end
         taxes = taxes + amount
     end
-    return true, json.encode({regional_tax_income=taxes})
+    local result = {regional_tax_income=taxes}
+    if finance then
+        local income, expenses = finance(faction)
+        -- A new campaign has no finished round yet.
+        if income and (income ~= 0 or expenses ~= 0) then
+            result.income, result.expenses, result.net_income = income, expenses, income - expenses
+        end
+    end
+    return true, json.encode(result)
 end
 
 for _, name in ipairs({

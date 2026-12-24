@@ -910,3 +910,14 @@ rom_carnutes was already 2/2 because the stock AI raised 723 by itself.
 
 **Stock outgoing offers.** The response hook now also declines offers the
 stock AI sends for a watched rival, unless the bridge sent them.
+
+**DEI T5 to T7, final native code.** Four more Haiku releases, pending_count 0.
+Hook counter declined_outgoing reached 2, so stock AI offers from watched
+rivals are declined live. The raised army 731 grew to 3 units.
+
+**Recurring finance (new).** The engine's last economic summary gives income
+and expenses, the same fields ATTILA sends. DEI T7 to T8 with no watcher:
+Carnutes net 2398, treasury change 2398. Rome 1923 against 1882. Aedui 2790
+against 3790. Arverni 2066 against -673. The differences were not traced;
+the summary holds recurring items only, so one-off payments and spending
+during the turn are outside it.
