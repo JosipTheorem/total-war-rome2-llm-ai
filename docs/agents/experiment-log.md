@@ -1037,3 +1037,18 @@ player ends the turn, so it loads inside the AI round (is_player_turn false)
 and both moved before the watcher was armed, about three seconds after load.
 They played one stock turn. A save made during the player's own turn is not
 affected.
+
+**Packaged v0.1.4 with DEI (three packs, isolated data folder).** Arverni,
+Aedui and Carnutes from the T7 DEI save copy, which loaded inside round 6.
+First try: one release ok, then the scratch observer clicked a battle results
+window that had already closed and stopped. The game was fine. Attached the
+packaged app to the same game: T7 to T12, 15 holds and releases, all reports
+ok, pending_count 0. Orders were 47 recruits and 12 holds, no attacks or
+buildings. A two-option dilemma opened on T9 and the automatic choice clicked
+dilemma_button and closed it, so that fix is confirmed. DEI population was not
+compared.
+
+**Restored after testing.** Removed 13 llm_s1224 saves made by these tests and
+put back auto_save.save. All nine baseline hashes match. The release build
+installed the bridge with its default data folder, vanilla mods and native
+recruitment for every faction. Installed Lua and DLL match the source.

@@ -50,10 +50,13 @@ Read the December 24 sections of experiment-log.md and the matrix first.
 Check git status -sb and git log -5, and preserve anything newer.
 
 **Verified on December 24.**
-- Packaged v0.1.3: two rivals, two turns, save and reload.
+- Packaged v0.1.4, three rivals each: Gaul T1 to T7, Augustus T1 to T5 and a
+  reload T4 to T8, DEI T7 to T12. Source build in Rome T3 to T9.
+- Peace offers to the player: accept, decline, replay, stale, expired.
+- Ally attacked and dilemma windows of ROME II for automatic answers.
 - Treaty cancellation through the engine: pact, defensive, military.
 - Mods: `bridge/mods.py` reads data from every active pack. DEI played T1 to
-  T7 with Haiku Low in an isolated data folder. No DEI-specific code.
+  T12 with Haiku Low in an isolated data folder. No DEI-specific code.
 - `raise_army` uses the stock AI's own creator with the engine's cap and price.
 - Settlement grants saved while unbilled were charged once after a reload.
 - Stances in the field, field attacks, taking over a siege, assault.
@@ -78,7 +81,11 @@ Check git status -sb and git log -5, and preserve anything newer.
   do not pass through the response hook.
 - Tributary proposals, and an alliance inside a larger deal (allowed, untested).
 - Terrain data has no ground types.
-- DEI beyond T7, population effects and battles.
+- DEI population effects, and DEI attacks or construction by the model.
+- Loading auto_save.save lands inside the AI round. Rivals that move in the
+  first seconds play one stock turn before the watcher is armed.
+- Loading the writer again in a running game (boot_attila force=1) leaves the
+  old copy answering. Start a new session instead.
 - Waiting through a movie is only covered by a unit test.
 
 **Test setup.** Use a separate ROME2_AI_DATA_DIR and disposable saves. Take a

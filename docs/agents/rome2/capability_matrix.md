@@ -48,6 +48,7 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Recruitment and raising | Per-unit billing and same-site retry guard added. Live interruption and failed replacement need verification |
 | Augustus attacks | Egypt 62 took Ammonium and Augila. Antony 20 approached Galatia 415, no engagement verified |
 | DEI | Pass for tested paths. Two Haiku rivals T1 to T5, recruitment, trade, pact, alliance, cancellation, stances, native raise and cap, save and reload equal (126 factions, 187 regions). No battle or long run yet |
+| v0.1.4 package | Pass. Three rivals each: Gaul 18 releases, Augustus 12 and 10 after a reload, DEI 15, all ok with nothing pending. Two Augustus tries and one DEI try stopped on player windows the test observer could not handle |
 | v0.1.3 package | Pass. Two rivals held and released over two turns, save and reload equal in ownership, rosters, treasuries and court ID |
 
 ## B. ROME II command layer and UI checks (human faction, earlier work)
