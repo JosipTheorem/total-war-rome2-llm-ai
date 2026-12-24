@@ -2865,7 +2865,9 @@ local function run_single_action(cm, model, world, action)
                     local tmpl = find_ui_descendant_by_id(ed_comp, ui_ctor, "dilemma" .. tostring(i) .. "_template", 3)
                     local tsnap = read_component_snapshot(tmpl)
                     if tmpl and tsnap.found and tsnap.visible == true then
+                        -- ROME II names it dilemma_button.
                         local btn = find_ui_descendant_by_id(tmpl, ui_ctor, "choice_button", 2)
+                            or find_ui_descendant_by_id(tmpl, ui_ctor, "dilemma_button", 2)
                         local bsnap = read_component_snapshot(btn)
                         if btn and bsnap.found and bsnap.visible == true and bsnap.interactive == true and bsnap.current_state ~= "inactive" then
                             table.insert(choices, { index = i, comp = btn, snap = bsnap })
