@@ -38,7 +38,6 @@ Hover any **ⓘ** in Settings for a one-line explanation. The defaults are good 
 | **Turn planning** | `current`: each faction plans live on its own turn. `building_shortlist`: fewer building options in the prompt. `split_turn`: the next faction prepares a short draft while another plays. | `current` |
 | **Pre-plan while others play** | Fully pre-plans the next faction's turn. Shorter waits, but usually extra tokens. | OFF |
 | **Auto-answer simple offers** | Free trade / non-aggression / access offers answered by rules, without calling the AI. | ON |
-| **LLM decides diplomacy** | Stops the game's built-in AI from sending treaties for LLM factions. | ON |
 | **Game mods** | `vanilla`: only the AI bridge. `launcher`: the mods enabled in the ROME II launcher. Click **Fix / Install Bridge** after a change. | `vanilla` |
 | **Back up the save first** | Up to 5 rolling backups before launching. | ON |
 | **Borderless ROME II (for overlay)** | Lets the `F9` overlay appear over the game. | ON |

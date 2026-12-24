@@ -326,6 +326,12 @@ class Rome2OrdersTests(unittest.TestCase):
             self.assertIn("native_recruitment_only = false", install.runtime_config())
             with self.assertRaises(ValueError):
                 mods.resolve([str(workshop / "missing.pack")])
+        from campaign_data.launcher import profiles
+        for value in (["C:/a.pack", "C:/b.pack"], "C:/a.pack;C:/b.pack"):
+            self.assertEqual(profiles._mods(value), ("C:/a.pack", "C:/b.pack"))
+        self.assertEqual(profiles._mods("launcher"), "launcher")
+        with self.assertRaises(ValueError):
+            profiles._mods("other")
 
     def test_launcher_mod_selection_is_read_only_and_ordered(self):
         from bridge import mods

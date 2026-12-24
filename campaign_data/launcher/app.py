@@ -400,7 +400,7 @@ PERSONALITIES = {
     "austria_alpine_survivor.txt": "Austria Alpine Survivor",
     "lotr_erebor.txt": "Erebor",
 }
-BRIDGE_CHECKS = {"ROME II bridge"}
+BRIDGE_CHECKS = {"ROME II bridge", "Selected mods"}
 BG, PANEL, INSET, EDGE = "#181e25", "#222a33", "#191f27", "#36424e"
 TEXT, MUTED, GOLD = "#f3ede0", "#b6c1ca", "#eac583"
 BADGES = {
@@ -1650,7 +1650,7 @@ class Launcher:
         flags.grid(row=len(rule_fields), columnspan=2, sticky="w", pady=(4, 0))
         for index, (key, label) in enumerate((
             ("backup", "Back up the save first"), ("interactive", "Wait for my popups"),
-            ("allow_vanilla", "Allow launch with no mods"), ("lock_native_diplomacy", "LLM decides diplomacy"),
+            
             ("include_faction_lore", "Faction lore & ruler in prompt"),
             ("directed_movement", "Multi-turn army goals"),
             ("parallel_fanout", "Pre-plan while others play"),
@@ -1886,6 +1886,8 @@ class Launcher:
                 var.set(next((lbl for lbl, n in profiles.OLLAMA_CONTEXT_CHOICES.items() if n == size), str(size)))
             else:
                 value = self.raw.get(key)
+                if isinstance(value, (list, tuple)):
+                    value = ";".join(value)
                 var.set(value if value is not None else ("Off" if key.startswith("auto_") else ""))
         self.new_faction.set("")
         self._update_choices()

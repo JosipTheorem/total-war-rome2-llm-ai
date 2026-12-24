@@ -214,7 +214,9 @@ def _ai(values: dict[str, Any], inherited: config.AISettings) -> config.AISettin
 
 
 def _mods(value: Any) -> str | tuple[str, ...]:
-    """A mode, or an explicit list of pack files for a setup outside the CA launcher."""
+    """A mode, or explicit pack files (a list, or one string split by ;) outside the CA launcher."""
+    if isinstance(value, str) and value.lower().endswith(".pack"):
+        value = value.split(";")
     if isinstance(value, (list, tuple)):
         if not value or not all(isinstance(v, str) and v for v in value):
             raise ValueError("Mods must be a mode or a list of pack files.")

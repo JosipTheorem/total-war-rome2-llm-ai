@@ -56,6 +56,7 @@ STRING_SETTING_KEYS: tuple[str, ...] = (
     "model",
     "thinking",
     "imperial_mode",
+    "mods",
     "construction",
     "auto_battle",
     "auto_diplomacy",
@@ -540,6 +541,8 @@ class WebLauncherController:
                 )
             else:
                 value = self.raw.get(key)
+                if isinstance(value, (list, tuple)):
+                    value = ";".join(value)
                 self.vars[key] = (
                     str(value) if value is not None else ("Off" if key.startswith("auto_") else "")
                 )
@@ -2531,6 +2534,7 @@ class WebLauncherController:
             "council_warning": COUNCIL_WARNING,
             "agents": list(profiles.AGENTS),
             "imperial_modes": list(profiles.MODES),
+            "mods_modes": list(profiles.mod_packs.MODES),
             "construction_modes": list(config.CONSTRUCTION_MODES),
             "turn_planning_modes": list(config.TURN_PLANNING_MODES),
             "overlay_hotkeys": list(overlay_mod.OVERLAY_HOTKEYS),

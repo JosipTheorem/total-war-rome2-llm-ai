@@ -972,6 +972,7 @@
 
     setSelectOptions($("set-imperial_mode"), CFG.imperial_modes, st.imperial_mode || "auto");
     imperialBefore = st.imperial_mode || "auto";
+    setSelectOptions($("set-mods"), CFG.mods_modes, st.mods || "vanilla");
     setSelectOptions($("set-construction"), CFG.construction_modes, st.construction || "llm");
     $("set-auto_battle").value = st.auto_battle || "Off";
     $("set-auto_diplomacy").value = st.auto_diplomacy || "Off";
@@ -982,7 +983,7 @@
     setSelectOptions($("set-overlay_hotkey"), CFG.overlay_hotkeys, st.overlay_hotkey || "F9");
 
     const boolKeys = [
-      "backup", "interactive", "allow_vanilla", "lock_native_diplomacy",
+      "backup", "interactive",
       "include_faction_lore", "directed_movement", "parallel_fanout",
       "fast_policy_diplomacy", "strategic_plan_async", "borderless_attila",
       "debug_order_reasons", "debug_keep_bridge_results",
@@ -1598,7 +1599,7 @@
 
     for (const k of [
       "thinking", "ollama_num_ctx", "prompt", "emperor_preset",
-      "auto_battle", "auto_diplomacy", "turn_planning", "construction",
+      "auto_battle", "auto_diplomacy", "turn_planning", "mods", "construction",
       "strategic_plan_interval", "strategic_thinking", "max_steps", "overlay_hotkey",
     ]) {
       $(`set-${k}`).addEventListener("change", async (e) => {
@@ -1629,7 +1630,7 @@
     });
 
     for (const k of [
-      "backup", "interactive", "allow_vanilla", "lock_native_diplomacy",
+      "backup", "interactive",
       "include_faction_lore", "directed_movement", "parallel_fanout",
       "fast_policy_diplomacy", "strategic_plan_async", "borderless_attila",
       "debug_order_reasons", "debug_keep_bridge_results",

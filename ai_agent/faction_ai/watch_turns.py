@@ -1844,7 +1844,7 @@ def watch_turns(
     observing_deals = False
 
     def observe_native_deals() -> bool:
-        # Defer incoming offers without locking outgoing diplomacy.
+        # ROME II: defer incoming offers and decline those the stock AI sends for our rivals.
         command = sw_write.build_command(
             [{"type": "enable_diplomacy_hook", "faction_keys": list(profiles)}],
             command_id=sw_write.make_command_id("watch_observe_dip"),

@@ -174,6 +174,10 @@ function M.disable_diplomacy_hook()
     watched = {}
     return events and events(gi():model(),"stop")=="ok" or false, "stop negotiation listener"
 end
+-- Offers the stock AI tried to send for a watched rival since the DLL loaded.
+function M.declined_outgoing()
+    return events and tonumber(events(gi():model(), "declined"))
+end
 function M.pop_incoming_offers()
     if not events or not next(watched) then return true,"[]" end
     local model = gi():model()

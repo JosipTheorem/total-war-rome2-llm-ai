@@ -563,6 +563,9 @@ bool add_term(uintptr_t base, uintptr_t negotiation, unsigned index, int gold) {
 
 // Assemble a campaign negotiation for two AI factions. Never close another
 // negotiation, including a player panel or a concurrent counterproposal.
+// Set while the bridge itself negotiates, so the hook below lets it through.
+namespace { bool bridge_offer=false; }
+
 extern "C" __declspec(dllexport) int negotiate(void* L) {
     static const uintptr_t base=engine();
     if (!base) return 0;
@@ -594,8 +597,12 @@ extern "C" __declspec(dllexport) int negotiate(void* L) {
             (!trade_pact || add_term(base,neg,16,0)) && (!gold || add_term(base,neg,index<0 ? 6 : 7,gold))) {
             if (!strcmp(mode,"court"))
                 reinterpret_cast<void(__thiscall*)(uintptr_t)>(base+0x9e9e00)(neg);
-            else if (!strcmp(mode,"ai"))
-                reinterpret_cast<void(__thiscall*)(uintptr_t,int)>(base+0x9ecae0)(neg,0);
+            else if (!strcmp(mode,"ai")) {
+                bridge_offer=true;
+                __try {
+                    reinterpret_cast<void(__thiscall*)(uintptr_t,int)>(base+0x9ecae0)(neg,0);
+                } __finally { bridge_offer=false; }
+            }
             result=read<uintptr_t>(model+0x1bd4)==neg ? read<int>(neg+0x20) : -2;
         }
         if (read<uintptr_t>(model+0x1bd4)==neg)
@@ -610,6 +617,7 @@ extern "C" __declspec(dllexport) int negotiate(void* L) {
 // automatically when the model dies. Never hold a Lua object across turns.
 namespace {
 uintptr_t deferred_offer=0;
+unsigned declined_outgoing=0;
 struct Report { uintptr_t from,to; unsigned mask; int gold,outcome; };
 struct DiplomacyObserver {
     virtual void unused() {}
@@ -659,7 +667,14 @@ struct RivalCourts {
         auto from=read<uintptr_t>(negotiation+0x10);
         auto to=read<uintptr_t>(negotiation+0x14);
         if (!from || !to || read<unsigned char>(from+0x730) || read<unsigned char>(to+0x730)) return false;
-        for (unsigned i=0;i<count;++i) if (factions[i]==to) return true;
+        // Offers to a court wait for its model. Offers from a court that the
+        // bridge did not send are the stock AI speaking for it: decline them.
+        for (unsigned i=0;i<count;++i)
+            if (factions[i]==to || (factions[i]==from && !bridge_offer)) return true;
+        return false;
+    }
+    bool watched(uintptr_t faction) const {
+        for (unsigned i=0;i<count;++i) if (factions[i]==faction) return true;
         return false;
     }
 };
@@ -668,7 +683,8 @@ RivalCourts courts;
 void __fastcall respond_to_rival(uintptr_t cai, uintptr_t, uintptr_t neg, int arg) {
     auto base=observer.module;
     if (courts.handles(neg) && observer.count<128) {
-        deferred_offer=neg;
+        bool deferred=courts.watched(read<uintptr_t>(neg+0x14));
+        if (deferred) deferred_offer=neg; else ++declined_outgoing;
         reinterpret_cast<void(__thiscall*)(uintptr_t)>(base+0x9eb600)(neg);
         deferred_offer=0;
         return;
@@ -718,6 +734,8 @@ extern "C" __declspec(dllexport) int diplomacy_events(void* L) {
             auto f=object(base,L,3,"FACTION_SCRIPT_INTERFACE");
             if (!f) return 0;
             snprintf(buf,sizeof(buf),"%x",f);
+        } else if (!strcmp(op,"declined")) {
+            snprintf(buf,sizeof(buf),"%u",declined_outgoing);
         } else if (!strcmp(op,"pop")) {
             size_t used=0;
             for (unsigned i=0;i<o.count;++i) {

@@ -197,6 +197,9 @@ function M.dispatch(B, req_id, op, args)
             out.current_writer_tt_hooks = n
             out.pending_count = #(sw.pending or {})
             out.session = tostring(sw.session_id)
+            local native = rawget(_G, "STATE_WRITER_NATIVE_MOCK")
+            local ok, count = pcall(function() return native.declined_outgoing() end)
+            if ok then out.declined_outgoing = count end
         end
         return respond(req_id, out)
     end
