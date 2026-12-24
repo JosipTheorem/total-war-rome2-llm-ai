@@ -447,8 +447,11 @@ def read_campaign_state(
 
     markers = (f'"request_id": "{token}"', f'"request_id":"{token}"')
     last_sig: tuple[int, int] | None = None
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() <= deadline:
+    from bridge.client import keep_waiting
+
+    started = time.monotonic()
+    deadline = started + timeout_s
+    while time.monotonic() < deadline or (deadline := keep_waiting(deadline, started)) is not None:
         if check_cancel is not None:
             check_cancel()
         if state_path.is_file():

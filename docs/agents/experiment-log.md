@@ -1121,3 +1121,69 @@ by script. Decline kept the war, Accept ended it, and the card closed.
 
 **Reader events.** Half of the 200-event window was a tax event nobody reads.
 Removed.
+
+## December 24, packaged v0.1.5 (Haiku Low)
+
+**Caesar in Gaul, T7 to T9.** Stock lock and ground types active from the first
+hold. 440x380 tiles, seven land bridge tiles in one crossing, every sea-class
+tile is sea, no city on blocked ground. Seven releases ok, then the watcher
+stopped with "state_reader timeout". The game had answered in 82 ms. The reader
+remembered the file's stamp before opening it, so one sharing violation made it
+ignore the finished answer for good. ATTILA's code has the same flaw. Fixed in
+all three copies, with a test that failed before the fix.
+
+**Imperator Augustus, T7 to T12.** 13 releases, all reports ok, clean exit. Nine
+crossings, no city on blocked ground. A Lepidus order declared war on Numidia,
+Antony ended the war with Palmyra. Antony and Lepidus have no T7 report,
+because the autosave loaded inside round 7.
+
+**Shroud and camera.** `reveal_shroud` failed because the adapter did not expose
+cm.game_interface. After the fix 187 regions seen and visible. `set_camera` by
+region failed on is_null_interface, which ROME II does not have. Changed to the
+existing helper, by coordinates it already worked.
+
+**Finance differences explained.** Logged every faction's treasury and engine
+summary at each turn phase, Augustus T12 to T14 without a watcher. The summary
+is a live projection of the next payday. Read at a faction's turn end, it equals
+the change at its next turn start in 54 of 73 cases. The other cases were not
+traced one by one. The DEI comparison had measured player turn to player turn,
+which includes what the stock AI spends in its own turn.
+
+**Divide et Impera, T11 to T16.** Arverni, Aedui and Carnutes, 15 releases, all
+reports ok. Ground types match vanilla main_rome. DEI's population script
+charges AI armies itself: it compares each army with the previous turn and takes
+the men of every new unit from the region. Read from its live table: three units
+the model recruited for Arverni on T11 cost Gergovia 525 men (3 x 175) at the
+start of T12. Nothing in the bridge does or needs this.
+
+**DEI, large rivals, T16 to T20.** Carthage, Ptolemies and Seleucids attached to
+the same game, 12 releases, all reports ok. The Seleucid court started 8, 6 and
+2 buildings. Its army 61 stormed Tyros on T18 and was destroyed (engine record:
+attacker 61, decisive defeat). The first attach was refused by the preflight,
+correctly, because my scratch probe had changed a deployed Lua file.
+
+**Are the odds right?** They compare recruitment costs. Checked against 455 battles
+recorded in these runs, with rosters from the turn before. Attackers of
+garrisons won 53 of 63 at 1.5 to 2.5, 54 of 68 at 2.5 to 4, 39 of 74 between 0.5
+and 1.5. In the field 52 of 56 above 1.5, 6 of 30 below 0.5. Some battles may be
+counted twice, because several runs continue the same save. The reinforcement
+radius (1.0) and zone of control (3.5) are identical in both games' data.
+
+**F9 and chat.** Overlay code against the live game window: window found by
+process, overlay above the game and focused, message sent, focus back to the
+game on hide, hotkey registered and released. The key itself was not pressed.
+Two Haiku courts answered chat through the packaged worker. Carthage named its
+two wars correctly, 9.6 seconds.
+
+**Autosave gap closed.** auto_save.save resumes inside the AI round, and the first
+rivals used to play a stock turn before the watcher was ready. The app now
+leaves a note before launch and the writer holds the round on the first tick.
+Four tries on the Augustus autosave:
+1. Hold only when it is not the player's turn. The first tick still says it is.
+2. Deadline from os.time(). ROME II's Lua numbers are 32-bit floats, so adding 45
+   seconds to it is lost in rounding and the hold ended at once.
+3. os.clock(). Lepidus and Egypt held, Antony's turn start had already fired.
+4. The first watched faction is frozen at its turn start and its events are
+   repeated once the holds are armed. Antony, Lepidus and Egypt all played.
+   Antony took Thapsacus and Lepidus took Cirta in that round.
+Without a watcher the hold ends after 45 seconds.

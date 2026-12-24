@@ -123,6 +123,8 @@ def refresh_live_state(
     full: bool = False,
 ) -> None:
     """Ask the running game to dump a fresh state_reader/state.json in-process (no subprocess spawn)."""
+    from bridge.client import keep_waiting
+
     reader_dir = app_paths.state_reader_dir()
     req_path = reader_dir / "request.txt"
     state_path = reader_dir / "state.json"
@@ -153,8 +155,9 @@ def refresh_live_state(
 
     markers = (f'"request_id": "{token}"', f'"request_id":"{token}"')
     last_sig: tuple[int, int] | None = None
-    deadline = time.monotonic() + float(timeout)
-    while time.monotonic() < deadline:
+    started = time.monotonic()
+    deadline = started + float(timeout)
+    while time.monotonic() < deadline or (deadline := keep_waiting(deadline, started)) is not None:
         if state_path.is_file():
             try:
                 st = state_path.stat()

@@ -26,11 +26,35 @@ from bridge.install import IPC_DIR_NAME  # noqa: E402
 from game_controler.rome2_paths import detect_game_root  # noqa: E402
 
 
+# The bridge writes its heartbeat about every five seconds. Movies last up to a few minutes.
+HEARTBEAT_LIMIT_S = 7.5
+MOVIE_LIMIT_S = 360.0
+
+
 def ipc_dir(game_root: Path | None = None) -> Path:
     root = game_root or detect_game_root()
     if root is None:
         raise RuntimeError("ROME II not found; set ROME2_GAME_ROOT")
     return root / IPC_DIR_NAME
+
+
+def keep_waiting(deadline: float, started: float) -> float | None:
+    """A later deadline while the game runs but its scripts do not, as during a movie.
+
+    Both values are time.monotonic(). None means that the wait is over.
+    """
+    from game_controler.start_game_continue.launch_continue import is_rome2_running
+
+    now = time.monotonic()
+    if now < deadline:
+        return deadline
+    if now - started > MOVIE_LIMIT_S:
+        return None
+    try:
+        silent_s = time.time() - (ipc_dir() / "heartbeat.txt").stat().st_mtime
+    except (OSError, RuntimeError):
+        return None
+    return now + 1.0 if silent_s > HEARTBEAT_LIMIT_S and is_rome2_running() else None
 
 
 @contextmanager

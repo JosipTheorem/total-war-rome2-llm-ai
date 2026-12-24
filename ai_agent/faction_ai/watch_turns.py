@@ -1546,27 +1546,6 @@ def release_faction_turn(
         return {"status": "release_error", "error": str(exc), "command_id": cmd["command_id"]}
 
 
-# Campaign scripts stop while the game plays a movie, for example when a capital falls.
-MOVIE_WAIT_TRIES = 24
-
-
-def wait_through_movie(
-    attempt: Callable[[], Any],
-    *,
-    is_running_fn: Callable[[], bool] = lc_mod.is_rome2_running,
-    tries: int = MOVIE_WAIT_TRIES,
-) -> Any:
-    """Repeat a timed wait while the game is open. `attempt` must not send an order again."""
-    for left in range(tries - 1, -1, -1):
-        try:
-            return attempt()
-        except TimeoutError:
-            if not left or not is_running_fn():
-                raise
-            if left == tries - 1:
-                _log("Campaign is not responding, probably a movie. Waiting for it to continue.")
-
-
 def recover_faction_turns(
     hold_commands: dict[str, str],
     pending_commands: list[str],
@@ -3322,7 +3301,7 @@ def watch_turns(
                         )
 
                     def _after_step_settle(
-                        step_orders: list[dict[str, Any]], *, verify_hold: bool = False, retried: bool = False,
+                        step_orders: list[dict[str, Any]], *, verify_hold: bool = False,
                     ) -> str | None:
                         nonlocal mid_turn_vm_reset_snap
                         check_cancel()
@@ -3431,17 +3410,7 @@ def watch_turns(
                         except TimeoutError:
                             if verify_hold:
                                 raise RuntimeError("Timed out verifying the held faction after early diplomacy.") from None
-                            if retried:
-                                return None
-                            try:
-                                wait_through_movie(
-                                    lambda: _probe(probe_fn, command_path, result_path, timeout_s=10.0, skip_before=True),
-                                    is_running_fn=is_running_fn,
-                                )
-                            except TimeoutError:
-                                return None
-                            # A battle panel may be waiting behind the movie.
-                            return _after_step_settle(step_orders, retried=True)
+                            return None
 
                     if prewarm_sess is None and _can_prewarm_faction(faction_key, early=False):
                         prewarm_sess = prewarm_pool.take(faction_key, wait_s=min(10.0, float(timeout)))
@@ -3708,10 +3677,7 @@ def watch_turns(
                             )
                         else:
                             sw_write.write_command(bundle, command_path)
-                        rel_res = wait_through_movie(
-                            lambda: sw_write.wait_for_result(bundle["command_id"], result_path, timeout_s=10.0),
-                            is_running_fn=is_running_fn,
-                        )
+                        rel_res = sw_write.wait_for_result(bundle["command_id"], result_path, timeout_s=10.0)
                         if rel_res.get("status") == "executed":
                             pending[faction_key] = next_hold_cmd["command_id"]
                             prep_pending[faction_key] = next_prep_cmd["command_id"]

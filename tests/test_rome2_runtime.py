@@ -421,18 +421,28 @@ class Rome2PathfindingTests(unittest.TestCase):
 
 
 class MovieWaitTests(unittest.TestCase):
-    def test_waits_for_same_command_and_stops_when_game_closes(self):
-        from ai_agent.faction_ai import watch_turns
-        replies = [TimeoutError(), TimeoutError(), "released"]
+    def test_waits_last_through_a_movie(self):
+        """Scripts stop during a movie. The game runs and its heartbeat is old."""
+        import time
+        from bridge import client
+        from game_controler.start_game_continue import launch_continue
+        from state_writer import write
+        with tempfile.TemporaryDirectory() as tmp:
+            beat = Path(tmp) / "heartbeat.txt"
+            beat.write_text("x", encoding="utf-8")
+            now = time.monotonic()
+            with mock.patch.object(client, "ipc_dir", return_value=Path(tmp)), \
+                 mock.patch.object(launch_continue, "is_rome2_running", return_value=True) as running:
+                self.assertIsNone(client.keep_waiting(now - 1, now - 20))
+                os.utime(beat, (time.time() - 30,) * 2)
+                self.assertGreater(client.keep_waiting(now - 1, now - 20), now)
+                self.assertIsNone(client.keep_waiting(now - 1, now - client.MOVIE_LIMIT_S - 1))
+                result = Path(tmp) / "result.json"
 
-        def attempt():
-            value = replies.pop(0)
-            if isinstance(value, Exception):
-                raise value
-            return value
+                def movie_ends(_seconds):
+                    result.write_text('{"command_id": "a", "status": "executed"}', encoding="utf-8")
 
-        self.assertEqual(watch_turns.wait_through_movie(attempt, is_running_fn=lambda: True), "released")
-        replies[:] = [TimeoutError(), "never read"]
-        with self.assertRaises(TimeoutError):
-            watch_turns.wait_through_movie(attempt, is_running_fn=lambda: False)
-        self.assertEqual(replies, ["never read"])
+                with mock.patch.object(write.time, "sleep", movie_ends):
+                    self.assertEqual(write.wait_for_result("a", result, timeout_s=0)["status"], "executed")
+                running.return_value = False
+                self.assertIsNone(client.keep_waiting(now - 1, now - 20))

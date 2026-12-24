@@ -738,12 +738,20 @@ def _wait_prev_command_consumed(
         wait_for_command_slot(command_path, rem, next_command_id=next_command_id)
 
 
+def _keep_waiting(deadline: float, started: float) -> float | None:
+    if time.monotonic() < deadline:
+        return deadline
+    from bridge.client import keep_waiting
+    return keep_waiting(deadline, started)
+
+
 def write_command(cmd: dict[str, Any], command_path: Path = DEFAULT_COMMAND_PATH, *, before_publish=None) -> Path:
     with _CMD_WRITE_LOCK:
         if _SERIAL_WRITE_ENABLED and _REQUIRE_COMMAND_ACK:
-            deadline = time.monotonic() + _SERIAL_ACK_TIMEOUT_S
+            started = time.monotonic()
+            deadline = started + _SERIAL_ACK_TIMEOUT_S
             while (pending := is_command_pending_on_disk(command_path, max_age_s=None)) and pending != cmd.get("command_id"):
-                if time.monotonic() >= deadline:
+                if (deadline := _keep_waiting(deadline, started)) is None:
                     raise TimeoutError(f"Command {pending!r} is still awaiting acknowledgement.")
                 time.sleep(0.015)
         elif _SERIAL_WRITE_ENABLED:
@@ -833,11 +841,12 @@ def wait_for_result(
     poll_interval_s: float = 0.03,
     accept_queued: bool = False,
 ) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout_s
+    started = time.monotonic()
+    deadline = started + timeout_s
     last_queued: dict[str, Any] | None = None
     per_cmd_path = result_path.parent / "results" / f"{_sanitize_id_filename(command_id)}.json"
     candidates = (per_cmd_path, result_path)
-    while time.monotonic() <= deadline:
+    while (deadline := _keep_waiting(deadline, started)) is not None:
         for cand in candidates:
             try:
                 raw = cand.read_text(encoding="utf-8")
