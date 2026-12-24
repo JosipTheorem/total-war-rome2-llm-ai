@@ -969,9 +969,10 @@ field army 601 before that was inconclusive, the next order came too soon.
 - Pergamon 235 assaulted Lydia on T10 and Ptolemaics 29 Cyrenaica on T12.
   Both cities changed owner.
 - Etruscan 250 assaulted Latium, held by the player. The normal pre-battle
-  panel opened and was autoresolved. The bridge was silent for about a minute
-  and then recovered. The scratch driver had released the turn during that
-  battle. The watcher checks pending_battle first.
+  panel opened and was autoresolved. Rome fell and the game played its movie
+  (seen by the user). Campaign Lua does not tick during a movie, so the bridge
+  was silent for about a minute and then continued by itself. Silence with
+  Rome2.exe still running is not a crash.
 
 **Two bugs found and fixed.**
 - A successful assault was reported as "siege order unavailable", because the
@@ -982,3 +983,8 @@ field army 601 before that was inconclusive, the next order came too soon.
   hidden containers claim to be visible. The writer now looks at buttons that
   are really on screen first. button_dismiss closed the panel by hand, the
   changed writer needs a new session.
+
+**Movies.** The release step gave up after 10 seconds without an answer, which
+is shorter than a movie. The watcher now keeps waiting for the same command
+(up to 24 tries of 10 seconds) while the game is open and never sends it
+again. Covered by a unit test, not yet seen live.

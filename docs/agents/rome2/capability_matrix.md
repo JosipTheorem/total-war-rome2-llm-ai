@@ -15,9 +15,9 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Claude | pass (1 turn) | 6 valid orders, later quota limit |
 | Held AI movement | pass | T12 reader confirmed exact moves for Carnutes 269 and Sequani 319 |
 | Attack settlement | pass for tested paths | Native garrison order in Gaul T3. Suebi owned Vesontio by T4. Distant targets can require multiple approaches |
-| Attack army | pass for tested path | T7 CharacterCompletedBattle names Siraces 320 attacking Cimmeria 192. T6 Parthava only approached before enemy counterattack |
+| Attack army | pass for tested path | T7 CharacterCompletedBattle names Siraces 320 attacking Cimmeria 192. T6 Parthava only approached before enemy counterattack. December 24: Boii 86 destroyed Suebi 109 |
 | Held army garrison entry and exit | pass for tested paths | luna8 T7 join 589 inside by T8. 319 and 251 moved out using move_to. Standalone leave_garrison on observer turn inconclusive |
-| Stances | partial | December 24: synchronous engine call with refusal reason. Muster, march and default pass. Camp and ambush refused in settlements, field use untested. Earlier: Native muster verified on three Augustus armies T2 and six new units T3. Suebi 128 march/default confirmed T7. Camp, raid and ambush stayed default at movement_percent 100 |
+| Stances | partial | December 24: synchronous engine call with refusal reason. Muster, march and default pass. Camp, ambush, raid and march also pass in the field (Aedui 251), camp and ambush are refused in settlements. Earlier: Native muster verified on three Augustus armies T2 and six new units T3. Suebi 128 march/default confirmed T7. Camp, raid and ambush stayed default at movement_percent 100 |
 | War, peace and trade | pass for tested paths | Helvetii war and consented peace with Arverni, reciprocal Aedui trade with Treverii |
 | Player peace offer | emulated | Queue tested for decline, acceptance and replay rejection |
 | AI proposals | pass for tested terms | Native peace, trade, payments, non-aggression pact, defensive and military alliances, mutual military access. Single treaties or trade plus pact, optional payment |
@@ -25,7 +25,7 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Incoming native offers | pass for AI rivals | Deferred Pictones peace and Namnetes pact. Carnutes offered the pact back, paid 100 and verified treaty. Unwatched AI evaluated normally. Stock offers from watched rivals are declined |
 | Recruitment | pass for tested paths | 9/9 settlement fallback deliveries billed. Native provincial recruitment delivered Warriors in Gaul. Augustus net +27 cards by T6. Delayed billing tested in Lua 5.1. Real interrupted-save settlement billing still unverified |
 | Raise army | pass | December 24: engine creator with real cap and price. DEI army 731 for 600 plus two queued units, second raise refused at 2/2. Earlier scripted path: Explicit roster 490. Existing commander 2 with Leves 675, generated commander 576 with Levy Freemen 535. A failed replacement can leave the initial general in place |
-| Siege control | pass for tested paths | Liguria 298 siege, equipment queue 1 to 2, maintain state 12, assault state 1 with matching encounter |
+| Siege control | pass for tested paths | Liguria 298 siege, equipment queue 1 to 2, maintain state 12, assault state 1 with matching encounter. December 24: Massagetae 131 took over a stock AI siege, maintained it, then captured Korasmia a turn later |
 | Construction and repairs | pass for tested paths | Aedui salt repair 680 and farm 700, completion and health 100. Luna upgrades on held turns |
 | Demolition | pass for tested path | Packaged worker, Samnium slot 2 queued at zero cost then empty T2. Olive and port intact |
 | Land unit management | pass for tested paths | Hastati 40+25 to 65, two levy transfers and one disband verified by rosters |

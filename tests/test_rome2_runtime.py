@@ -396,3 +396,21 @@ class Rome2PathfindingTests(unittest.TestCase):
         for bad in (b"", data[:-1], data[:12], b"bad" + data[3:]):
             with self.assertRaises(ValueError):
                 parse_rome2_pathfinding(bad)
+
+
+class MovieWaitTests(unittest.TestCase):
+    def test_waits_for_same_command_and_stops_when_game_closes(self):
+        from ai_agent.faction_ai import watch_turns
+        replies = [TimeoutError(), TimeoutError(), "released"]
+
+        def attempt():
+            value = replies.pop(0)
+            if isinstance(value, Exception):
+                raise value
+            return value
+
+        self.assertEqual(watch_turns.wait_through_movie(attempt, is_running_fn=lambda: True), "released")
+        replies[:] = [TimeoutError(), "never read"]
+        with self.assertRaises(TimeoutError):
+            watch_turns.wait_through_movie(attempt, is_running_fn=lambda: False)
+        self.assertEqual(replies, ["never read"])
