@@ -1,48 +1,50 @@
 # Getting Started
 
-Give rival factions in **Total War: ATTILA** real AI brains — and talk directly with their rulers in-game using **`F9`**. Works with **MK 1212 AD**, **Vanilla**, **Dawnless Days (LotR)**, and selected custom campaigns. Compatibility varies.
+Give rival factions in **Total War: ROME II** AI rulers, and talk to them in game with **`F9`**. You play your own faction as usual.
 
 ---
 
 ## What You Need
 
-1. **Windows 10 / 11** + **Steam copy of *Total War: ATTILA***
+1. **Windows 10 / 11** and the **Steam copy of *Total War: ROME II***
 2. **One AI app already signed in on your PC:**
-   - **Antigravity (`agy`)**, **Codex (`codex`)**, or **Claude Code (`claude`)**
-   *(Uses your existing subscription — no API keys or Python install needed with the `.exe` release.)*
-   - **or Ollama** with a downloaded model (free, runs on your own GPU — see the FAQ)
-
-*(TWASE `rfuzzo/TWASE` is bundled in the release and installed automatically when you click **Install Bridge**. If running from Python source without the release zip, install Python 3.11+ and extract `rfuzzo/TWASE` into your Attila folder with `auto_load_mods = true`.)*
+   - **Antigravity (`agy`)**, **Codex (`codex`)** or **Claude Code (`claude`)**. They use your existing subscription. No API key is needed.
+   - **or Ollama** with a downloaded model (free, runs on your own GPU, see the FAQ)
 
 ---
 
-## 3-Minute Setup
+## Setup
 
-1. **Open the App:** Start Steam, sign in and wait for your library to load. Back up your campaign, unzip into a new dedicated folder and double-click **`ATTILA LLM AI.exe`**
-   *(Running from source? Run `python -m campaign_data.launcher.app`.)*
-2. **Install the Bridge:** Close Attila if it is open, then click **Fix / Install Bridge** once inside the launcher (installs missing TWASE files and bridge scripts and enables auto_load_mods in TWASE/config.ini).
+1. Start Steam and sign in. Unzip the release into a new folder and open **`ROME II LLM AI.exe`**.
+   *(From source: `python attila_llm_ai.py`.)*
+2. With ROME II closed, click **Fix / Install Bridge** once.
 
 ---
 
 ## How to Play
 
-### Option A — Launch from the App
-1. Pick your **Save** at the top.
-2. Pick **1–5 rival factions** you want the AI to control.
-3. Click **Play (Launch Attila)**.
+### Option A: Launch from the app
+1. Pick your **Save**, or one of the new campaigns.
+2. Pick **1 to 5 rival factions** for the AI.
+3. Click **Play (Launch ROME II)**. The app loads a copy of the save, so your original stays as it was.
 
-### Option B — Attach to Any Open Campaign *(Any Mod)*
-1. Start Attila normally (MK 1212 AD, Dawnless Days, Vanilla, etc.) and load your campaign.
-2. In the launcher, click **Scan Running Game**.
-3. Pick **1–5 rival factions**, then click **Attach to Running Game**.
+### Option B: Attach to an open campaign
+Use this for a campaign that was started with **Play** and is still open. The bridge has to be loaded when the game starts, so a campaign started from Steam cannot be attached.
+
+1. Click **Scan Running Game**.
+2. Pick the rivals, then click **Attach to Running Game**.
+
+### Playing with mods
+1. Enable your mods in the ROME II launcher, as usual.
+2. In **Settings / Advanced**, set **Game mods** to `launcher`.
+3. Click **Fix / Install Bridge**. Do this again whenever you change mods.
+4. Pick a save made with the same mods, or start a new campaign.
+
+Unit prices, buildings, maps and faction names are then read from your mods. Rivals recruit only what the game itself offers them, so the mod's own limits still apply. Raising new armies is turned off with mods.
 
 > [!TIP]
-> **Best experience:** Start with **1–5 neighboring rivals** rather than the whole map so turns stay fast.
+> Start with **1 to 5 neighbouring rivals** so turns stay fast.
 
 ---
 
 **Next:** [User Guide](USER_GUIDE.md) · [FAQ](FAQ.md)
-
----
-
-**Curious how it works?** Open [`HOW_IT_WORKS.html`](HOW_IT_WORKS.html) in your browser for an interactive map of the whole system — click any block to look under the hood, or step through one AI turn.

@@ -11,7 +11,7 @@ Battle automation is outside the port.
 2. With ROME II closed, run **ROME II LLM AI.exe**. Check the game folder in Settings
    and use **Fix / Install Bridge**. Repeat this step after updating or switching between
    the source checkout and an installed build. The app builds the pack from your local game.
-3. Pick a current, unmodded save or choose a **New** campaign from the same menu.
+3. Pick a current save or choose a **New** campaign from the same menu.
    New starts use Rome in Grand Campaign or Caesar in Gaul and Octavian in Imperator
    Augustus. Install the relevant campaign first. Allow several minutes for its intro.
    **Play** backs up saves and scripts and loads existing saves from a disposable copy. The app supplies its own mod list. A campaign launched directly from
@@ -32,10 +32,16 @@ backups and personal data. Normal Steam launches omit the bridge mod list.
 
 ## Compatibility
 
-Grand Campaign, Imperator Augustus and fresh Caesar in Gaul starts have live readbacks. Other campaign databases are supported
-where stock tables provide the relevant keys. Other DLC and arbitrary mod compatibility
-remain unverified. An older Caesar in Gaul save exited before the campaign loaded.
-Use a fresh save made on your current build.
+Grand Campaign, Imperator Augustus and fresh Caesar in Gaul starts have live readbacks.
+An older Caesar in Gaul save exited before the campaign loaded. Use a fresh save made
+on your current build.
+
+For mods, set **Game mods** to `launcher` in Settings and click **Fix / Install Bridge**.
+The app loads the mods you enabled in the ROME II launcher and reads units, prices,
+settlements and maps from them. It never edits mod files or your launcher choices.
+Use saves made with the same mods. Raising new armies is off while mods are active,
+because the scripted call would bypass a mod's own limits. Divide et Impera is the
+overhaul tested so far.
 
 The native bridge targets the April 2026 Steam build of empire.retail.dll.
 It checks the game binary before using native orders. The launcher can give
