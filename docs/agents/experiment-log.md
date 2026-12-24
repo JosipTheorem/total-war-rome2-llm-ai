@@ -1007,3 +1007,15 @@ offer from the same rival was void after peace, an offer from T9 was refused on
 T11. No gold moved. Bug found: the engine applies peace a moment later, so the
 app reported "peace unconfirmed" on a successful answer. The app now asks again
 for up to five seconds. Confirmed live in 1.7 seconds.
+
+**Packaged v0.1.4, Caesar in Gaul (Haiku Low, fresh campaign).** Arverni,
+Suebi and Nervii, T1 to T7, 18 holds and releases, all reports ok,
+pending_count 0, 8 stock offers from watched rivals declined. Nervii took
+Noviodunon on the model's own order and hold it (2 regions at T7).
+
+**Packaged v0.1.4, Imperator Augustus, first try (failed).** Stopped on T1
+after one release. Pompey attacked Lepidus and the game asked Octavian to join
+or break the alliance. The scratch observer could not answer it, so the round
+waited ten minutes. Players see the window and decide. Automatic diplomacy did
+not know it either: ATTILA calls it ally_attacked, ROME II shows
+events/event_ally_attacked. Added. The decline answer closed the real window.
