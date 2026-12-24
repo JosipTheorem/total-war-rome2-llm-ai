@@ -12,6 +12,8 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Any, Callable
 
+from campaign_data.launcher import look
+
 OVERLAY_HOTKEYS: tuple[str, ...] = (
     "F9",
     "F10",
@@ -400,7 +402,7 @@ class DiplomacyOverlay:
             win.attributes("-alpha", 0.94)
         except tk.TclError:
             pass
-        win.configure(bg="#14181e")
+        win.configure(bg=look.BG)
 
         width, height = 430, 520
         try:
@@ -412,28 +414,28 @@ class DiplomacyOverlay:
         except tk.TclError:
             win.geometry(f"{width}x{height}")
 
-        outer = tk.Frame(win, bg="#14181e", highlightbackground="#3e4b5c", highlightthickness=1, padx=10, pady=8)
+        outer = tk.Frame(win, bg=look.BG, highlightbackground=look.EDGE, highlightthickness=1, padx=10, pady=8)
         outer.pack(fill="both", expand=True)
 
         # Draggable header bar
-        header = tk.Frame(outer, bg="#1d242e", padx=8, pady=6)
+        header = tk.Frame(outer, bg=look.CRIMSON, padx=8, pady=6)
         header.pack(fill="x", pady=(0, 6))
         self._title_lbl = ttk.Label(
             header,
             text=f"Diplomatic Court ({self._hotkey_label_fn()})",
-            font=("Segoe UI", 10, "bold"),
+            font=(look.DISPLAY, 11, "bold"), background=look.CRIMSON, foreground="#f8e6bd",
         )
         self._title_lbl.pack(side="left")
         close_btn = tk.Button(
             header, text="×", command=lambda: self.hide(return_focus=True),
-            bg="#1d242e", fg="#d7dde6", activebackground="#334155", activeforeground="#ffffff",
-            relief="flat", bd=0, font=("Segoe UI", 11, "bold"), padx=6, cursor="hand2",
+            bg=look.CRIMSON, fg="#f8e6bd", activebackground=look.CRIMSON_BRIGHT, activeforeground="#ffffff",
+            relief="flat", bd=0, font=(look.FONT, 11, "bold"), padx=6, cursor="hand2",
         )
         close_btn.pack(side="right")
         border_btn = tk.Button(
             header, text="Borderless", command=self._on_borderless,
-            bg="#263140", fg="#c6d0dd", activebackground="#36465c", activeforeground="#ffffff",
-            relief="flat", bd=0, font=("Segoe UI", 8), padx=6, pady=2, cursor="hand2",
+            bg=look.BUTTON, fg=look.TEXT, activebackground=look.BUTTON_HOVER, activeforeground="#ffffff",
+            relief="flat", bd=0, font=(look.FONT, 8), padx=6, pady=2, cursor="hand2",
         )
         border_btn.pack(side="right", padx=(0, 6))
 
@@ -448,49 +450,52 @@ class DiplomacyOverlay:
             drag_w.bind("<B1-Motion>", do_drag)
 
         # Court selector row
-        sel_row = tk.Frame(outer, bg="#14181e")
+        sel_row = tk.Frame(outer, bg=look.BG)
         sel_row.pack(fill="x", pady=(0, 4))
-        tk.Label(sel_row, text="Court:", bg="#14181e", fg="#9fb0c4", font=("Segoe UI", 9)).pack(side="left", padx=(0, 6))
+        tk.Label(sel_row, text="Court:", bg=look.BG, fg=look.MUTED, font=(look.FONT, 9)).pack(side="left", padx=(0, 6))
         self._court_combo = ttk.Combobox(sel_row, textvariable=self.court_var, state="readonly", width=32)
         self._court_combo.pack(side="left", fill="x", expand=True)
         self._court_combo.bind("<<ComboboxSelected>>", self._handle_court_pick)
 
         tk.Label(
-            outer, textvariable=self.hint_var, bg="#14181e", fg="#95a3b5",
-            font=("Segoe UI", 8), anchor="w", justify="left", wraplength=400,
+            outer, textvariable=self.hint_var, bg=look.BG, fg=look.MUTED,
+            font=(look.FONT, 8), anchor="w", justify="left", wraplength=400,
         ).pack(fill="x", pady=(0, 4))
 
         # Input row packed FIRST at the bottom so it is NEVER clipped by the transcript above it
-        in_row = tk.Frame(outer, bg="#14181e")
+        in_row = tk.Frame(outer, bg=look.BG)
         in_row.pack(side="bottom", fill="x", pady=(6, 0))
         self._send_btn = ttk.Button(in_row, text="Send", command=self._handle_send)
         self._send_btn.pack(side="right", anchor="s", ipady=6)
         self._entry = tk.Text(
-            in_row, height=3, width=1, wrap="word", bg="#0e1217", fg="#e6edf5",
-            insertbackground="#e6edf5", relief="solid", bd=1,
-            highlightthickness=1, highlightbackground="#3e4b5c", highlightcolor="#eac583",
-            padx=8, pady=6, font=("Segoe UI", 10),
+            in_row, height=3, width=1, wrap="word", bg=look.INSET, fg=look.TEXT,
+            insertbackground=look.TEXT, relief="solid", bd=1,
+            highlightthickness=1, highlightbackground=look.EDGE, highlightcolor=look.GOLD,
+            padx=8, pady=6, font=(look.FONT, 10),
         )
         self._entry.pack(side="left", fill="x", expand=True, padx=(0, 6))
         self._entry.bind("<Return>", self._handle_return)
 
         # Transcript fills the remaining middle space cleanly
-        text_frame = tk.Frame(outer, bg="#0e1217")
+        text_frame = tk.Frame(outer, bg=look.INSET)
         text_frame.pack(side="top", fill="both", expand=True)
         scroll = ttk.Scrollbar(text_frame, orient="vertical")
         scroll.pack(side="right", fill="y")
         self._transcript = tk.Text(
-            text_frame, height=10, width=1, wrap="word", state="disabled", bg="#0e1217", fg="#e6edf5",
-            insertbackground="#e6edf5", relief="flat", bd=0, padx=8, pady=6,
-            font=("Segoe UI", 9), yscrollcommand=scroll.set,
+            text_frame, height=10, width=1, wrap="word", state="disabled", bg=look.INSET, fg=look.TEXT,
+            insertbackground=look.TEXT, relief="flat", bd=0, padx=8, pady=6,
+            font=(look.FONT, 9), yscrollcommand=scroll.set,
         )
         self._transcript.pack(side="left", fill="both", expand=True)
         scroll.configure(command=self._transcript.yview)
-        self._transcript.tag_configure("player_header", foreground="#8ecae6", font=("Segoe UI", 8, "bold"))
-        self._transcript.tag_configure("ai_header", foreground="#f4a261", font=("Segoe UI", 8, "bold"))
-        self._transcript.tag_configure("player", foreground="#e6edf5")
-        self._transcript.tag_configure("ai", foreground="#f5ebd6")
-        self._transcript.tag_configure("gap", font=("Segoe UI", 4))
+        for name, color, heading, text in (
+            ("player", "#5f1814", look.GOLD, look.TEXT), ("ai", look.PARCHMENT, "#7c1d17", look.INK),
+        ):
+            self._transcript.tag_configure(f"{name}_header", background=color, foreground=heading,
+                                           font=(look.DISPLAY, 9, "bold"), lmargin1=6, lmargin2=6, rmargin=6, spacing1=4)
+            self._transcript.tag_configure(name, background=color, foreground=text, font=(look.LETTER, 11),
+                                           lmargin1=6, lmargin2=6, rmargin=6, spacing3=4)
+        self._transcript.tag_configure("gap", font=(look.FONT, 4))
 
         win.bind("<Escape>", lambda _e: self.hide(return_focus=True))
         self.window = win

@@ -50,6 +50,8 @@ Read the December 24 sections of experiment-log.md and the matrix first.
 Check git status -sb and git log -5, and preserve anything newer.
 
 **Verified on December 24.**
+- v0.1.6 only changes the look (`campaign_data/launcher/look.py`, `web/styles.css`).
+  The live campaign runs below were made with v0.1.5.
 - Packaged v0.1.5, three rivals each: Gaul, Augustus, DEI and Rome, see the
   last log section.
 - Peace offers to the player: accept, decline, replay, stale, expired.

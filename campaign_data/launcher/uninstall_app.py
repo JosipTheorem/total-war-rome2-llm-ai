@@ -18,6 +18,7 @@ import app_paths
 from game_controler.rome2_paths import default_game_root, is_rome2_running as is_attila_running
 DEFAULT_GAME_ROOT = default_game_root()
 from bridge import install
+from campaign_data.launcher import look
 
 # Paths (relative to the app data folder) preserved when the player keeps personal data.
 PERSONAL_DATA_PATHS: tuple[str, ...] = (
@@ -197,30 +198,22 @@ class UninstallApp:
         self.headless = headless
         self.done = False
         self.root.title("Uninstall ROME II LLM AI")
-        self.root.geometry("580x330")
+        self.root.geometry("580x375")
         self.root.resizable(False, False)
-        self.root.configure(background="#181e25")
         self.root.protocol("WM_DELETE_WINDOW", self._close)
 
+        look.theme(root)
         style = ttk.Style(root)
-        style.theme_use("clam")
-        style.configure(".", background="#181e25", foreground="#f3ede0", font=("Segoe UI", 10))
-        style.configure("Title.TLabel", font=("Segoe UI", 15, "bold"), foreground="#f3ede0")
-        style.configure("Muted.TLabel", foreground="#b6c1ca", font=("Segoe UI", 9))
-        style.configure("Card.TFrame", background="#222a33", borderwidth=1, relief="solid")
-        style.configure("Card.TLabel", background="#222a33", foreground="#b6c1ca", font=("Segoe UI", 9))
-        style.configure("TCheckbutton", background="#222a33", foreground="#f3ede0")
-        style.map("TCheckbutton", background=[("active", "#222a33")])
-        style.configure("Danger.TButton", background="#7a2c32", foreground="#ffffff", padding=(14, 7))
-        style.map("Danger.TButton", background=[("active", "#95363e"), ("disabled", "#3a3f45")])
+        style.configure("Muted.TLabel", font=(look.FONT, 9))
+        style.configure("Card.TLabel", foreground=look.MUTED, font=(look.FONT, 9))
 
         self.game_var = tk.StringVar(value=str(DEFAULT_GAME_ROOT))
         self.keep_var = tk.BooleanVar(value=False)
         self.status_var = tk.StringVar(value="")
 
+        look.banner(root, "Uninstall ROME II LLM AI", size=15).pack(fill="x")
         outer = ttk.Frame(root, padding=18)
         outer.pack(fill="both", expand=True)
-        ttk.Label(outer, text="Uninstall ROME II LLM AI", style="Title.TLabel").pack(anchor="w")
         ttk.Label(
             outer,
             text="Removes the game bridge and standard app data. Delete the extracted program folder after closing. "
@@ -243,6 +236,7 @@ class UninstallApp:
             card,
             text="Keep my faction profiles, custom prompts and AI campaign memory",
             variable=self.keep_var,
+            style="Card.TCheckbutton",
         )
         self.keep_chk.pack(anchor="w", pady=2)
         ttk.Label(

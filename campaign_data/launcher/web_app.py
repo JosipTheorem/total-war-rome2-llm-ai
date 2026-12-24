@@ -964,7 +964,7 @@ class WebLauncherController:
                         msg = f"No faction matches '{value}' in the open campaign."
                     else:
                         msg = (
-                            f"No faction matches '{value}'. Type a full faction key (e.g. mk_fact_venice) "
+                            f"No faction matches '{value}'. Type a full faction key (e.g. rom_carthage) "
                             "or click 'Scan Running Game' to load the campaign's factions."
                         )
                     self._set_status_unlocked(msg, tone="error")
@@ -2915,7 +2915,7 @@ def run_web_launcher(*, debug: bool = False) -> None:
         width=1180,
         height=840,
         min_size=(960, 720),
-        background_color="#0e1217",
+        background_color="#15100d",
         text_select=True,
     )
     overlay_window = webview.create_window(
@@ -2929,7 +2929,7 @@ def run_web_launcher(*, debug: bool = False) -> None:
         easy_drag=False,
         on_top=True,
         hidden=True,
-        background_color="#0e1217",
+        background_color="#15100d",
         text_select=True,
     )
     windows["main"] = main_window

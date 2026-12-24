@@ -1213,3 +1213,22 @@ reports ok. The reader timeout did not come back.
 back auto_save.save. All nine baseline hashes match. The packaged app installed the
 bridge with its default data folder, vanilla mods and native recruitment for every
 faction. Installed Lua matches the source.
+
+## December 24, ROME II look (v0.1.6)
+
+The app still looked like the ATTILA launcher (gold on blue-black, eagle icon).
+New look in every window: crimson banner with a Greek key border, umber panels
+with bronze edges, Cinzel capitals, Roman numerals for the steps, court letters
+on parchment, and a scutum icon drawn for this project (`assets/app_icon.svg`).
+No game art is used. Cinzel is bundled under the SIL Open Font License.
+
+- `look.py` holds the colours, font, theme and banner for all Tk windows
+  (fallback launcher, F9 panel, uninstaller, companion). `web/styles.css` uses
+  the same colours.
+- Fixed an older layout fault: at the minimum window size the launch card covered
+  the roster buttons. The page now scrolls and the launch row stays in view.
+- Example names in messages were ATTILA factions. They are now ROME II ones.
+- Checked by rendering the app's own windows to images. A hidden real webview
+  reported Cinzel loaded. The packaged app and uninstaller opened and closed
+  with exit code 0. test_launcher 60, test_web_launcher 16, test_rome2_runtime 25 OK.
+- Not checked: the new look during a live campaign. Bridge code did not change.

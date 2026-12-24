@@ -12,7 +12,7 @@ from tkinter import ttk
 
 from ai_agent.faction_ai import diplomatic_chat, watch_turns as wt
 from bridge.client import answer_peace, request
-from campaign_data.launcher import overlay
+from campaign_data.launcher import look, overlay
 from game_controler import launch_rome2
 from game_controler.rome2_paths import is_rome2_running
 
@@ -38,7 +38,9 @@ def companion(folder, state, keys, settings):
     memory = folder / "memory"
     root = tk.Tk()
     root.title("ROME II · Rival courts")
-    root.geometry("500x275")
+    root.geometry("520x340")
+    look.theme(root)
+    look.banner(root, "Rival courts", size=15).pack(fill="x")
     status = tk.StringVar(value="Connecting to the campaign…")
     events = queue.Queue()
     stop = threading.Event()
@@ -151,7 +153,7 @@ def companion(folder, state, keys, settings):
 
     frame = ttk.Frame(root, padding=18)
     frame.pack(fill="both", expand=True)
-    ttk.Label(frame, text=f"Playing {player}", font=("Segoe UI", 13, "bold")).pack(anchor="w")
+    ttk.Label(frame, text=f"Playing {player}", style="Heading.TLabel").pack(anchor="w")
     ttk.Label(frame, text=", ".join(name for _, name, _ in courts), wraplength=430).pack(anchor="w")
     ttk.Label(frame, textvariable=status, wraplength=430).pack(anchor="w", pady=12)
     offer_text = tk.StringVar(value="No pending peace offers.")

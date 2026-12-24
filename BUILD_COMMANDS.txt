@@ -7,10 +7,10 @@ py -3.12 -m venv .venv_build
 .\.venv_build\Scripts\python.exe -m pip install pyinstaller==6.22.3 pywebview==6.2.1
 .\.venv_build\Scripts\python.exe -m unittest discover -s tests -p test_rome2_runtime.py
 .\.venv_build\Scripts\python.exe -m unittest discover -s tests -p test_web_launcher.py
-.\.venv_build\Scripts\python.exe build_release.py --version 0.1.5
+.\.venv_build\Scripts\python.exe build_release.py --version 0.1.6
 
 Launch dist\ROME II LLM AI\ROME II LLM AI.exe or distribute
-release\ROME_II_LLM_AI_v0.1.5.zip. Include the whole folder.
+release\ROME_II_LLM_AI_v0.1.6.zip. Include the whole folder.
 The WebView frontend uses the Windows Edge WebView2 runtime.
 The bridge pack is generated on the player's PC. No game data or ATTILA DLLs are required in the build.
 

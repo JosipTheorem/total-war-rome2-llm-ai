@@ -27,6 +27,8 @@ from ai_agent.faction_ai.faction_lore import get_faction_description
 from game_controler.rome2_paths import is_rome2_running as is_attila_running
 from . import overlay as overlay_mod
 from . import profiles
+from . import look
+from .look import BG, DISPLAY, EDGE, FONT, GOLD, INSET, MUTED, PANEL, TEXT
 from .worker import MAX_LINE, MAX_CHAT_TEXT
 
 REPO_ROOT = app_paths.data_root() if app_paths.is_frozen() else app_paths.bundle_root()
@@ -169,8 +171,8 @@ class Tooltip:
         tip.wm_geometry(f"+{x}+{y}")
         tk.Label(
             tip, text=self.text, justify="left", wraplength=self.wrap,
-            background="#2b333d", foreground="#f3ede0", relief="solid", borderwidth=1,
-            font=("Segoe UI", 9), padx=8, pady=5,
+            background="#33251b", foreground=TEXT, relief="solid", borderwidth=1,
+            font=(FONT, 9), padx=8, pady=5,
         ).pack()
         self.tip = tip
 
@@ -401,15 +403,6 @@ PERSONALITIES = {
     "lotr_erebor.txt": "Erebor",
 }
 BRIDGE_CHECKS = {"ROME II bridge", "Selected mods"}
-BG, PANEL, INSET, EDGE = "#181e25", "#222a33", "#191f27", "#36424e"
-TEXT, MUTED, GOLD = "#f3ede0", "#b6c1ca", "#eac583"
-BADGES = {
-    "neutral": ("#303c49", "#d8e0e7"),
-    "good": ("#233e36", "#a6e5c4"),
-    "busy": ("#293e53", "#c2e0ff"),
-    "warning": ("#493a25", "#ffdb9e"),
-    "error": ("#512e34", "#ffc2c4"),
-}
 PHASE_LABELS = {
     "idle": ("Idle", "neutral"),
     "checking": ("Checking setup…", "busy"),
@@ -477,69 +470,6 @@ def _profile_template(name: str) -> dict[str, Any]:
             "factions": {},
         }
     return profiles.load_profile(name)
-
-
-def _theme(root: tk.Tk) -> None:
-    root.configure(background=BG)
-    root.option_add("*TCombobox*Listbox.background", INSET)
-    root.option_add("*TCombobox*Listbox.foreground", TEXT)
-    root.option_add("*TCombobox*Listbox.selectBackground", "#3a536a")
-    root.option_add("*TCombobox*Listbox.font", ("Segoe UI", 10))
-    style = ttk.Style(root)
-    style.theme_use("clam")
-    style.configure(".", background=BG, foreground=TEXT, font=("Segoe UI", 10),
-                    bordercolor=EDGE, darkcolor=EDGE, lightcolor=EDGE, focuscolor=GOLD)
-    style.configure("Card.TFrame", background=PANEL, borderwidth=1, relief="solid")
-    style.configure("CardInner.TFrame", background=PANEL, borderwidth=0, relief="flat")
-    style.configure("TLabel", background=BG)
-    style.configure("Muted.TLabel", foreground=MUTED)
-    style.configure("ErrorStatus.TLabel", background=BG, foreground="#ffc2c4")
-    style.configure("WarnStatus.TLabel", background=BG, foreground="#ffdb9e")
-    style.configure("Warn.TLabel", background=PANEL, foreground="#ffdb9e", font=("Segoe UI", 9))
-    style.configure("Title.TLabel", font=("Segoe UI", 20, "bold"))
-    style.configure("Heading.TLabel", font=("Segoe UI", 15, "bold"))
-    for name, color, size, weight in (
-        ("Card", TEXT, 10, "normal"), ("Hint", MUTED, 10, "normal"),
-        ("Section", TEXT, 12, "bold"), ("Step", GOLD, 11, "bold"),
-    ):
-        style.configure(f"{name}.TLabel", background=PANEL, foreground=color, font=("Segoe UI", size, weight))
-    for name, (background, foreground) in BADGES.items():
-        style.configure(f"{name}.Badge.TLabel", background=background, foreground=foreground,
-                        padding=(9, 4), anchor="center", font=("Segoe UI", 9, "bold"))
-
-    style.configure("TNotebook", background=BG, borderwidth=0, tabmargins=(0, 0, 0, 5))
-    style.configure("TNotebook.Tab", background=PANEL, foreground=MUTED, padding=(18, 8))
-    style.map("TNotebook.Tab", background=[("selected", "#394450"), ("active", "#303a45")],
-              foreground=[("selected", GOLD)])
-    style.configure("TButton", background="#303c49", foreground=TEXT, padding=(10, 5), relief="flat", width=0)
-    style.map("TButton", background=[("disabled", PANEL), ("pressed", "#465b70"), ("active", "#405163")],
-              foreground=[("disabled", "#929da8")])
-    style.configure("Danger.TButton", background="#512e34", foreground="#ffc2c4", padding=(10, 5), relief="flat", width=0)
-    style.map("Danger.TButton", background=[("disabled", PANEL), ("pressed", "#6c3a43"), ("active", "#63363e")],
-              foreground=[("disabled", "#929da8")])
-    for name in ("Primary", "Launch"):
-        style.configure(f"{name}.TButton", background=GOLD, foreground=INSET,
-                        padding=(16, 8 if name == "Primary" else 11), font=("Segoe UI", 10, "bold"))
-        style.map(f"{name}.TButton", background=[("disabled", PANEL), ("pressed", "#d6aa63"), ("active", "#ffdb9e")])
-    style.configure("Attach.TButton", background="#303c49", foreground=TEXT, padding=(16, 11), font=("Segoe UI", 10, "bold"))
-    style.map("Attach.TButton", background=[("disabled", PANEL), ("pressed", "#465b70"), ("active", "#405163")],
-              foreground=[("disabled", "#929da8")])
-    style.configure("TCheckbutton", background=BG, indicatorbackground=INSET, padding=(0, 4))
-    style.map("TCheckbutton", background=[("active", BG)],
-              indicatorbackground=[("selected", "#927649"), ("active", "#364554")])
-    for name in ("TEntry", "TCombobox", "TSpinbox"):
-        style.configure(name, fieldbackground=INSET, foreground=TEXT, insertcolor=TEXT, padding=(7, 6))
-        style.map(name, fieldbackground=[("readonly", INSET), ("disabled", PANEL)], foreground=[("disabled", "#929da8")])
-    style.configure("TCombobox", background="#303c49", arrowcolor=TEXT,
-                    selectforeground=TEXT, selectbackground="#3a536a")
-    style.configure("TSpinbox", background="#303c49", arrowcolor=TEXT,
-                    selectforeground=TEXT, selectbackground="#3a536a")
-    style.configure("Treeview", background=INSET, fieldbackground=INSET, foreground=TEXT, rowheight=29)
-    style.configure("Treeview.Heading", background=PANEL, foreground=MUTED, relief="flat",
-                    font=("Segoe UI", 9, "bold"), padding=(6, 5))
-    style.map("Treeview", background=[("selected", "#354e64")], foreground=[("selected", TEXT)])
-    style.configure("Vertical.TScrollbar", background="#3b4652", troughcolor=INSET, arrowcolor=MUTED)
-    style.configure("Horizontal.TScrollbar", background="#3b4652", troughcolor=INSET, arrowcolor=MUTED)
 
 
 class Launcher:
@@ -617,7 +547,7 @@ class Launcher:
         self.prompt_meta_var = tk.StringVar(value="")
         self.prompt_dirty_var = tk.StringVar(value="")
 
-        _theme(root)
+        look.theme(root)
         self.root.title("ROME II LLM AI")
         self.root.geometry("1120x800")
         self.root.minsize(940, 720)
@@ -797,21 +727,18 @@ class Launcher:
         return refresh
 
     def _build_header(self, shell: ttk.Frame) -> None:
-        top = ttk.Frame(shell)
-        top.pack(fill="x", pady=(0, 7))
-        top.columnconfigure(0, weight=1)
-        ttk.Label(top, text="ROME II LLM AI", style="Title.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Button(top, text="Settings / Advanced…", command=self._open_settings).grid(
-            row=0, column=2, sticky="e", padx=(12, 0),
+        banner = look.banner(self.root, "ROME II LLM AI")
+        banner.pack(fill="x", before=shell)
+        ttk.Button(banner, text="Settings / Advanced…", command=self._open_settings).place(
+            relx=1.0, x=-18, y=9, anchor="ne",
         )
-        self.header_actions = ttk.Frame(top)
-        self.header_actions.grid(row=0, column=1, sticky="e")
-        self._build_controls(self.header_actions, self.header_controls)
-
-        status_row = ttk.Frame(top)
-        status_row.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(5, 0))
+        status_row = ttk.Frame(shell)
+        status_row.pack(fill="x", pady=(0, 7))
         self.header_badge = ttk.Label(status_row, textvariable=self.phase_display)
         self.header_badge.pack(side="left", padx=(0, 12))
+        self.header_actions = ttk.Frame(status_row)
+        self.header_actions.pack(side="right")
+        self._build_controls(self.header_actions, self.header_controls)
         self.notice_label = ttk.Label(status_row, textvariable=self.status, style="Muted.TLabel", anchor="e", justify="right")
         self.notice_label.pack(side="right", fill="x", expand=True)
         status_row.bind("<Configure>", lambda event: self.notice_label.configure(wraplength=max(260, event.width - 260)))
@@ -831,7 +758,7 @@ class Launcher:
         card.grid(row=number - 1, column=0, sticky="nsew", pady=(0, 7))
         heading = ttk.Frame(card, style="CardInner.TFrame")
         heading.pack(fill="x")
-        ttk.Label(heading, text=number, style="Step.TLabel").pack(side="left", padx=(0, 10))
+        ttk.Label(heading, text=("I", "II", "III")[number - 1], style="Step.TLabel").pack(side="left", padx=(0, 10))
         ttk.Label(heading, text=title, style="Section.TLabel").pack(side="left")
         ttk.Label(card, text=hint, style="Hint.TLabel").pack(anchor="w", pady=(1, 4))
         return card
@@ -936,13 +863,13 @@ class Launcher:
             ("faction", "Faction", 255, True),
             ("personality", "Prompt", 200, True),
             ("level", "AI Model", 200, False),
-            ("match", "Open Game Status", 135, False),
+            ("match", "Open Game Status", 165, False),
         ):
             self.roster.heading(name, text=label, anchor="w")
             self.roster.column(name, width=width, minwidth=95, stretch=stretch)
-        self.roster.tag_configure("odd", background="#1e252e")
-        self.roster.tag_configure("invalid", foreground="#ffb3b6")
-        self.roster.tag_configure("ok", foreground="#a6e5c4")
+        self.roster.tag_configure("odd", background=look.ROW_ALT)
+        self.roster.tag_configure("invalid", foreground=look.ERROR_TEXT)
+        self.roster.tag_configure("ok", foreground=look.OK_TEXT)
         scroll = ttk.Scrollbar(roster_frame, orient="vertical", command=self.roster.yview)
         self.roster.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
@@ -975,7 +902,7 @@ class Launcher:
         ):
             ttk.Button(roster_actions, text=label, command=action).pack(side="left", padx=(0, 5))
         ttk.Checkbutton(
-            roster_actions,
+            roster_actions, style="Card.TCheckbutton",
             text="Include faction lore & ruler profile",
             variable=self.vars["include_faction_lore"],
             command=self._on_lore_toggle,
@@ -1032,7 +959,7 @@ class Launcher:
         self.prompt_tree.heading("kind", text="Type", anchor="w")
         self.prompt_tree.column("name", width=185, minwidth=140, stretch=True)
         self.prompt_tree.column("kind", width=78, minwidth=70, stretch=False)
-        self.prompt_tree.tag_configure("odd", background="#1e252e")
+        self.prompt_tree.tag_configure("odd", background=look.ROW_ALT)
         scroll = ttk.Scrollbar(list_frame, orient="vertical", command=self.prompt_tree.yview)
         self.prompt_tree.configure(yscrollcommand=scroll.set)
         self.prompt_tree.pack(side="left", fill="both", expand=True)
@@ -1065,7 +992,7 @@ class Launcher:
             background=INSET,
             foreground=TEXT,
             insertbackground=GOLD,
-            selectbackground="#3a536a",
+            selectbackground=look.SELECTED,
             selectforeground=TEXT,
             font=("Consolas", 10),
             relief="flat",
@@ -1276,7 +1203,7 @@ class Launcher:
             return None
         name = simpledialog.askstring(
             "New Prompt",
-            "Enter a filename (e.g. england_aggressive or lotr_gondor):",
+            "Enter a filename (e.g. carthage_aggressive or sparta_defiant):",
             initialvalue=initial_name,
             parent=self.root,
         )
@@ -2296,7 +2223,7 @@ class Launcher:
                 elif strict:
                     msg = f"No faction matches '{value}' in the open campaign."
                 else:
-                    msg = (f"No faction matches '{value}'. Type a full faction key (e.g. mk_fact_venice) "
+                    msg = (f"No faction matches '{value}'. Type a full faction key (e.g. rom_carthage) "
                            "or click 'Scan Running Game' to load the campaign's factions.")
                 self._set_status(msg, tone="error")
                 return
@@ -2649,8 +2576,8 @@ class Launcher:
         ttk.Label(self.live_tab, text="Follow what each court does between your turns.",
                   style="Muted.TLabel").pack(anchor="w", pady=(0, 8))
         self.live = self._text_pane(self.live_tab)
-        self.live.tag_configure("title", foreground=GOLD, font=("Segoe UI", 11, "bold"), spacing1=8)
-        self.live.tag_configure("error_title", foreground="#ffc2c4", font=("Segoe UI", 11, "bold"), spacing1=8)
+        self.live.tag_configure("title", foreground=GOLD, font=(DISPLAY, 11, "bold"), spacing1=8)
+        self.live.tag_configure("error_title", foreground=look.ERROR_TEXT, font=(DISPLAY, 11, "bold"), spacing1=8)
         self.live.tag_configure("body", foreground=TEXT, spacing1=2, spacing3=6)
         self.live.tag_configure("technical", foreground=MUTED, font=("Consolas", 9), spacing1=3, spacing3=5)
         self._render_feed()
@@ -2674,8 +2601,8 @@ class Launcher:
         courts.pack(fill="both", expand=True)
         self.court_picker = ttk.Treeview(courts, show="", selectmode="browse", columns=("court",), height=12)
         self.court_picker.column("court", width=205, minwidth=174, stretch=True)
-        self.court_picker.tag_configure("unread", foreground=GOLD, font=("Segoe UI", 10, "bold"))
-        self.court_picker.tag_configure("dead", foreground="#7d8790")
+        self.court_picker.tag_configure("unread", foreground=GOLD, font=(FONT, 10, "bold"))
+        self.court_picker.tag_configure("dead", foreground=look.DISABLED)
         scroll = ttk.Scrollbar(courts, orient="vertical", command=self.court_picker.yview)
         self.court_picker.configure(yscrollcommand=scroll.set)
         self.court_picker.pack(side="left", fill="both", expand=True)
@@ -2695,11 +2622,13 @@ class Launcher:
         self.chat_hint_label = ttk.Label(conversation, textvariable=self.chat_hint, style="Muted.TLabel")
         self.chat_hint_label.pack(anchor="w", pady=(2, 8))
         self.chat = self._text_pane(conversation)
-        for name, color in (("player", "#304861"), ("ai", "#343c36")):
-            self.chat.tag_configure(f"{name}_header", background=color, foreground=GOLD,
-                                    font=("Segoe UI", 9, "bold"), spacing1=5, spacing3=3)
-            self.chat.tag_configure(name, background=color, foreground=TEXT, spacing3=7)
-        self.chat.tag_configure("chat_gap", font=("Segoe UI", 5))
+        for name, color, header, text in (
+            ("player", "#5f1814", GOLD, TEXT), ("ai", look.PARCHMENT, "#7c1d17", look.INK),
+        ):
+            self.chat.tag_configure(f"{name}_header", background=color, foreground=header,
+                                    font=(DISPLAY, 10, "bold"), spacing1=5, spacing3=3)
+            self.chat.tag_configure(name, background=color, foreground=text, font=(look.LETTER, 11), spacing3=7)
+        self.chat.tag_configure("chat_gap", font=(FONT, 5))
         self.chat.bind("<Configure>", self._resize_chat)
 
         composer = ttk.Frame(conversation)
@@ -2722,8 +2651,8 @@ class Launcher:
         panel = ttk.Frame(frame)
         panel.pack(fill="both", expand=True)
         content = tk.Text(panel, wrap="word", state="disabled", padx=11, pady=8, height=height, width=30,
-                          background=INSET, foreground=TEXT, selectbackground="#3a536a", selectforeground=TEXT,
-                          font=("Segoe UI", 10), relief="flat", highlightthickness=1, highlightbackground=EDGE)
+                          background=INSET, foreground=TEXT, selectbackground=look.SELECTED, selectforeground=TEXT,
+                          font=(FONT, 10), relief="flat", highlightthickness=1, highlightbackground=EDGE)
         scroll = ttk.Scrollbar(panel, orient="vertical", command=content.yview)
         content.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")

@@ -670,7 +670,7 @@
     if (!(await confirmDiscardPrompt())) return null;
     const name = await showDialog({
       title: "New Prompt",
-      message: "Enter a filename (e.g. england_aggressive or lotr_gondor):",
+      message: "Enter a filename (e.g. carthage_aggressive or sparta_defiant):",
       mode: "prompt",
       initialValue: initialName,
       okText: "Create",
@@ -1752,7 +1752,7 @@
       const short = efState.key.split("_fact_").pop();
       const name = await showDialog({
         title: "New Prompt",
-        message: "Enter a filename (e.g. england_aggressive or lotr_gondor):",
+        message: "Enter a filename (e.g. carthage_aggressive or sparta_defiant):",
         mode: "prompt",
         initialValue: `custom_${short}`,
         okText: "Create",
