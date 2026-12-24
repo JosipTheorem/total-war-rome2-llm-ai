@@ -693,19 +693,35 @@ extern "C" __declspec(dllexport) int negotiate(void* L) {
         int gold=atoi(amount);
         if (gold>1000000 || gold < -1000000) return 0;
         // The adapter checks both relations and the route before opening
-        // this negotiation. Keep a closed list of compatible combinations.
-        bool trade_pact=!strcmp(term,"trade_agreement,non_aggression_pact");
-        int index=trade_pact ? 0 : !strcmp(term,"peace") ? 9 : !strcmp(term,"trade_agreement") ? 0 :
-            !strcmp(term,"non_aggression_pact") ? 16 : !strcmp(term,"military_alliance") ? 3 :
-            !strcmp(term,"defensive_alliance") ? 19 : !strcmp(term,"military_access") ? 1 : -1;
-        if (index<0 && (*term || !gold)) return 0;
+        // this negotiation. Peace stands alone. Trade and military access can be
+        // joined with each other and with one pact or alliance.
+        static const struct { const char* name; unsigned index, group; } known[]{
+            {"trade_agreement",0,1},{"military_access",1,2},{"non_aggression_pact",16,4},
+            {"defensive_alliance",19,4},{"military_alliance",3,4},{"peace",9,7}};
+        unsigned terms[3]{}, n=0, used=0;
+        for (auto p=term; *p;) {
+            size_t size=strcspn(p,",");
+            bool found=false;
+            for (auto& item : known) {
+                if (strlen(item.name)!=size || strncmp(p,item.name,size)) continue;
+                if (used & item.group) return 0;
+                used|=item.group;
+                terms[n++]=item.index;
+                found=true;
+            }
+            if (!found) return 0;
+            p+=size;
+            if (*p==',') ++p;
+        }
+        if (!n && !gold) return 0;
         reinterpret_cast<void(__thiscall*)(uintptr_t,uintptr_t,uintptr_t,int)>(
             base+0x77ab70)(model,a,b,1);
         auto neg=read<uintptr_t>(model+0x1bd4);
         if (!neg || read<uintptr_t>(neg+0x10)!=a || read<uintptr_t>(neg+0x14)!=b) return 0;
         int result=-1;
-        if ((index<0 || add_term(base,neg,index,0)) &&
-            (!trade_pact || add_term(base,neg,16,0)) && (!gold || add_term(base,neg,index<0 ? 6 : 7,gold))) {
+        bool ready=true;
+        for (unsigned i=0;i<n;++i) ready=ready && add_term(base,neg,terms[i],0);
+        if (ready && (!gold || add_term(base,neg,n ? 7 : 6,gold))) {
             if (!strcmp(mode,"court"))
                 reinterpret_cast<void(__thiscall*)(uintptr_t)>(base+0x9e9e00)(neg);
             else if (!strcmp(mode,"ai")) {

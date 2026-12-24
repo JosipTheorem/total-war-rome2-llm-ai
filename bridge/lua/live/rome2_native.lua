@@ -317,6 +317,12 @@ local function active(a,b,term)
     return false
 end
 
+-- Peace stands alone. Trade and access join each other and one pact or alliance.
+local TERM_GROUP = { trade_agreement="trade", military_access="access", non_aggression_pact="pact",
+    defensive_alliance="pact", military_alliance="pact", peace="peace" }
+local TERM_ORDER = { "trade_agreement", "military_access", "non_aggression_pact",
+    "defensive_alliance", "military_alliance", "peace" }
+
 function M.propose_deal(model,a,b,spec,offer,demand,consent)
     if not negotiate then return false,"native diplomacy unavailable" end
     if consent==false then return false,"recipient court declined" end
@@ -324,29 +330,30 @@ function M.propose_deal(model,a,b,spec,offer,demand,consent)
     offer,demand=tonumber(offer),tonumber(demand)
     if not offer or not demand or offer<0 or demand<0 or (offer>0 and demand>0)
         or offer>available(a) or demand>available(b) then return false,"invalid or unaffordable payment" end
-    local term, second
+    local wanted, groups, terms = {}, {}, {}
     for action in spec:gmatch("[^,]+") do
         if action=="payments" then
             if offer+demand==0 then return false,"empty payment" end
-        elseif term then
-            if second or not ((term=="trade_agreement" and action=="non_aggression_pact")
-                or (action=="trade_agreement" and term=="non_aggression_pact")) then
-                return false,"unsupported treaty combination"
-            end
-            term,second="trade_agreement","non_aggression_pact"
-        else term=action end
+        else
+            local group=TERM_GROUP[action]
+            if not group or groups[group] then return false,"unsupported treaty combination" end
+            wanted[action],groups[group]=true,true
+        end
     end
-    if not term and offer==0 then return false,"requires treaty or gift" end
-    if (term=="peace")~=a:at_war_with(b) then return false,"war status incompatible" end
-    if term=="trade_agreement" and (not route or route(a,b)~=1
+    for _,name in ipairs(TERM_ORDER) do if wanted[name] then terms[#terms+1]=name end end
+    if wanted.peace and #terms>1 then return false,"unsupported treaty combination" end
+    if #terms==0 and offer==0 then return false,"requires treaty or gift" end
+    if (wanted.peace==true)~=a:at_war_with(b) then return false,"war status incompatible" end
+    if wanted.trade_agreement and (not route or route(a,b)~=1
         or a:trade_route_limit_reached() or b:trade_route_limit_reached()) then
         return false,"no available trade route"
     end
     -- An established treaty can select the game's cancellation path.
     -- Check both parties here, even if the earlier Python snapshot was clear.
-    if term and (active(a,b,term) or active(b,a,term)) then return false,"already active" end
-    if second and (active(a,b,second) or active(b,a,second)) then return false,"already active" end
-    if term=="military_access" then
+    for _,name in ipairs(terms) do
+        if active(a,b,name) or active(b,a,name) then return false,"already active" end
+    end
+    if wanted.military_access then
         if not access then return false,"cannot check military access" end
         local ab,ba=access(a,b)
         if ab~=0 or ba~=0 then return false,"requires no existing access in either direction" end
@@ -354,15 +361,15 @@ function M.propose_deal(model,a,b,spec,offer,demand,consent)
     if type(b:faction_attitudes()[a:name()])~="number" then return false,"no diplomatic contact" end
     local aa,bb=a:treasury(),b:treasury()
     local gold=demand-offer
-    local package_terms=second and (term..","..second) or term
-    local result=negotiate(model,a,b,package_terms or "",tostring(gold),consent and "court" or "ai")
+    local package_terms=table.concat(terms,",")
+    local result=negotiate(model,a,b,package_terms,tostring(gold),consent and "court" or "ai")
     if not result or result==-1 then return false,"native negotiation unavailable" end
-    if a:treasury()~=aa+gold or b:treasury()~=bb-gold or
-        (term and (not active(a,b,term) or not active(b,a,term))) or
-        (second and (not active(a,b,second) or not active(b,a,second))) then
+    local settled=a:treasury()==aa+gold and b:treasury()==bb-gold
+    for _,name in ipairs(terms) do settled=settled and active(a,b,name) and active(b,a,name) end
+    if not settled then
         return false,"native deal declined or settlement unconfirmed"
     end
-    return true,"native agreement verified "..(package_terms or "gift").." net="..gold
+    return true,"native agreement verified "..(#terms>0 and package_terms or "gift").." net="..gold
 end
 
 -- Cancel one established treaty. Never opens a negotiation. Both relations

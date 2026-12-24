@@ -590,9 +590,9 @@ def validate_orders(
                 if config.is_rome2_faction(own_key):
                     terms = set(norm_acts) - {"payments"}
                     if target == player_key or terms - {"peace", "trade_agreement", "non_aggression_pact", "military_alliance", "defensive_alliance", "military_access"} or (
-                        len(terms) > 1 and terms != {"trade_agreement", "non_aggression_pact"}
+                        len(terms) > 1 and ("peace" in terms or len(terms - {"trade_agreement", "military_access"}) > 1)
                     ):
-                        rejected.append({"order": order, "reason": "Use offer_peace for the player. Only trade and non-aggression can be combined."})
+                        rejected.append({"order": order, "reason": "Use offer_peace for the player. Peace stands alone. trade_agreement and military_access can be combined with each other and with one pact or alliance."})
                         continue
                     if offer_gold > 1000000 or demand_gold > 1000000 or (demand_gold and not terms):
                         rejected.append({"order": order, "reason": "Demand gold only with a treaty. Maximum payment 1000000."})

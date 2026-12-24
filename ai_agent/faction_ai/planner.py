@@ -609,9 +609,10 @@ def _order_schema_text(
         diplomacy_policy_line = ""
         diplomacy_rule = (
             "- Use offer_peace for a current war. Player peace requires consent. "
-            "For trade, propose only a single trade_agreement with a verified_trade_partners entry. "
-            "AI deals allow one treaty (trade_agreement, peace, non_aggression_pact, military_alliance, "
-            "defensive_alliance, mutual military_access) or trade_agreement plus non_aggression_pact with optional offer_gold or demand_gold, or a gift using payments. "
+            "Propose trade_agreement only with a verified_trade_partners entry. "
+            "AI deals: peace alone, or any of trade_agreement, mutual military_access and one of "
+            "non_aggression_pact, defensive_alliance or military_alliance in the same deal. Add optional offer_gold or demand_gold, "
+            "or send a gift using payments. A refused package can be retried as a smaller one. "
             "No payment to humans. In incoming_offers, deferred means the game declined on your behalf. "
             "If you want the deal, propose fresh terms back to the proposer. Reverse the payment direction "
             "and check affordability. Accepted deals already took effect. "

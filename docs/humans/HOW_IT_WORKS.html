@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>How ATTILA LLM AI Works — Interactive Map</title>
+<title>How ROME II LLM AI Works — Interactive Map</title>
 <style>
   :root {
     --bg: #12171d;
@@ -129,8 +129,8 @@
 <body>
 <header>
   <div>
-    <h1>How <span>ATTILA LLM AI</span> works</h1>
-    <p>An interactive map of the systems that let AI models play rival factions in Total War: ATTILA. Click any block to look under the hood, or walk through a turn step by step.</p>
+    <h1>How <span>ROME II LLM AI</span> works</h1>
+    <p>An interactive map of the systems that let AI models play rival factions in Total War: ROME II. Click any block to look under the hood, or walk through a turn step by step.</p>
   </div>
   <nav class="modes" role="tablist" aria-label="View">
     <button role="tab" data-mode="map" aria-selected="true">System map</button>
@@ -143,7 +143,7 @@
   <span><i style="background:var(--launcher)"></i>On your PC — the launcher</span>
   <span><i style="background:var(--brain)"></i>The AI brain (Python)</span>
   <span><i style="background:var(--files)"></i>Bridge files (how the two sides talk)</span>
-  <span><i style="background:var(--attila)"></i>Inside Attila</span>
+  <span><i style="background:var(--attila)"></i>Inside ROME II</span>
 </div>
 
 <main>
@@ -166,7 +166,7 @@ const LANES = [
   { id: "launcher", x: 16, w: 268, title: "Your PC · Launcher", color: "var(--launcher)" },
   { id: "brain", x: 300, w: 480, title: "AI brain · Python", color: "var(--brain)" },
   { id: "files", x: 796, w: 136, title: "Bridge files", color: "var(--files)" },
-  { id: "attila", x: 948, w: 236, title: "Inside Attila", color: "var(--attila)" },
+  { id: "attila", x: 948, w: 236, title: "Inside ROME II", color: "var(--attila)" },
 ];
 
 const NODES = {
@@ -186,11 +186,11 @@ const NODES = {
   command:    { lane: "files", compact: true, x: 802, y: 300, w: 124, h: 58, icon: "📨", title: "command.json", sub: "orders in" },
   result:     { lane: "files", compact: true, x: 802, y: 400, w: 124, h: 58, icon: "🧾", title: "results", sub: "receipts out" },
   dipfiles:   { lane: "files", compact: true, x: 802, y: 570, w: 124, h: 58, icon: "✉️", title: "chat & offers", sub: "message files" },
-  attila:     { lane: "attila", x: 960, y: 60,  w: 212, h: 58, icon: "🏰", title: "Attila", sub: "the game engine" },
-  twase:      { lane: "attila", x: 960, y: 170, w: 212, h: 58, icon: "🔌", title: "TWASE", sub: "loads the mod scripts" },
+  attila:     { lane: "attila", x: 960, y: 60,  w: 212, h: 58, icon: "🏰", title: "ROME II", sub: "the game engine" },
+  twase:      { lane: "attila", x: 960, y: 170, w: 212, h: 58, icon: "🔌", title: "Bridge pack", sub: "loads the scripts" },
   reader:     { lane: "attila", x: 960, y: 270, w: 212, h: 58, icon: "👁️", title: "state_reader.lua", sub: "watches, never changes" },
   writer:     { lane: "attila", x: 960, y: 370, w: 212, h: 58, icon: "🛠️", title: "state_writer.lua", sub: "carries out orders" },
-  dll:        { lane: "attila", x: 960, y: 490, w: 212, h: 58, icon: "🧩", title: "state_writer.dll", sub: "native helpers & hooks" },
+  dll:        { lane: "attila", x: 960, y: 490, w: 212, h: 58, icon: "🧩", title: "Native helper DLL", sub: "native helpers & hooks" },
 };
 
 // [id, from, to, label, routing] — routing: "h" horizontal sides, "v" vertical sides, or custom
@@ -230,7 +230,7 @@ const EDGES = [
 const DETAILS = {
   player: {
     lane: "launcher", title: "You",
-    what: "You play your own faction normally. When you click End Turn, the AI factions take their turns — and the ones you gave to an LLM are played by an AI model instead of Attila's built-in AI.",
+    what: "You play your own faction normally. When you click End Turn, the AI factions take their turns — and the ones you gave to an LLM are played by an AI model instead of ROME II's built-in AI.",
     hood: ["Your turn is never touched: the bridge only acts on the factions in your roster.",
            "Battles, dilemmas and offers aimed at you still pop up for you to decide (unless you turn on auto battle / auto diplomacy).",
            "Press F9 at any time to talk to an LLM faction's court."],
@@ -238,11 +238,11 @@ const DETAILS = {
   },
   launcher: {
     lane: "launcher", title: "Launcher app", files: ["campaign_data/launcher/app.py", "campaign_data/launcher/profiles.py"],
-    what: "The desktop window where you choose which factions the LLM plays, which AI model each one uses, and how it should behave. Then you either launch Attila with a save or attach to a game that is already open.",
+    what: "The desktop window where you choose which factions the LLM plays, which AI model each one uses, and how it should behave. Then you either launch ROME II with a save or attach to a game that is already open.",
     hood: ["Profiles store your roster, models, personalities and settings (Settings / Advanced, with ⓘ tooltips).",
            "Check Preflight verifies the game folder, mod list, bridge scripts, the DLL and that each AI app (or Ollama) is reachable.",
            "Scan Running Game reads the open campaign so only real, living factions can be added.",
-           "Install Bridge copies the scripts and DLL into Attila (and TWASE if missing) — Uninstall.exe removes everything again."],
+           "Install Bridge builds a small pack from your own game files and copies the scripts and DLL into an llm_bridge folder. Uninstall.exe removes them again."],
     analogy: "The team sheet before a match: who plays, in which position, with which tactics.",
   },
   worker: {
@@ -251,23 +251,23 @@ const DETAILS = {
     hood: ["Talks to the launcher over JSON lines (stdin/stdout): start, pause, resume, stop, chat.",
            "Skips factions that are already eliminated, and stops the session if every LLM faction dies.",
            "Applies your profile settings (memory limits, Ollama context…) for the session, then restores them.",
-           "Fail-safe: on stop or error it releases any held turn so Attila is never left frozen; at the end it frees Ollama models from GPU memory."],
+           "Fail-safe: on stop or error it releases any held turn so ROME II is never left frozen; at the end it frees Ollama models from GPU memory."],
     analogy: "The stage manager: you don't see them, but they make sure every scene starts and ends cleanly.",
   },
   overlay: {
     lane: "launcher", title: "F9 Diplomatic Court", files: ["campaign_data/launcher/overlay.py"],
     what: "A small always-on-top window you open with F9 while playing, to write to an LLM faction's ruler and read their replies — in character.",
-    hood: ["Uses a global hotkey (F9 by default, changeable) and needs Attila in borderless/windowed mode to appear on top.",
+    hood: ["Uses a global hotkey (F9 by default, changeable) and needs ROME II in borderless/windowed mode to appear on top.",
            "Messages to eliminated factions are blocked; their court shows as † eliminated.",
            "Replies arrive between turns or while the faction is thinking, and you get a gentle notification."],
     analogy: "Sending an envoy with a letter — and getting a letter back.",
   },
   watcher: {
     lane: "brain", title: "Turn watcher", files: ["ai_agent/faction_ai/watch_turns.py"],
-    what: "The conductor. It waits for Attila to reach one of your LLM factions, pauses that faction's turn, lets the AI plan and act, and then lets the game continue.",
+    what: "The conductor. It waits for ROME II to reach one of your LLM factions, pauses that faction's turn, lets the AI plan and act, and then lets the game continue.",
     hood: ["Arms a 'hold' for each LLM faction at FactionTurnStart: army movement is frozen and End Turn is disabled for that faction.",
-           "Attila's own AI still handles taxes, governors, edicts, research, agents and character skills — the LLM takes over armies, building, recruiting and diplomacy.",
-           "Locks Attila's native outgoing diplomacy for LLM factions so only the LLM decides their treaties.",
+           "ROME II's own AI still handles taxes, governors, edicts, research, agents and character skills — the LLM takes over armies, building, recruiting and diplomacy.",
+           "Locks ROME II's native outgoing diplomacy for LLM factions so only the LLM decides their treaties.",
            "Detects save reloads and rewinds; on any error it releases the turn safely (fail-safe recovery)."],
     analogy: "A referee who blows the whistle, lets one team huddle, and restarts play when they're ready.",
   },
@@ -354,7 +354,7 @@ const DETAILS = {
     what: "Handles everything social: your chat messages, offers from other factions to an LLM faction, and the LLM faction's own proposals.",
     hood: ["Simple free offers (trade, non-aggression, military access) can be answered instantly by rules — no AI call.",
            "Everything else goes to the model with the faction's attitude, memory and recent talks.",
-           "Attila's diplomacy can't trade cities; claims made in chat are treated as unverified."],
+           "ROME II's diplomacy can't trade cities; claims made in chat are treated as unverified."],
     analogy: "The faction's chancellery: letters in, decisions and replies out.",
   },
   state_json: {
@@ -366,7 +366,7 @@ const DETAILS = {
   },
   command: {
     lane: "files", title: "command.json", files: ["state_writer/command.json"],
-    what: "The inbox Attila reads: Python writes orders here (move, attack, build, recruit, diplomacy, hold/release turn).",
+    what: "The inbox ROME II reads: Python writes orders here (move, attack, build, recruit, diplomacy, hold/release turn).",
     hood: ["Every command has a unique ID and a turn phase saying when it should run (immediately, at turn start, before turn end…).",
            "Queued commands wait inside the game until their moment comes."],
   },
@@ -380,25 +380,25 @@ const DETAILS = {
     lane: "files", title: "chat & offer files", files: ["sessions/<profile>/chat/", "state_writer/diplomacy_request.json / diplomacy_response.json"],
     what: "Message files for diplomacy: your chat threads, and requests from the game when an AI faction makes an offer to an LLM faction.",
     hood: ["Chat threads are stored per profile and per faction, with the turn number.",
-           "Offer requests carry the exact terms; the answer goes back as a response file the DLL hands to Attila."],
+           "Offer requests carry the exact terms. The faction answers them on its own turn."],
   },
   attila: {
-    lane: "attila", title: "Attila (game engine)", files: ["Attila.exe", "empire.retail.dll"],
+    lane: "attila", title: "ROME II (game engine)", files: ["Rome2.exe", "empire.retail.dll"],
     what: "The real game. It runs the campaign, battles and its own AI for every faction not given to an LLM.",
-    hood: ["Mods and saves are never overwritten: the bridge only adds its own scripts next to them.",
-           "Works with MK 1212 AD, vanilla ATTILA, Dawnless Days and other mods (Attach works with any mod).",
+    hood: ["Your mods and saves are not overwritten: the bridge only adds its own files, and sessions start from a copy of your save.",
+           "Works with the unmodded campaigns and with the mods you selected in the game launcher. Divide et Impera is the overhaul tested so far.",
            "Live campaign tests always use a disposable save copy."],
   },
   twase: {
-    lane: "attila", title: "TWASE", files: ["winmm.dll", "TWASE/TWASE.dll", "TWASE/config.ini"],
-    what: "The open-source Total War: ATTILA Script Extender. It lets Attila load extra Lua scripts without touching any mod pack.",
-    hood: ["winmm.dll is a small loader Windows picks up from the game folder; it starts TWASE.dll.",
-           "With auto_load_mods = true it loads every data/campaigns/<campaign>/mods/*/scripting.lua.",
-           "Installed automatically by Install Bridge if missing, and removed by the uninstaller only if this app installed it."],
+    lane: "attila", title: "Bridge pack", files: ["data/llm_bridge_rome2.pack", "llm_bridge_mods.txt"],
+    what: "A small mod pack that starts the bridge scripts when a campaign loads.",
+    hood: ["Built on your PC from your own game files, so no game data is shipped with the app.",
+           "Loaded through a separate mod list, so your own mod selection stays as it is.",
+           "With mods, factions, units, buildings and prices are read from the packs you use."],
     analogy: "A power strip that lets you plug extra devices into the same socket.",
   },
   reader: {
-    lane: "attila", title: "state_reader.lua", files: ["data/campaigns/<campaign>/mods/state_reader/scripting.lua"],
+    lane: "attila", title: "state_reader.lua", files: ["llm_bridge/ (from state_reader/scripting.lua)"],
     what: "A read-only observer inside the game. When asked, it collects the campaign state and writes state.json.",
     hood: ["Never changes the game — it only reads.",
            "A few engine getters that crash after battles are deliberately never called.",
@@ -406,31 +406,31 @@ const DETAILS = {
     analogy: "A scout who reports back but never fights.",
   },
   writer: {
-    lane: "attila", title: "state_writer.lua", files: ["data/campaigns/<campaign>/mods/state_writer/scripting.lua"],
-    what: "The executor inside the game. It reads command.json, runs each order through Attila's own scripting API, and writes the receipts.",
+    lane: "attila", title: "state_writer.lua", files: ["llm_bridge/ (from state_writer/scripting.lua)"],
+    what: "The executor inside the game. It reads command.json, runs each order through ROME II's own scripting API, and writes the receipts.",
     hood: ["Polls command.json once per second and at key turn events (turn start, before end turn…).",
            "Uses the official campaign API (cm:move_to, cm:attack, building, recruiting, diplomacy…).",
            "Strictly data-driven: it only runs known action types from JSON — never code from the model."],
     analogy: "The officer who turns written orders into marching soldiers.",
   },
   dll: {
-    lane: "attila", title: "state_writer.dll", files: ["state_writer/native/state_writer.cpp → state_writer.dll"],
+    lane: "attila", title: "Native helper DLL", files: ["bridge/native/rome2.cpp"],
     what: "A small native helper for things Lua alone can't do, loaded by the writer script.",
     hood: ["Checks the exact game version (empire.retail.dll fingerprint) before enabling anything, so it won't break other builds.",
-           "Catches AI-to-LLM diplomacy offers (a hook on Attila's AI response) so the LLM can decide them.",
-           "Read-only trade checks (can these two factions trade?) without flashing the diplomacy screen.",
-           "Built from open source in state_writer/native/; it never touches the internet."],
+           "Catches AI-to-LLM diplomacy offers (a hook on ROME II's AI response) so the LLM can decide them.",
+           "Recruits units, raises armies and starts buildings through the game's own rules, so prices and limits apply.",
+           "Built from the source in bridge/native/. It never touches the internet."],
     analogy: "A specialist engineer the officer calls when the standard toolkit isn't enough.",
   },
 };
 
 const TURN_STEPS = [
   { title: "You end your turn", nodes: ["player", "attila"], edges: ["e_play"],
-    text: "You click End Turn. Attila starts processing the other factions one by one." },
-  { title: "Attila reaches an LLM faction", nodes: ["attila", "writer", "watcher"], edges: ["e_cm"],
+    text: "You click End Turn. ROME II starts processing the other factions one by one." },
+  { title: "ROME II reaches an LLM faction", nodes: ["attila", "writer", "watcher"], edges: ["e_cm"],
     text: "At that faction's FactionTurnStart, the writer script finds the 'hold' the watcher armed earlier." },
   { title: "The turn is held", nodes: ["watcher", "command", "writer", "attila"], edges: ["e_hold", "e_poll", "e_cm"],
-    text: "Its armies are frozen and End Turn is disabled for it. Attila's own AI still runs its normal phase (taxes, governors, research, agents) — but army movement, building and diplomacy wait for the LLM." },
+    text: "Its armies are frozen and End Turn is disabled for it. ROME II's own AI still runs its normal phase (taxes, governors, research, agents) — but army movement, building and diplomacy wait for the LLM." },
   { title: "Read the world", nodes: ["reader", "state_json", "briefing"], edges: ["e_dump", "e_world", "e_held"],
     text: "The reader script writes a fresh snapshot of the campaign to state.json, and Python reads it." },
   { title: "Build the briefing", nodes: ["briefing", "memory", "planner"], edges: ["e_brief2plan", "e_mem2plan"],
@@ -440,18 +440,18 @@ const TURN_STEPS = [
   { title: "Check the orders", llm: 1, nodes: ["providers", "validator"], edges: ["e_orders"],
     text: "Every order is checked against the real game state. Impossible ones are rejected with a reason instead of being sent." },
   { title: "Carry them out", llm: 1, nodes: ["validator", "command", "writer", "attila", "result"], edges: ["e_cmds", "e_poll", "e_cm", "e_results", "e_receipts"],
-    text: "Legal orders go into command.json and Attila carries them out immediately — armies arrive, battles are fought, cities can fall — and receipts come back." },
+    text: "Legal orders go into command.json and ROME II carries them out immediately — armies arrive, battles are fought, cities can fall — and receipts come back." },
   { title: "Steps 2 and 3: look again", llm: 23, nodes: ["validator", "providers", "result", "command", "writer"], edges: ["e_receipts", "e_replan", "e_orders", "e_cmds"],
-    text: "Because Attila resolves orders instantly, step 1 can change the situation. If something worth a second look happened, the model gets a short update ('here is what happened') in the same conversation and sends more orders. This repeats up to 3 steps per turn (Settings → Re-plans per turn).",
+    text: "Because ROME II resolves orders instantly, step 1 can change the situation. If something worth a second look happened, the model gets a short update ('here is what happened') in the same conversation and sends more orders. This repeats up to 3 steps per turn (Settings → Re-plans per turn).",
     more: ["Triggers: an attack was launched, a new army was raised, a building was dismantled (rebuild the slot), a build or repair failed, a meaningful deal was rejected, or orders were rejected for real reasons.",
-           "Example: Austria captured Venice in step 1 — in step 2 a second army moved in to support.",
+           "Example: Rome captured Neapolis in step 1 — in step 2 a second army moved in to support.",
            "Example: step 1 dismantles a building, step 2 builds a military one in the freed slot.",
            "An army that already moved or attacked in step 1 can't be sent somewhere else in step 2, unless something new happened (new enemy, battle, stuck).",
            "Nothing worth a second look? The turn ends after step 1 — peaceful turns stay fast and cheap."] },
   { title: "Remember", nodes: ["validator", "memory"], edges: ["e_remember"],
     text: "The turn summary, lessons and promises are saved to the faction's memory for next turn." },
   { title: "Release the turn", nodes: ["watcher", "command", "writer", "attila"], edges: ["e_hold", "e_poll", "e_cm"],
-    text: "Movement is unfrozen and the turn ends. Attila moves on to the next faction — another LLM faction repeats these steps, and eventually it's your turn again." },
+    text: "Movement is unfrozen and the turn ends. ROME II moves on to the next faction — another LLM faction repeats these steps, and eventually it's your turn again." },
 ];
 
 const FLOWS = [
@@ -462,13 +462,13 @@ const FLOWS = [
       { nodes: ["dipfiles", "diplomacy", "providers", "memory"], edges: ["e_dipfiles", "e_dipask"], text: "The faction reads it with its memory and attitude toward you, and the model writes an in-character reply." },
       { nodes: ["providers", "diplomacy", "dipfiles", "overlay"], edges: ["e_dipask", "e_dipfiles", "e_chatfile", "e_chatin"], text: "The reply lands in the chat thread and appears in the overlay. Eliminated factions can't receive messages." },
     ] },
-  { title: "An AI faction makes an offer", blurb: "Attila's AI proposes a deal to an LLM faction.",
+  { title: "An AI faction makes an offer", blurb: "ROME II's AI proposes a deal to an LLM faction.",
     steps: [
-      { nodes: ["attila", "dll"], edges: ["e_hook"], text: "An Attila-controlled faction proposes something (trade, peace, alliance…) to an LLM faction." },
-      { nodes: ["dll", "dipfiles"], edges: ["e_offer"], text: "The DLL's hook catches Attila's AI response and writes the exact terms as a request." },
-      { nodes: ["dipfiles", "diplomacy"], edges: ["e_dipfiles"], text: "Simple free offers (trade, non-aggression, access) can be answered instantly by rules — no AI call needed." },
-      { nodes: ["diplomacy", "providers"], edges: ["e_dipask"], text: "Anything else goes to the model, which decides based on attitude, interests and memory." },
-      { nodes: ["diplomacy", "dipfiles", "dll", "attila"], edges: ["e_dipfiles", "e_offer", "e_hook"], text: "The answer goes back through the DLL to Attila, which accepts or declines the deal." },
+      { nodes: ["attila", "dll"], edges: ["e_hook"], text: "A game-controlled faction proposes something (trade, peace, alliance…) to an LLM faction." },
+      { nodes: ["dll", "dipfiles"], edges: ["e_offer"], text: "The DLL's hook catches ROME II's AI response and keeps the exact terms for the LLM faction." },
+      { nodes: ["dipfiles", "diplomacy"], edges: ["e_dipfiles"], text: "The game needs an answer at once, so the offer is declined for now and waits for the faction's own turn." },
+      { nodes: ["diplomacy", "providers"], edges: ["e_dipask"], text: "On that turn the model decides based on attitude, interests and memory." },
+      { nodes: ["diplomacy", "dipfiles", "dll", "attila"], edges: ["e_dipfiles", "e_offer", "e_hook"], text: "If it wants the deal, it offers it back, and the other faction accepts or refuses." },
     ] },
   { title: "Strategic plan", blurb: "The big picture every few turns.",
     steps: [
@@ -688,7 +688,7 @@ function introMap() {
     <ul>
       <li><b style="color:var(--launcher)">The launcher</b> on your PC, where you set everything up.</li>
       <li><b style="color:var(--brain)">The AI brain</b> — Python that reads the game, asks an AI model and checks its answers.</li>
-      <li><b style="color:var(--attila)">Inside Attila</b> — small scripts loaded by TWASE that read the world and carry out orders.</li>
+      <li><b style="color:var(--attila)">Inside ROME II</b> — small scripts loaded by the bridge pack that read the world and carry out orders.</li>
     </ul>
     <p>They never share memory or a network connection: the brain writes orders into <code>command.json</code>, the game writes the world into <code>state.json</code> and receipts back.</p>
     <h3>Try this</h3>
@@ -697,7 +697,7 @@ function introMap() {
       <li>Click an app inside <b>AI model</b> (agy, codex, claude, ollama).</li>
       <li>Open <b>One AI turn</b> above for the full story, step by step.</li>
     </ul>
-    <div class="analogy">Think of it as a chess game played by post: the board (Attila) and the players (AI models) never meet — letters (files) carry every move.</div>`;
+    <div class="analogy">Think of it as a chess game played by post: the board (ROME II) and the players (AI models) never meet — letters (files) carry every move.</div>`;
 }
 
 function stepperHTML(index, total, onLabel) {
