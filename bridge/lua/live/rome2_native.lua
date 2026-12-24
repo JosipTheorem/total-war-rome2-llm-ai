@@ -7,11 +7,12 @@ local M = {}
 local dir = LLM_BRIDGE.dir .. "/lua/"
 local json = dofile(dir .. "json.lua")
 local loaded, dll = pcall(dofile, dir .. "native_path.lua")
-local health, project, army, siege, attack, recruit, events, negotiate, route, access, cancel
+local health, project, army, siege, attack, recruit, events, negotiate, route, access, cancel, stance
 if loaded and type(dll) == "string" and dll:match("^rome2_%x+%.dll$") and package and package.loadlib then
     route = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "trade_route")
     access = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "access_turns")
     cancel = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "cancel_treaty")
+    stance = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "set_stance")
     events = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "diplomacy_events")
     negotiate = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "negotiate")
     M.army_stance = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "army_stance")
@@ -416,6 +417,24 @@ function cm:force_declare_war(source, target)
         error("treaty cancellation failed this turn, war not declared", 0)
     end
     return gi():force_declare_war(source, target)
+end
+
+-- The script command applies a tick later and hides refusals, so readback in the
+-- same action saw the old stance. Rival armies use the engine call directly.
+local STANCE_REFUSALS = {
+    [1] = "unknown stance",
+    [2] = "army cannot change stance now",
+    [4] = "stance not allowed here or not enough movement left",
+}
+function cm:force_character_force_into_stance(lookup, key)
+    local cqi = tonumber(tostring(lookup):match("character_cqi:(%d+)"))
+    local character = cqi and gi():model():character_for_command_queue_index(cqi)
+    if stance and character and not character:faction():is_human() then
+        local ok, code = stance(character, key)
+        if ok == 1 then return true end
+        error("stance refused: " .. (STANCE_REFUSALS[code] or "no controllable army"), 0)
+    end
+    return gi():force_character_force_into_stance(lookup, key)
 end
 
 local function armies(f)

@@ -750,6 +750,33 @@ extern "C" __declspec(dllexport) int diplomacy_events(void* L) {
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
 
+// CCQ_CHANGE_MILITARY_FORCE_STANCE (828230) ends in this same call, but the
+// script command is queued and discards the refusal. Returns 1, or 0 and the
+// engine's code: 1 unknown stance, 2 the army cannot change stance now,
+// 4 the stance is not allowed here or needs more movement than is left.
+extern "C" __declspec(dllexport) int set_stance(void* L) {
+    static const uintptr_t base=engine();
+    if (!base) return 0;
+    __try {
+        auto ch=object(base,L,1,"CHARACTER_SCRIPT_INTERFACE");
+        auto wanted=reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0)(L,2,nullptr);
+        if (!ch || !wanted) return 0;
+        auto faction=read<uintptr_t>(read<uintptr_t>(ch+0x1dc));
+        if (!faction || read<unsigned char>(faction+0x730)) return 0;
+        auto force=read<uintptr_t>(read<uintptr_t>(ch+0x1e4));
+        auto manager=force ? read<uintptr_t>(force+0x490) : 0;
+        if (!manager || !read<uintptr_t>(manager+0x18)) return 0;
+        int index=0;
+        while (index<10 && strcmp(read<const char*>(base+0x19a9744+4*index),wanted)) ++index;
+        unsigned code=1;
+        bool ok=index<10 && reinterpret_cast<bool(__thiscall*)(uintptr_t,int,unsigned*)>(
+            base+0x986230)(manager,index,&code);
+        auto push=reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0);
+        push(L,ok ? 1.0f : 0.0f);
+        push(L,ok ? 0.0f : float(code));
+        return 2;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
 // Same reciprocal route check as the trade action constructor. Unlike
 // opening a temporary negotiation, this emits no diplomatic events.
 extern "C" __declspec(dllexport) int trade_route(void* L) {
