@@ -521,6 +521,98 @@ extern "C" __declspec(dllexport) int commanders(void* L) {
     }
 }
 
+// Raise an army the way the stock AI does (8110D0): candidates and legal
+// settlements from the province pool, then the faction's own creator (7C5ED0),
+// which refuses above the army cap. Works with any mod's caps and prices.
+// raise_army(faction) -> count, cap
+// raise_army(faction, region, garrison [, "cqi:N"|"generated"|"auto", budget])
+//   -> "cqi:price:flags," list, or "ok", price after creation
+extern "C" __declspec(dllexport) int raise_army(void* L) {
+    static const uintptr_t base = engine();
+    if (!base) return 0;
+    __try {
+        auto faction=object(base,L,1,"FACTION_SCRIPT_INTERFACE");
+        if (!faction || read<unsigned char>(faction+0x730)) return 0;
+        auto push=reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0);
+        auto text=reinterpret_cast<void(__cdecl*)(void*,const char*)>(base+0xf4b2f0);
+        auto count=reinterpret_cast<unsigned(__thiscall*)(uintptr_t,int)>(base+0x7bdd50)(faction,1);
+        auto cap=reinterpret_cast<unsigned(__thiscall*)(uintptr_t,int)>(base+0x7bdda0)(faction,1);
+        int argc=reinterpret_cast<int(__cdecl*)(void*)>(base+0xf4ad20)(L);
+        if (argc==1) {
+            push(L,float(count));
+            push(L,cap==0xffffffff ? 1000.0f : float(cap));
+            return 2;
+        }
+        auto region=object(base,L,2,"REGION_SCRIPT_INTERFACE");
+        auto garrison=object(base,L,3,"GARRISON_RESIDENCE_SCRIPT_INTERFACE");
+        auto creator=read<uintptr_t>(faction+0xd7c);
+        if (!region || !garrison || !creator || read<uintptr_t>(creator+4)!=faction) return 0;
+        auto province=read<uintptr_t>(read<uintptr_t>(region+0x360));
+        auto model=read<uintptr_t>(read<uintptr_t>(faction+0x158)+0x58);
+        if (!province || !model) return 0;
+        const char *wanted=nullptr,*budget=nullptr;
+        if (argc==5) {
+            auto string=reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0);
+            wanted=string(L,4,nullptr);
+            budget=string(L,5,nullptr);
+            if (!wanted || !budget) return 0;
+        }
+        Candidates pool{};
+        reinterpret_cast<Candidates*(__thiscall*)(uintptr_t,Candidates*,uintptr_t,int)>(
+            base+0x97f9c0)(creator,&pool,province,0);
+        bool site=false;
+        auto sites=pool.extra.data;
+        for (unsigned i=0;sites && i<pool.extra.count && i<64;++i) site=site || sites[i]==garrison;
+        auto people=reinterpret_cast<Candidate*>(pool.people.data);
+        char out[4096]{};
+        size_t used=0;
+        Candidate* chosen=nullptr;
+        for (unsigned i=0;site && people && i<pool.people.count && i<64;++i) {
+            auto person=people[i].fields[0];
+            auto cqi=person ? read<unsigned>(person+0xa0) : 0;
+            auto price=people[i].fields[person ? 5 : 3], flags=people[i].fields[7];
+            if (used+64<sizeof(out))
+                used+=snprintf(out+used,sizeof(out)-used,"%u:%u:%u,",cqi,price,flags);
+            if (!wanted || chosen || flags || int(price)<0 || int(price)>atoi(budget)) continue;
+            char id[32];
+            snprintf(id,sizeof(id),"cqi:%u",cqi);
+            if (!strcmp(wanted,"auto") || (person ? !strcmp(wanted,id) : !strcmp(wanted,"generated")))
+                chosen=&people[i];
+        }
+        uintptr_t force=0;
+        int spent=0;
+        if (chosen && count<cap) {
+            Units guards{};
+            reinterpret_cast<Units*(__thiscall*)(uintptr_t,Units*,int)>(base+0x7c0a10)(faction,&guards,0);
+            if (guards.count && guards.data) {
+                unsigned bodyguard[8]{}, name[6]{};
+                reinterpret_cast<void(__thiscall*)(unsigned*,uintptr_t,uintptr_t)>(
+                    base+0x71cac0)(bodyguard,guards.data[0],model);
+                reinterpret_cast<void(__thiscall*)(unsigned*)>(base+0xf2e10)(name);
+                reinterpret_cast<void(__thiscall*)(unsigned*)>(base+0xf31d0)(name+3);
+                auto treasury=reinterpret_cast<int(__thiscall*)(uintptr_t)>(base+0x7a0e30);
+                int before=treasury(faction+0x168);
+                int price=int(chosen->fields[chosen->fields[0] ? 5 : 3]);
+                force=reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t,unsigned*,int,Candidate*,uintptr_t,unsigned*,int)>(
+                    base+0x7c5ed0)(faction,name,-1,chosen,garrison,bodyguard,0);
+                // As in commanders(): existing characters are billed by the command.
+                if (force && price && treasury(faction+0x168)==before)
+                    reinterpret_cast<void(__thiscall*)(uintptr_t,int,int)>(base+0x79ff40)(faction+0x168,price,2);
+                spent=before-treasury(faction+0x168);
+                reinterpret_cast<void(__thiscall*)(unsigned*)>(base+0xf34b0)(name+3);
+                reinterpret_cast<void(__thiscall*)(unsigned*)>(base+0xf3470)(name);
+                if (bodyguard[7]) reinterpret_cast<void(__cdecl*)(uintptr_t)>(base+0xff7f0)(bodyguard[7]);
+            }
+            if (guards.data) reinterpret_cast<void(__cdecl*)(void*)>(base+0xff7f0)(guards.data);
+        }
+        reinterpret_cast<void(__thiscall*)(Units*)>(base+0x773ed0)(&pool.people);
+        if (!wanted) { text(L,site ? out : "no site"); return 1; }
+        text(L,force ? "ok" : !site ? "no site" : count>=cap ? "army cap" : !chosen ? "no commander" : "refused");
+        push(L,float(spent));
+        return 2;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+
 extern "C" __declspec(dllexport) int army_stance(void* L) {
     static const uintptr_t base = engine();
     if (!base) return 0;

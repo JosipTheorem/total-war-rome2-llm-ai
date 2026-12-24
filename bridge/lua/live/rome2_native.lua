@@ -7,11 +7,12 @@ local M = {}
 local dir = LLM_BRIDGE.dir .. "/lua/"
 local json = dofile(dir .. "json.lua")
 local loaded, dll = pcall(dofile, dir .. "native_path.lua")
-local health, project, army, siege, attack, recruit, events, negotiate, route, access, cancel, stance
+local health, project, army, siege, attack, recruit, events, negotiate, route, access, cancel, stance, raise
 if loaded and type(dll) == "string" and dll:match("^rome2_%x+%.dll$") and package and package.loadlib then
     route = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "trade_route")
     access = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "access_turns")
     cancel = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "cancel_treaty")
+    raise = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "raise_army")
     stance = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "set_stance")
     events = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "diplomacy_events")
     negotiate = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "negotiate")
@@ -462,6 +463,15 @@ local function army_cap(f)
     if caps then return caps[f:imperium_level()] end
 end
 
+-- The engine's own count and cap cover mods and campaign effects. The table is a fallback.
+local function army_limits(f)
+    local count, cap
+    if raise and not f:is_human() then count, cap = raise(f) end
+    if cap then return count, cap end
+    local _, n = armies(f)
+    return n, army_cap(f)
+end
+
 local function candidates(model, f)
     local result = json.array()
     if not M.commanders or f:is_human() then return result end
@@ -506,8 +516,7 @@ function M.appoint_general(model, ch, candidate)
 end
 
 function M.probe_force_management(model, f)
-    local _, n = armies(f)
-    local cap = army_cap(f)
+    local n, cap = army_limits(f)
     return true, json.encode({ army_count = n, army_cap = cap, can_raise_army = cap ~= nil and n < cap,
         rome2_available_gold = available(f), engine_treasury = f:treasury(), general_selection = "optional", candidates = candidates(model, f) })
 end
@@ -534,11 +543,34 @@ function M.raise_army(model, f, settlement, candidate, requested)
     if b.raised[site] == model:turn_number() then
         return false, "army already requested here this turn. Refresh and use appoint_general"
     end
+    local count, cap = army_limits(f)
+    if not cap or count >= cap then return false, "army cap reached or unavailable" end
+    if raise then
+        -- Same path as the stock AI. The writer then recruits the requested
+        -- units through the normal queue, so nothing is granted for free.
+        local before = armies(f)
+        local who = "auto"
+        if candidate then
+            who = type(candidate) == "string" and candidate:match("^cqi:%d+$")
+                or type(candidate) == "userdata" and "cqi:" .. candidate:cqi() or "generated"
+        end
+        local gold = f:treasury()
+        b.raised[site] = model:turn_number()
+        local status, spent = raise(f, region, region:garrison_residence(), who, tostring(available(f)))
+        for id in pairs(armies(f)) do
+            if not before[id] then
+                if gold - f:treasury() ~= spent then return false, "army created, treasury mismatch. Refresh before retrying" end
+                local result = { force_cqi = id, character_cqi = id, cost = spent }
+                return true, json.encode(result), result
+            end
+        end
+        -- Nothing was created or charged, so the site can be used again.
+        if status and status ~= "ok" then b.raised[site] = nil end
+        return false, "army not raised: " .. tostring(status or "engine check failed")
+    end
     local options = local_units(f, region)
     if #options == 0 then return false, "no eligible local units" end
-    local before, count = armies(f)
-    local cap = army_cap(f)
-    if not cap or count >= cap then return false, "army cap reached or unavailable" end
+    local before = armies(f)
     table.sort(options, function(x,y) return x.cost < y.cost end)
     local keys = requested or {}
     if #keys == 0 then keys = { options[1].key } end

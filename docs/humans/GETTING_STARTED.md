@@ -40,7 +40,7 @@ Use this for a campaign that was started with **Play** and is still open. The br
 3. Click **Fix / Install Bridge**. Do this again whenever you change mods.
 4. Pick a save made with the same mods, or start a new campaign.
 
-Unit prices, buildings, maps and faction names are then read from your mods. Rivals recruit only what the game itself offers them, so the mod's own limits still apply. Raising new armies is turned off with mods.
+Unit prices, buildings, maps and faction names are then read from your mods. Rivals recruit and raise armies through the game's own rules, so the mod's prices and limits still apply.
 
 > [!TIP]
 > Start with **1 to 5 neighbouring rivals** so turns stay fast.

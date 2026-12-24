@@ -152,8 +152,12 @@ path. It wraps whichever all_scripted.lua the game would have used.
 lower packs, other files add rows, earlier file names win duplicate keys.
 Unreadable mod tables are skipped and listed by the installer.
 Any active mod sets native_recruitment_only=true, so units come only from the
-engine's own pool with the engine's price. Scripted grants and create_force
-would bypass a mod's manpower and army rules.
+engine's own pool with the engine's price. Scripted grants would bypass a
+mod's manpower rules.
+Armies are raised with `raise_army`, which copies the stock AI (8110D0):
+candidates and legal settlements from pool 97F9C0, then creator 7C5ED0, which
+refuses above the cap (count 7BDD50, cap 7BDDA0). The writer then queues the
+requested units normally. create_force is only a fallback without the DLL.
 Factions follow ROME II rules unless their key has an ATTILA prefix.
 
 Trade plus a pact may be negotiated together. Validate the entire offer,
@@ -168,5 +172,7 @@ cancellation fails, war on that faction is refused for the turn.
 Rival stances call 986230 directly. The script command applies a tick later
 and hides refusals. Codes: 2 cannot change now, 4 not allowed here or not
 enough movement.
-The watcher leaves native outgoing offers enabled. Player peace acceptance
+The response hook also declines offers the stock AI sends for a watched
+rival to another AI. Offers from the bridge set `bridge_offer` and pass.
+Nothing is stored in the save. Offers to the human do not reach this call. Player peace acceptance
 checks that war ended in both directions.

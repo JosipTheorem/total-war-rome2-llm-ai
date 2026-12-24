@@ -39,8 +39,8 @@ on your current build.
 For mods, set **Game mods** to `launcher` in Settings and click **Fix / Install Bridge**.
 The app loads the mods you enabled in the ROME II launcher and reads units, prices,
 settlements and maps from them. It never edits mod files or your launcher choices.
-Use saves made with the same mods. Raising new armies is off while mods are active,
-because the scripted call would bypass a mod's own limits. Divide et Impera is the
+Use saves made with the same mods. Recruitment, new armies and construction go through
+the game's own rules, so a mod's prices and army limits apply. Divide et Impera is the
 overhaul tested so far.
 
 The native bridge targets the April 2026 Steam build of empire.retail.dll.

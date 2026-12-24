@@ -890,3 +890,23 @@ identical to before. With the three DEI packs: 5104 units, 932 factions,
 mod is active.
 
 Testing moved from Luna Low to Claude Haiku Low at the user's request.
+
+**DEI campaign (isolated data folder, explicit pack list, fresh Grand Campaign).**
+Haiku Low for rom_aedui and rom_carnutes, T1 to T3, four holds and releases,
+pending_count 0. Native recruits charged at DEI prices (Axe Warriors 757,
+Light Horse 1001, archers 310). Three trade agreements accepted, two refused
+by the AI. Direct checks at T3: pact and defensive alliance made and
+cancelled, muster set, leaving it refused after movement was used. Build
+options come from the engine: 126 sampled slots, 13 idle slots with options,
+the rest busy or locked. Saved at T3, closed, reloaded: 126 factions and 187
+regions equal except trade_value (12) and wealth (65). Played T3 to T5 after
+the reload, four more releases.
+
+**Native army raising (new).** create_force ignored caps and was off with
+mods. The stock AI's own path is now an export. DEI T5: rom_aedui 1/2 armies,
+raised 731 at emp_gallia_bibracte for 600, then queued Cel_Bowmen 344 and
+Cel_Levy_Freemen 531. Treasury 25459 to 23984, exact. Second raise refused.
+rom_carnutes was already 2/2 because the stock AI raised 723 by itself.
+
+**Stock outgoing offers.** The response hook now also declines offers the
+stock AI sends for a watched rival, unless the bridge sent them.
