@@ -170,12 +170,15 @@ end
 
 -- Register before FirstTick so loading an existing save restores the court memory ID.
 local campaign_id_key = "llm_ai_campaign_id"
+local locks_key = "llm_locked_factions"
 B.saved = {}
 add_callback("LoadingGame", function(context)
     local gi = find_game_interface()
     B.order_data = gi:load_named_value("llm_rome2_orders_v1", "", context)
     local id = gi:load_named_value(campaign_id_key, "", context)
     B.saved[campaign_id_key] = type(id) == "string" and id ~= "" and id or nil
+    local locks = gi:load_named_value(locks_key, "", context)
+    B.saved[locks_key] = type(locks) == "string" and locks ~= "" and locks or nil
     log("campaign slot loaded=" .. tostring(B.saved[campaign_id_key] ~= nil))
 end)
 add_callback("SavingGame", function(context)
@@ -183,6 +186,10 @@ add_callback("SavingGame", function(context)
     if native and native.save_orders then
         local gi = B.game_interface or find_game_interface()
         gi:save_named_value("llm_rome2_orders_v1", native.save_orders(), context)
+    end
+    if type(B.saved[locks_key]) == "string" then
+        local gi = B.game_interface or find_game_interface()
+        gi:save_named_value(locks_key, B.saved[locks_key], context)
     end
     local id = B.saved[campaign_id_key]
     if type(id) == "string" and id ~= "" then
@@ -216,6 +223,13 @@ add_callback("TimeTrigger", function(context)
     if B.ticks % 10 == 0 then write_atomic("heartbeat.txt", stamp() .. tostring(B.ticks) .. "\n") end
     arm_tick()
 end)
+
+-- Say which side started a war or a peace. Snapshots only show that both are at war.
+for _, name in ipairs({"FactionLeaderDeclaresWar", "FactionLeaderSignsPeaceTreaty"}) do
+    add_callback(name, function(context)
+        log(name .. " " .. tostring(context:character():faction():name()))
+    end)
+end
 
 -- Plain recording for the turn-flow events the AI layer needs.
 for _, name in ipairs({"FactionTurnStart", "FactionTurnEnd", "WorldCreated",

@@ -72,7 +72,7 @@ def companion(folder, state, keys, settings):
                 prompt_file=wt.config.default_prompt_path(keys[0]), memory_file=memory / (keys[0] + ".json"),
                 additional_factions={k: (wt.config.default_prompt_path(k), memory / (k + ".json")) for k in keys[1:]},
                 chat_dir=chat, interactive=True, directed_movement=True, native_construction=False,
-                lock_native_diplomacy=False, on_event_fn=lambda e: events.put(("event", e)),
+                lock_native_diplomacy=True, on_event_fn=lambda e: events.put(("event", e)),
             )
             events.put(("done", report.get("reason") or report["status"]))
         except Exception as exc:

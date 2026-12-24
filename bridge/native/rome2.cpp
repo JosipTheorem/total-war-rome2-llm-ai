@@ -663,6 +663,10 @@ bool add_term(uintptr_t base, uintptr_t negotiation, unsigned index, int gold) {
         reinterpret_cast<void(__thiscall*)(void*,int)>(base+0x298ae0)(terms,-1);
         reinterpret_cast<void(__thiscall*)(void*,int)>(base+0x1b1d40)(terms,-1);
     }
+    // Subject terms carry a direction. The first flag of each pair is tested
+    // live: the recipient becomes the proposer's subject.
+    if (index==8) terms[0xb9]=1;
+    if (index==20) terms[0xcc]=1;
     if (gold) reinterpret_cast<void(__thiscall*)(void*,int,int)>(
         base+(gold>0 ? 0xa39dd0 : 0xa3a020))(terms,abs(gold),1);
     reinterpret_cast<void(__thiscall*)(uintptr_t,void*)>(base+0xa3a230)(action,terms);
@@ -697,7 +701,8 @@ extern "C" __declspec(dllexport) int negotiate(void* L) {
         // joined with each other and with one pact or alliance.
         static const struct { const char* name; unsigned index, group; } known[]{
             {"trade_agreement",0,1},{"military_access",1,2},{"non_aggression_pact",16,4},
-            {"defensive_alliance",19,4},{"military_alliance",3,4},{"peace",9,7}};
+            {"defensive_alliance",19,4},{"military_alliance",3,4},{"peace",9,7},
+            {"vassal",8,7},{"client_state",20,7}};
         unsigned terms[3]{}, n=0, used=0;
         for (auto p=term; *p;) {
             size_t size=strcspn(p,",");
@@ -974,6 +979,101 @@ extern "C" __declspec(dllexport) int trade_route(void* L) {
         if (!manager) return 0;
         bool connected=route(manager,a,b) && route(manager,b,a);
         reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0)(L,connected ? 1.0f : 0.0f);
+        return 1;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+
+// Ground type and land bridges of every campaign tile, in ATTILA's TWTERR01
+// file format. The map objects match ATTILA's, except the type at +0x10.
+// Movement classes come from the pack's pathfinding file, not from here.
+extern "C" __declspec(dllexport) int terrain_map(void* L) {
+    static const uintptr_t base=engine();
+    if (!base) return 0;
+    unsigned short* out=nullptr;
+    HANDLE file=INVALID_HANDLE_VALUE;
+    int result=0;
+    __try {
+        auto model=object(base,L,1,"MODEL_SCRIPT_INTERFACE");
+        auto path=reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0)(L,2,nullptr);
+        auto holder=model ? read<uintptr_t>(model+0x1b94) : 0;
+        auto map=holder ? read<uintptr_t>(holder) : 0;
+        if (!map || !path || read<unsigned>(map+0x28)!=1) __leave;
+        auto theatre=read<uintptr_t>(read<uintptr_t>(map+0x2c));
+        unsigned w=read<unsigned>(theatre+0x48), h=read<unsigned>(theatre+0x4c);
+        auto tiles=read<const unsigned char*>(theatre+0x88);
+        unsigned types=read<unsigned>(map+0x58), regions=read<unsigned>(map+8);
+        auto type=read<uintptr_t*>(map+0x5c), region=read<uintptr_t*>(map+12);
+        if (!tiles || !w || !h || w>4096 || h>4096 || !types || types>256 || regions>511) __leave;
+        unsigned char kind[256];
+        memset(kind,31,sizeof(kind));
+        for (unsigned i=0;i<types;++i) {
+            auto value=read<unsigned>(type[i]+0x10);
+            if (value>15) __leave;
+            kind[i]=(unsigned char)value;
+        }
+        out=static_cast<unsigned short*>(HeapAlloc(GetProcessHeap(),0,size_t(w)*h*2));
+        if (!out) __leave;
+        unsigned bridges=0;
+        for (unsigned i=0;i<w*h;++i) {
+            auto tile=tiles+8*size_t(i);
+            unsigned ground=kind[tile[2]], area=*reinterpret_cast<const unsigned short*>(tile);
+            unsigned r=area&0x1ff, a=area>>9;
+            bool sea=ground>=12 && ground<=14, bridge=false;
+            if (r<regions && a!=0x7f && a<read<unsigned>(region[r]+0x30))
+                bridge=read<unsigned>(read<uintptr_t*>(region[r]+0x34)[a])==3;
+            bridges+=bridge;
+            out[i]=(unsigned short)(ground|(sea ? 0x40 : ground==8 || ground==15 ? 0 : 0x20)|(bridge ? 0x80 : 0));
+        }
+        file=CreateFileA(path,GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if (file==INVALID_HANDLE_VALUE) __leave;
+        unsigned header[9]{0,0,w,h,w,h,types,bridges,1};
+        memcpy(header,"TWTERR01",8);
+        DWORD wrote=0, size=w*h*2;
+        if (!WriteFile(file,header,sizeof(header),&wrote,nullptr) || wrote!=sizeof(header) ||
+            !WriteFile(file,out,size,&wrote,nullptr) || wrote!=size) __leave;
+        auto push=reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0);
+        push(L,float(w)); push(L,float(h)); push(L,float(bridges));
+        result=3;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { result=0; }
+    if (file!=INVALID_HANDLE_VALUE) CloseHandle(file);
+    if (out) HeapFree(GetProcessHeap(),0,out);
+    return result;
+}
+
+// Relation of faction a towards b. With a term index: what scripts allow a to
+// propose (0 all, 1 offer only, 2 accept only, 3 nothing). Without: 1 when b is
+// a's overlord, 2 when a answers to somebody else, 0 when a is independent.
+// "subjects" is what a's culture may take, "status" the treaty level.
+extern "C" __declspec(dllexport) int relation(void* L) {
+    static const uintptr_t base=engine();
+    if (!base) return 0;
+    __try {
+        auto a=object(base,L,1,"FACTION_SCRIPT_INTERFACE");
+        auto b=object(base,L,2,"FACTION_SCRIPT_INTERFACE");
+        auto arg=reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0)(L,3,nullptr);
+        if (!a || !b || a==b || !arg) return 0;
+        int value;
+        if (!strcmp(arg,"overlord")) {
+            // Client states and satrapies keep their overlord in separate fields.
+            auto client=read<uintptr_t>(a+0x790), vassal=read<uintptr_t>(a+0x794);
+            value=!client && !vassal ? 0 : client==b || vassal==b ? 1 : 2;
+        } else if (!strcmp(arg,"subjects")) {
+            // Culture rule from game data: 1 client states, 2 satrapies.
+            value=(read<unsigned char>(a+0x1044) ? 1 : 0)|(read<unsigned char>(a+0x1046) ? 2 : 0);
+        } else if (!strcmp(arg,"status")) {
+            auto pair=reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t,uintptr_t)>(
+                base+0x89dc40)(read<uintptr_t>(a+0x708),b);
+            if (!pair) return 0;
+            value=read<int>(read<uintptr_t>(pair+0x10)+0x14);
+        } else {
+            int term=atoi(arg);
+            if (term<0 || term>27) return 0;
+            auto pair=reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t,uintptr_t)>(
+                base+0x89dc40)(read<uintptr_t>(a+0x708),b);
+            if (!pair) return 0;
+            value=read<int>(pair+0x5c+4*term);
+        }
+        reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0)(L,float(value));
         return 1;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }

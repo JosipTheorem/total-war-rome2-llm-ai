@@ -2658,6 +2658,7 @@ local function run_single_action(cm, model, world, action)
             local rev_accept = (action.reverse_can_accept ~= nil) and (action.reverse_can_accept == true) or can_accept
             if action.target_faction_key == "all" and dip == "all" then
                 M.locked_offer_factions[action.faction_key] = (can_offer == false)
+                M.remember_locks(cm)
             end
             local function apply_pair(f_a, f_b)
                 local pair_ok = true
@@ -5280,10 +5281,41 @@ function M.on_character_turn_end(context)
     return dispatch_turn_event("CharacterTurnEnd", faction_key, char_cqi)
 end
 
+-- The engine writes these locks into the save. Keep a list beside them, so a save
+-- made during a session does not leave a rival without diplomacy when it is loaded.
+function M.remember_locks(cm)
+    local keys = {}
+    for key, locked in pairs(M.locked_offer_factions) do if locked then keys[#keys + 1] = key end end
+    table.sort(keys)
+    if type(cm.set_saved_value) == "function" then
+        pcall(cm.set_saved_value, cm, "llm_locked_factions", table.concat(keys, ","))
+    end
+end
+
+local function clear_saved_locks()
+    local cm = get_campaign_manager()
+    if not cm or type(cm.get_saved_value) ~= "function" or type(cm.force_diplomacy) ~= "function" then return end
+    local value = cm:get_saved_value("llm_locked_factions")
+    if type(value) ~= "string" or value == "" or next(M.locked_offer_factions) then return end
+    local flist = cm:model():world():faction_list()
+    for key in value:gmatch("[^,]+") do
+        for i = 0, flist:num_items() - 1 do
+            local other = flist:item_at(i):name()
+            if other ~= key then
+                for _, dname in ipairs(ALL_DIPLOMACY_TYPES) do pcall(cm.force_diplomacy, cm, key, other, dname, true, true) end
+            end
+        end
+    end
+    cm:set_saved_value("llm_locked_factions", "")
+    log_msg("cleared diplomacy locks left in the save: " .. value)
+end
+
 function M.on_first_tick()
     ensure_native()
     pcall(write_file_atomic, join_path(M.base_dir, "session_id.txt"), tostring(M.session_id) .. "\n")
     if not M.timer_armed then arm_poll_timer() end
+    local ok_l, l_res = pcall(clear_saved_locks)
+    if not ok_l then log_msg("could not clear saved diplomacy locks: " .. tostring(l_res)) end
     log_msg("first_tick timer_armed=" .. tostring(M.timer_armed) .. " native_loaded=" .. tostring(M.native ~= nil))
     local ok_p, p_res = pcall(M.poll)
     if not ok_p then

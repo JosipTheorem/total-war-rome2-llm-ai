@@ -2894,6 +2894,8 @@ def build_briefing(
     }
     if own.get("trade_eligibility_status"):
         our_entry["trade_eligibility_status"] = own["trade_eligibility_status"]
+    if own.get("can_take_subjects"):
+        our_entry["can_take_subjects"] = True
     for id_key in ("culture", "subculture", "state_religion", "home_region"):
         if own.get(id_key):
             our_entry[id_key] = own[id_key]

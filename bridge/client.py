@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import msvcrt
 import sys
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -31,9 +33,35 @@ def ipc_dir(game_root: Path | None = None) -> Path:
     return root / IPC_DIR_NAME
 
 
+@contextmanager
+def _exclusive(folder: Path, op: str, timeout_s: float):
+    """One request at a time. The app, the worker and tools share the same two files."""
+    deadline = time.monotonic() + timeout_s
+    with (folder / "request.lock").open("a+b") as handle:
+        while True:
+            try:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"another program kept the bridge busy, {op} was not sent") from None
+                time.sleep(0.02)
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+
+
 def request(op: str, args: str = "", *, timeout_s: float = 30.0, game_root: Path | None = None) -> dict[str, Any]:
     """Write request.txt and wait for response.json carrying the same request id."""
     folder = ipc_dir(game_root)
+    with _exclusive(folder, op, timeout_s):
+        return _exchange(folder, op, args, timeout_s)
+
+
+def _exchange(folder: Path, op: str, args: str, timeout_s: float) -> dict[str, Any]:
     req_id = uuid.uuid4().hex
     (folder / "request.txt").write_text(f"{req_id}|{op}|{args}", encoding="utf-8")
     response_path = folder / "response.json"

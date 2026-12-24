@@ -336,8 +336,9 @@ def parse_rome2_pathfinding(data: bytes) -> TerrainMap:
     if not (0 < width <= 4096 and 0 < height <= 4096) or end > len(data):
         raise ValueError("Invalid pathfinding tile array")
     # The six directional bytes precede the little-endian flags.
+    # Class 5 is the landing at each end of a strait crossing.
     # Do not assign ATTILA climate or forest types to ROME II tiles.
-    classes = [build_raw_tile(cgt=31, pf_class=i, land_passable=i == 0, is_sea=i == 1) for i in range(16)]
+    classes = [build_raw_tile(cgt=31, pf_class=i, land_passable=i in (0, 5), is_sea=i == 1) for i in range(16)]
     tiles = array.array("H", (classes[b >> 4] for b in data[offset + 7:end:8]))
     return TerrainMap(width, height, tiles, pf_width=width, pf_height=height)
 
@@ -364,6 +365,35 @@ def _rome2_grid(campaign: str) -> TerrainMap | None:
 
 
 _GRIDS: dict[tuple, TerrainMap] = {}
+
+
+def _with_ground_types(grid: TerrainMap, path: Path) -> TerrainMap:
+    """Add the campaign's own ground types and land bridges to the routing grid, when known."""
+    if grid.gt_count or not path.is_file():
+        return grid
+    ground = load_terrain_bin(path)
+    if (ground.width, ground.height) != (grid.width, grid.height):
+        return grid
+    keep = BIT_IS_LANDBRIDGE | 0x1F
+    grid.tiles = array.array("H", ((a & ~0x1F) | (b & keep) for a, b in zip(grid.tiles, ground.tiles)))
+    grid.gt_count, grid.bridge_count, grid.flags = ground.gt_count, ground.bridge_count, ground.flags
+    return grid
+
+
+def probe_ground_types(state: dict[str, Any], execute: Any, *, cache_dir: Path = DEFAULT_CACHE_DIR) -> bool:
+    """Ask the running campaign once for its ground types. ``execute`` sends one writer action."""
+    path = cache_path_for_state(state, cache_dir=cache_dir).with_suffix(".ground")
+    if path.is_file():
+        return True
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_suffix(".part")
+    result = execute({"type": "probe_terrain_map", "output_path": part.as_posix()})
+    if not result.get("ok") or not part.is_file():
+        part.unlink(missing_ok=True)
+        return False
+    load_terrain_bin(part)
+    os.replace(part, path)
+    return True
 
 
 def load_or_probe_terrain_map(
@@ -393,7 +423,7 @@ def load_or_probe_terrain_map(
                 x, y = region.get("x"), region.get("y")
                 if isinstance(x, int) and isinstance(y, int) and not grid.is_land_passable(x, y):
                     return None
-            return grid
+            return _with_ground_types(grid, cache_path.with_suffix(".ground"))
         except (OSError, ValueError, struct.error):
             return None
 

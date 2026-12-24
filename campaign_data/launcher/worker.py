@@ -590,7 +590,7 @@ class SessionWorker:
         profile = self._prune_dead_factions(profile, state)
         player = profiles.validate_roster(profile, state)
         profile = replace(profile, campaign_folder=state.get("campaign_name") or profile.campaign_folder,
-                          lock_native_diplomacy=False, fast_policy_diplomacy=False)
+                          lock_native_diplomacy=True, fast_policy_diplomacy=False)
         self._bind_campaign_memory(profile, state)
         with self.lock:
             self.profile = profile
@@ -802,7 +802,7 @@ class SessionWorker:
                 additional_factions={faction.key: (faction.prompt, memory / f"{faction.key}.json") for faction in others},
                 ai_settings_by_faction={faction.key: faction.ai for faction in profile.factions},
                 emperor_ai_override=profile.emperor_ai, imperial_mode=profile.imperial_mode, chat_dir=chat,
-                lock_native_diplomacy=False, interactive=profile.interactive,
+                lock_native_diplomacy=True, interactive=profile.interactive,
                 auto_battle=profile.auto_battle, auto_diplomacy=profile.auto_diplomacy,
                 stop_event=self.stop, pause_event=self.pause, is_running_fn=self.process.running,
                 on_event_fn=on_event, on_turn_fn=on_turn,

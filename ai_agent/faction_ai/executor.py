@@ -589,11 +589,19 @@ def validate_orders(
                     continue
                 if config.is_rome2_faction(own_key):
                     terms = set(norm_acts) - {"payments"}
-                    if target == player_key or terms - {"peace", "trade_agreement", "non_aggression_pact", "military_alliance", "defensive_alliance", "military_access"} or (
-                        len(terms) > 1 and ("peace" in terms or len(terms - {"trade_agreement", "military_access"}) > 1)
+                    if target == player_key or terms - {"peace", "trade_agreement", "non_aggression_pact", "military_alliance", "defensive_alliance", "military_access", "make_tributary"} or (
+                        len(terms) > 1 and (terms & {"peace", "make_tributary"} or len(terms - {"trade_agreement", "military_access"}) > 1)
                     ):
-                        rejected.append({"order": order, "reason": "Use offer_peace for the player. Peace stands alone. trade_agreement and military_access can be combined with each other and with one pact or alliance."})
+                        rejected.append({"order": order, "reason": "Use offer_peace for the player. peace and make_tributary each stand alone. trade_agreement and military_access can be combined with each other and with one pact or alliance."})
                         continue
+                    if "make_tributary" in terms:
+                        theirs = notable_by_key.get(target) or {}
+                        if not own.get("can_take_subjects"):
+                            rejected.append({"order": order, "reason": "our culture cannot take client states or satrapies"})
+                            continue
+                        if own.get("vassal_of") or theirs.get("vassal_of") or target in (own.get("vassals") or []):
+                            rejected.append({"order": order, "reason": f"we or {target!r} already have an overlord"})
+                            continue
                     if offer_gold > 1000000 or demand_gold > 1000000 or (demand_gold and not terms):
                         rejected.append({"order": order, "reason": "Demand gold only with a treaty. Maximum payment 1000000."})
                         continue

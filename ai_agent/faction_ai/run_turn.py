@@ -210,6 +210,7 @@ def _build_briefing_from_prepared(
         ):
             if isinstance(tv.get(field), list):
                 own_fac[field] = tv[field]
+        own_fac["can_take_subjects"] = tv.get("can_take_subjects") is True
     wv = prepared_briefing.get("world_vassals")
     if isinstance(wv, dict):
         for f_item in local_state["factions"]:

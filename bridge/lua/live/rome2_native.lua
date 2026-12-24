@@ -7,11 +7,13 @@ local M = {}
 local dir = LLM_BRIDGE.dir .. "/lua/"
 local json = dofile(dir .. "json.lua")
 local loaded, dll = pcall(dofile, dir .. "native_path.lua")
-local health, project, army, siege, attack, recruit, events, negotiate, route, access, cancel, stance, raise, finance, points
+local health, project, army, siege, attack, recruit, events, negotiate, route, access, cancel, stance, raise, finance, points, relation, terrain
 if loaded and type(dll) == "string" and dll:match("^rome2_%x+%.dll$") and package and package.loadlib then
     route = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "trade_route")
     access = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "access_turns")
     cancel = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "cancel_treaty")
+    relation = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "relation")
+    terrain = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "terrain_map")
     points = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "action_points")
     finance = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "faction_finance")
     raise = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "raise_army")
@@ -53,6 +55,14 @@ end
 local UNSUPPORTED = "not supported on ROME II yet (no Lua API; native port pending)"
 
 local function gi() return LLM_BRIDGE and LLM_BRIDGE.game_interface end
+
+-- Ground types and land bridges. The caller joins them with the pack's routing grid.
+function M.probe_terrain_map(model, path)
+    if not terrain then return false, "native terrain reader unavailable" end
+    local w, h, bridges = terrain(model, path)
+    if not w then return false, "campaign map layout not recognised" end
+    return true, json.encode({ width = w, height = h, landbridges = bridges, bin_path = path })
+end
 
 function M.version()
     return true, { status = "ok", game = "rome2", backend = health and "rome2-x86" or "lua-stand-in",
@@ -117,6 +127,16 @@ function M.query_treaty(fa, fb)
         end
         table.sort(partners)
         result.can_trade = partners
+        result.can_take_subjects = false
+        result.vassals, result.vassal_of = json.array(), json.array()
+        for i=0,relation and factions:num_items()-1 or -1 do
+            local other = factions:item_at(i)
+            if other:name()~=fa:name() then
+                if i<2 and relation(fa,other,"subjects")~=0 then result.can_take_subjects = true end
+                if relation(other,fa,"overlord")==1 then table.insert(result.vassals, other:name()) end
+                if relation(fa,other,"overlord")==1 then table.insert(result.vassal_of, other:name()) end
+            end
+        end
         return true, json.encode(result)
     end
     local okn, key = pcall(function() return fb:name() end)
@@ -147,6 +167,7 @@ end
 
 local diplomatic_terms = {
     [0]="trade_agreement", [1]="military_access", [3]="military_alliance", [6]="payments", [7]="payments",
+    [8]="make_tributary", [20]="make_tributary",
     [9]="peace", [10]="war", [11]="join_war", [16]="non_aggression_pact", [19]="defensive_alliance",
 }
 local watched = {}
@@ -310,6 +331,9 @@ local function active(a,b,term)
         return ab==-1 and ba==-1
     end
     if term=="peace" then return not a:at_war_with(b) end
+    if term=="vassal" or term=="client_state" then
+        return relation~=nil and (relation(a,b,"overlord")==1 or relation(b,a,"overlord")==1)
+    end
     if term=="trade_agreement" then return a:is_trading_with(b) end
     for _,value in ipairs(a:treaty_details()[b:name()] or {}) do
         if value=="current_treaty_"..term then return true end
@@ -319,9 +343,21 @@ end
 
 -- Peace stands alone. Trade and access join each other and one pact or alliance.
 local TERM_GROUP = { trade_agreement="trade", military_access="access", non_aggression_pact="pact",
-    defensive_alliance="pact", military_alliance="pact", peace="peace" }
+    defensive_alliance="pact", military_alliance="pact", peace="peace", make_tributary="subject" }
 local TERM_ORDER = { "trade_agreement", "military_access", "non_aggression_pact",
-    "defensive_alliance", "military_alliance", "peace" }
+    "defensive_alliance", "military_alliance", "peace", "make_tributary" }
+
+-- What the scripts let faction a propose to b, as the stock AI reads it.
+-- 0 all, 1 offer only, 2 accept only, 3 nothing.
+local LOCK_TERMS = { trade_agreement=0, military_alliance=3, payments=7, peace=9, war=10, join_war=11,
+    non_aggression_pact=16, soft_military_access=17, defensive_alliance=19 }
+function M.diplomacy_lock(a,b)
+    if not relation then return nil end
+    local out = {}
+    for name,index in pairs(LOCK_TERMS) do out[name]=relation(a,b,tostring(index)) end
+    for _,name in ipairs({"overlord","subjects","status"}) do out[name]=relation(a,b,name) end
+    return out
+end
 
 function M.propose_deal(model,a,b,spec,offer,demand,consent)
     if not negotiate then return false,"native diplomacy unavailable" end
@@ -341,17 +377,27 @@ function M.propose_deal(model,a,b,spec,offer,demand,consent)
         end
     end
     for _,name in ipairs(TERM_ORDER) do if wanted[name] then terms[#terms+1]=name end end
-    if wanted.peace and #terms>1 then return false,"unsupported treaty combination" end
+    if (wanted.peace or wanted.make_tributary) and #terms>1 then return false,"unsupported treaty combination" end
     if #terms==0 and offer==0 then return false,"requires treaty or gift" end
     if (wanted.peace==true)~=a:at_war_with(b) then return false,"war status incompatible" end
     if wanted.trade_agreement and (not route or route(a,b)~=1
         or a:trade_route_limit_reached() or b:trade_route_limit_reached()) then
         return false,"no available trade route"
     end
+    if wanted.make_tributary then
+        -- The proposer becomes the overlord, as in ATTILA.
+        if not relation then return false,"cannot check overlords" end
+        if relation(b,a,"overlord")==1 then return false,"already active" end
+        if relation(a,b,"overlord")~=0 or relation(b,a,"overlord")~=0 then
+            return false,"one of the factions already has an overlord"
+        end
+        if relation(a,b,"subjects")==0 then return false,"this culture cannot take client states or satrapies" end
+        if b:region_list():num_items()==0 then return false,"target has no territory" end
+    end
     -- An established treaty can select the game's cancellation path.
     -- Check both parties here, even if the earlier Python snapshot was clear.
     for _,name in ipairs(terms) do
-        if active(a,b,name) or active(b,a,name) then return false,"already active" end
+        if name~="make_tributary" and (active(a,b,name) or active(b,a,name)) then return false,"already active" end
     end
     if wanted.military_access then
         if not access then return false,"cannot check military access" end
@@ -362,10 +408,21 @@ function M.propose_deal(model,a,b,spec,offer,demand,consent)
     local aa,bb=a:treasury(),b:treasury()
     local gold=demand-offer
     local package_terms=table.concat(terms,",")
-    local result=negotiate(model,a,b,package_terms,tostring(gold),consent and "court" or "ai")
+    local mode=consent and "court" or "ai"
+    local result
+    if wanted.make_tributary then
+        -- The culture decides whether the game offers client states or satrapies.
+        package_terms=relation(a,b,"subjects")%2==1 and "client_state" or "vassal"
+        result=negotiate(model,a,b,package_terms,tostring(gold),mode)
+    else
+        result=negotiate(model,a,b,package_terms,tostring(gold),mode)
+    end
     if not result or result==-1 then return false,"native negotiation unavailable" end
     local settled=a:treasury()==aa+gold and b:treasury()==bb-gold
-    for _,name in ipairs(terms) do settled=settled and active(a,b,name) and active(b,a,name) end
+    for _,name in ipairs(terms) do
+        if name=="make_tributary" then settled=settled and relation(b,a,"overlord")==1
+        else settled=settled and active(a,b,name) and active(b,a,name) end
+    end
     if not settled then
         return false,"native deal declined or settlement unconfirmed"
     end
@@ -949,7 +1006,6 @@ function M.probe_faction_finance(model, faction)
 end
 
 for _, name in ipairs({
-    "probe_terrain_map",
     "save_experiment_checkpoint",
 }) do
     M[name] = function() return false, name .. ": " .. UNSUPPORTED end

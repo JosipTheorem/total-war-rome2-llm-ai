@@ -515,6 +515,8 @@ class WatcherControlTests(unittest.TestCase):
         pipe.start.side_effect = OSError("pipe failed")
         self.kwargs["lock_native_diplomacy"] = True
         with (
+            # The shared pipe path. ROME II locks without it.
+            mock.patch.object(watcher.config, "is_rome2_faction", return_value=False),
             mock.patch.object(watcher, "_DipRpcPipeServer", return_value=pipe),
             mock.patch.object(watcher.sw_write, "write_command"),
             mock.patch.object(watcher.sw_write, "wait_for_result", return_value={"status": "executed"}),
@@ -526,6 +528,23 @@ class WatcherControlTests(unittest.TestCase):
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["release_status"], "released")
         self.assertEqual(self.events[-1]["event"], "stopped")
+
+    def test_rome2_locks_stock_diplomacy_without_pipe_and_restores(self) -> None:
+        self.kwargs["lock_native_diplomacy"] = True
+        self.kwargs["arm_fn"] = mock.Mock(side_effect=RuntimeError("stop here"))
+        with (
+            mock.patch.object(watcher, "_DipRpcPipeServer") as pipe,
+            mock.patch.object(watcher.sw_write, "write_command") as write,
+            mock.patch.object(watcher.sw_write, "wait_for_result", return_value={"status": "executed"}),
+            mock.patch.object(watcher, "restore_native_diplomacy", return_value={"status": "executed"}) as restore,
+        ):
+            watcher.watch_turns(**self.kwargs)
+        pipe.assert_not_called()
+        sent = [a for call in write.call_args_list for a in call.args[0]["actions"]]
+        lock = next(a for a in sent if a["type"] == "force_diplomacy")
+        self.assertEqual((lock["faction_key"], lock["target_faction_key"], lock["can_offer"], lock["can_accept"]),
+                         (config.FACTION_KEY, "all", False, True))
+        self.assertEqual(restore.call_args.args, ([config.FACTION_KEY],))
 
     def test_chat_stays_unread_until_reply_or_clean_failure(self) -> None:
         chat = self.path / "chat"
@@ -681,6 +700,7 @@ class WatcherControlTests(unittest.TestCase):
             refresh_state_fn=lambda: None, wait_hold_fn=wait_for_hold,
         )
         with (
+            mock.patch.object(watcher.config, "is_rome2_faction", return_value=False),
             mock.patch.object(watcher, "_DipRpcPipeServer", side_effect=pipe_factory),
             mock.patch.object(watcher.sw_write, "write_command"),
             mock.patch.object(watcher.sw_write, "wait_for_result", return_value={"status": "executed"}),

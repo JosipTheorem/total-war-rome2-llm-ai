@@ -189,6 +189,13 @@ function M.dispatch(B, req_id, op, args)
         for key, value in pairs(updated) do current[key] = value end
         return respond(req_id, { reloaded = true })
     end
+    if op == "diplomacy_lock" then
+        -- args: from=<faction>;to=<faction>. Read only.
+        local world = B.game_interface:model():world()
+        local a, b = world:faction_by_key(opts.from), world:faction_by_key(opts.to)
+        local lock = _G.STATE_WRITER_NATIVE_MOCK.diplomacy_lock(a, b)
+        return respond(req_id, { ok = lock ~= nil, terms = lock })
+    end
     if op == "debug_hooks" then
         local evs = rawget(_G, "events")
         local pkg = package.loaded["data.lua_scripts.events"]

@@ -528,6 +528,21 @@ def build_hold_command(
     )
 
 
+def _probe_rome2_ground(state_file: Path, command_path: Path, result_path: Path) -> None:
+    """Fetch the campaign map's ground types once per campaign and mod list."""
+    from . import terrain_map
+
+    def execute(action: dict[str, Any]) -> dict[str, Any]:
+        command = sw_write.build_command([action], command_id=sw_write.make_command_id("watch_ground"),
+                                         turn_phase="immediate", lite_snap=True, skip_before=True)
+        sw_write.write_command(command, command_path)
+        result = sw_write.wait_for_result(command["command_id"], result_path, timeout_s=12.0)
+        return (result.get("actions") or [{}])[0]
+
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    _log(f"Ground types ready={terrain_map.probe_ground_types(state, execute)}")
+
+
 def lock_faction_diplomacy(
     faction_key: str,
     *,
@@ -2454,8 +2469,25 @@ def watch_turns(
         if use_bundle_pipeline:
             sw_write.enable_serialized_writes(True, ack_timeout_s=10.0)
         def _apply_native_diplomacy_locks() -> None:
-            nonlocal diplomacy_attempted, hook_active
+            nonlocal diplomacy_attempted, hook_active, observing_deals
             diplomacy_attempted = lock_diplomacy_fn is lock_faction_diplomacy
+            if diplomacy_attempted and config.is_rome2_faction(primary_faction):
+                # The engine asks these locks before the stock AI declares or joins a war or
+                # sends an offer. Incoming offers are deferred by the listener, without ATTILA's pipe.
+                command = sw_write.build_command(
+                    [{"type": "force_diplomacy", "faction_key": key, "target_faction_key": "all",
+                      "diplomacy": "all", "can_offer": False, "can_accept": True, "bidirectional": False}
+                     for key in profiles],
+                    command_id=sw_write.make_command_id("watch_lock_dip"),
+                    turn_phase="immediate", faction_key=primary_faction, lite_snap=True, skip_before=True,
+                )
+                sw_write.write_command(command, command_path)
+                locked = sw_write.wait_for_result(command["command_id"], result_path, timeout_s=20.0)
+                if locked.get("status") != "executed":
+                    raise RuntimeError(f"Failed to lock stock diplomacy for {list(profiles)}: {locked}")
+                observing_deals = observe_native_deals()
+                _log(f"Locked stock diplomacy for {', '.join(profiles)}. Offer deferral enabled={observing_deals}")
+                return
             hook_csv = ",".join(profiles) if multi else primary_faction
             if multi and lock_diplomacy_fn is lock_faction_diplomacy:
                 lock_actions: list[dict[str, Any]] = [
@@ -2522,6 +2554,11 @@ def watch_turns(
               and arm_fn is arm_faction_hold and pop_offers_fn is None and not dry_run):
             observing_deals = observe_native_deals()
             _log(f"Native AI offer deferral enabled={observing_deals}")
+        if config.is_rome2_faction(primary_faction) and arm_fn is arm_faction_hold and not dry_run:
+            try:
+                _probe_rome2_ground(state_file, command_path, result_path)
+            except Exception as exc:  # noqa: BLE001
+                _log(f"Ground types unavailable, routing still works: {exc}")
 
         if hook_active:
             def _after_pipe_reply(_offer: dict[str, Any], resp: dict[str, Any]) -> None:
