@@ -17,10 +17,11 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Attack settlement | pass for tested paths | Native garrison order in Gaul T3. Suebi owned Vesontio by T4. Distant targets can require multiple approaches |
 | Attack army | pass for tested path | T7 CharacterCompletedBattle names Siraces 320 attacking Cimmeria 192. T6 Parthava only approached before enemy counterattack |
 | Held army garrison entry and exit | pass for tested paths | luna8 T7 join 589 inside by T8. 319 and 251 moved out using move_to. Standalone leave_garrison on observer turn inconclusive |
-| Stances | partial | Native muster verified on three Augustus armies T2 and six new units T3. Suebi 128 march/default confirmed T7. Camp, raid and ambush stayed default at movement_percent 100 |
+| Stances | partial | December 24: synchronous engine call with refusal reason. Muster, march and default pass. Camp and ambush refused in settlements, field use untested. Earlier: Native muster verified on three Augustus armies T2 and six new units T3. Suebi 128 march/default confirmed T7. Camp, raid and ambush stayed default at movement_percent 100 |
 | War, peace and trade | pass for tested paths | Helvetii war and consented peace with Arverni, reciprocal Aedui trade with Treverii |
 | Player peace offer | emulated | Queue tested for decline, acceptance and replay rejection |
-| AI proposals | pass for tested terms | Native peace, trade, payments, non-aggression pact, defensive and military alliances, mutual military access. Single treaties or trade plus pact, optional payment. Cancellation unavailable |
+| AI proposals | pass for tested terms | Native peace, trade, payments, non-aggression pact, defensive and military alliances, mutual military access. Single treaties or trade plus pact, optional payment |
+| Treaty cancellation | pass | Pact, defensive, military and generic alias, refusals, same-bundle war. Direct engine call, both sides read back, stable two turns later |
 | Incoming native offers | pass for AI rivals | Deferred Pictones peace and Namnetes pact. Carnutes offered the pact back, paid 100 and verified treaty. Unwatched AI evaluated normally. Outgoing stock diplomacy can coexist |
 | Recruitment | pass for tested paths | 9/9 settlement fallback deliveries billed. Native provincial recruitment delivered Warriors in Gaul. Augustus net +27 cards by T6. Delayed billing tested in Lua 5.1. Real interrupted-save settlement billing still unverified |
 | Raise army | pass for tested paths | Explicit roster 490. Existing commander 2 with Leves 675, generated commander 576 with Levy Freemen 535. A failed replacement can leave the initial general in place |
@@ -40,14 +41,14 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 |---|---|
 | Fresh Rome | T6 observer, ten Luna Low releases for two rivals, zero pending |
 | Packages | Trade + pact + optional payment passed direct bilateral refusal, acceptance and replay checks. Other combinations and tributary offers unavailable |
-| Break before war | No safe equivalent for ATTILA's four force_break calls. Reject dependent war. Standalone war remains supported |
+| Break before war | Pass December 24 for all four force_break calls. War is refused if the cancellation fails |
 | Court response | Deferred notification differs from ATTILA's immediate request. Outgoing CAI interference remains possible |
 | Terrain and economics | Static PPD land and sea grids in all three campaigns. Egypt taxes 3530 independently matched. Missing ground types, recurring income and expenses |
 | Checkpoint | Aksum-only experiment excluded. Verify ordinary campaign save/reload separately |
 | Recruitment and raising | Per-unit billing and same-site retry guard added. Live interruption and failed replacement need verification |
 | Augustus attacks | Egypt 62 took Ammonium and Augila. Antony 20 approached Galatia 415, no engagement verified |
 | DEI | Fresh Rome T1 only. Modded units, buildings and treasury read. No gameplay or persistence pass |
-| v0.1.3 package | CRC, payloads, installation and six preflight checks passed. Packaged campaign and reload pending |
+| v0.1.3 package | Pass. Two rivals held and released over two turns, save and reload equal in ownership, rosters, treasuries and court ID |
 
 ## B. ROME II command layer and UI checks (human faction, earlier work)
 

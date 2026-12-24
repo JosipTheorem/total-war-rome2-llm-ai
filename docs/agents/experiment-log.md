@@ -840,3 +840,53 @@ Confirmed config points at normal LocalAppData. Seven saves and preferences
 matched fresh baseline. CA launcher moddata had seven changed active flags
 for ATTILA dated 19:41. ROME II records and order unchanged. Preserved
 the newer ATTILA choices. No packaged campaign launch or reload before stop.
+
+## 2026-12-24: packaged reload, treaty cancellation, stance fix, universal mods
+
+Test driver uses an isolated ROME2_AI_DATA_DIR. Baseline SHA-256 of saves,
+preferences and CA launcher metadata taken before the first launch.
+
+**Packaged v0.1.3 campaign (finished).** Release ZIP hash 3e084b4d...f03824.
+Extracted EXE worker: install, preflight 6/6, fresh Grand Campaign, human
+rom_rome, rivals rom_aedui and rom_carnutes on Luna Low. T1 and T2: four
+holds, four releases, stop, pending_count 0. Saved at T3 with the new
+autosave command. Closed the process, relaunched that save through the same
+EXE. State before and after: 115 factions and 173 regions, equal in
+ownership, armies, rosters, treasuries and treaties. Only trade_value (12
+factions) and region wealth (61) differed, both recomputed by the engine.
+Court found by the campaign ID in the save (a6ae1f599cdf4b61).
+
+**Treaty cancellation (works).** The engine lapses treaties by direct calls
+on the diplomacy manager: pact 896AE0, defensive 895DC0, military 895F70.
+Found through the CCQ_DIPLOMACY_PROPOSE_BREAK_* handlers and the code where
+an ally refuses a war. No negotiation is opened, so an active treaty never
+reaches the term builder. Live at T3, both sides read back each time:
+
+- Aedui/Treverii pact made, cancelled, repeat rejected.
+- Aedui/Sequani defensive alliance cancelled through the generic alias.
+- Aedui/Carnutes real military alliance from T1 cancelled, then war.
+  Soft access turns stay until the war starts.
+- Aedui/Sequani pact cancel and war in one bundle.
+- Wrong kind, missing treaty and human canceller all rejected.
+- Treasuries unchanged. Two more full turns with Haiku Low, no crash.
+
+**Stance failures (fixed).** Every rival muster reported "unconfirmed" on
+T1 to T4. force_character_force_into_stance is queued and lands a tick
+later, so readback in the same action saw the old stance. The order had
+worked. Rival stances now call the engine function 986230 directly, which
+applies at once and returns the refusal code. With movement restored, muster,
+march and default changed and read back on armies 434 and 560. Camp and
+ambush were refused inside a settlement. Entering muster uses the movement
+left, so leaving it the same turn is refused without movement.
+
+**Mods.** ROME II rules were tied to a list of faction key prefixes, so
+modded factions fell back to ATTILA rules. Now everything except the ATTILA
+prefixes counts as ROME II. New `mods` profile setting: vanilla, the mods
+enabled in the CA launcher (read only), or an explicit pack list. The bridge
+pack is listed first and wraps the winning all_scripted.lua. Recruitment,
+settlements and terrain are read from all active packs. Stock output is byte
+identical to before. With the three DEI packs: 5104 units, 932 factions,
+1011 buildings, no unreadable table. Scripted recruitment is off whenever a
+mod is active.
+
+Testing moved from Luna Low to Claude Haiku Low at the user's request.

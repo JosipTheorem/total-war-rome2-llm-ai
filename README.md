@@ -59,7 +59,7 @@ While watching, the mod temporarily redirects the game’s AI deal response
 in memory. It declines unsolicited AI proposals to watched rivals and passes
 the terms to their next briefing for counteroffers. Stop the watcher before
 changing campaigns. Restart the game if the watcher exits unexpectedly.
-Player peace still requires consent. Treaty cancellation remains unavailable.
+Player peace still requires consent. Rivals can also cancel pacts and alliances.
 
 The three tested campaigns use static movement grids from the local stock pack.
 These show land and sea routes. Forest, climate and temporary obstacles are

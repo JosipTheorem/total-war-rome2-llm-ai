@@ -25,7 +25,7 @@ ROME II process
     rome2_<digest>.dll                campaign engine calls, build-specific
     lua/attila/state_reader.lua       copies of ATTILA's state_reader/scripting.lua (unmodified)
     lua/attila/state_writer.lua       adapted state_writer/scripting.lua
-    lua/settlement_keys.lua           generated from the local data_rome2.pack DB (never committed)
+    lua/settlement_keys.lua           generated from the active packs (never committed)
     hello.txt, heartbeat.txt, attila_log.txt (all ATTILA print() output), request.txt/response.json
 ```
 
@@ -139,12 +139,34 @@ writer decodes the JSON after compat installs the adapter. Recruitment
 reconciles by force ID, faction and unit count, reserving unpaid amounts
 and advancing a billed count per key. Rows expire after the next round.
 Army creation reserves the faction/region before dispatch. Failed
-replacement requires a refresh and separate appointment. For isolated
-mod testing, native_recruitment_only=true in config.lua disables stock
-local grants and scripted raises. The installer regenerates that file.
+replacement requires a refresh and separate appointment. 
+
+### Mods
+
+Nothing in the bridge names a mod. `bridge/mods.py` resolves the profile's
+`mods` value (vanilla, launcher, or a list of pack files) and stores the
+result in `mods.json` at install time. The CA launcher file is only read.
+Our pack goes first in the list because the first listed pack wins a shared
+path. It wraps whichever all_scripted.lua the game would have used.
+`PackSet.table` merges a DB table over all packs: a same-named file replaces
+lower packs, other files add rows, earlier file names win duplicate keys.
+Unreadable mod tables are skipped and listed by the installer.
+Any active mod sets native_recruitment_only=true, so units come only from the
+engine's own pool with the engine's price. Scripted grants and create_force
+would bypass a mod's manpower and army rules.
+Factions follow ROME II rules unless their key has an ATTILA prefix.
 
 Trade plus a pact may be negotiated together. Validate the entire offer,
 check both relations before dispatch, then require both treaty readbacks
-and exact balance deltas. Active terms cannot be submitted for cancellation.
+and exact balance deltas. Active terms are never submitted again.
+Cancellation is separate: `cancel_treaty` calls the diplomacy manager
+methods the engine uses when a treaty lapses (pact 896AE0, defensive 895DC0,
+military 895F70). It requires no open negotiation, an active treaty on both
+sides and a non-human canceller, and reads both sides back. If a requested
+cancellation fails, war on that faction is refused for the turn.
+
+Rival stances call 986230 directly. The script command applies a tick later
+and hides refusals. Codes: 2 cannot change now, 4 not allowed here or not
+enough movement.
 The watcher leaves native outgoing offers enabled. Player peace acceptance
 checks that war ended in both directions.
