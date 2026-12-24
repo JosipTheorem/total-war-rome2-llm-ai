@@ -988,3 +988,22 @@ field army 601 before that was inconclusive, the next order came too soon.
 is shorter than a movie. The watcher now keeps waiting for the same command
 (up to 24 tries of 10 seconds) while the game is open and never sends it
 again. Covered by a unit test, not yet seen live.
+
+**Six-turn Rome run (source build, Haiku Low).** Aedui, Carnutes and Arverni,
+T3 to T9 from the T3 save. 18 holds, 18 releases, all reports ok, pending_count
+0. No battles between the three. One proposal was declined by the other AI.
+Final armies: Arverni 18 and 19 units, Aedui 20, 7 and 4, Carnutes 20 and 7.
+
+**Larger deals (T9, watcher stopped).** Aria and Sagartia: trade, military
+access and pact with a 300 payment in one deal. Pergamon and Rhodes: access and
+pact with 300. Treasuries exact, repeats refused as already active. Peace plus
+trade, pact plus alliance and unknown terms are refused before the engine.
+Several pairs had no trade route. Trade plus defensive alliance was only tried
+on such pairs, so an alliance inside a package is still untested.
+
+**Player consent for peace (T9 to T11).** War was forced for the test. A
+declined offer kept the war, a replayed or invented id did nothing, a second
+offer from the same rival was void after peace, an offer from T9 was refused on
+T11. No gold moved. Bug found: the engine applies peace a moment later, so the
+app reported "peace unconfirmed" on a successful answer. The app now asks again
+for up to five seconds. Confirmed live in 1.7 seconds.

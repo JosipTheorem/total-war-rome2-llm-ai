@@ -76,7 +76,7 @@ Check git status -sb and git log -5, and preserve anything newer.
 **Open.**
 - Stock AI war declarations by a watched rival, and its offers to the human,
   do not pass through the response hook.
-- Deals beyond trade plus pact with payment, and tributary proposals.
+- Tributary proposals, and an alliance inside a larger deal (allowed, untested).
 - Terrain data has no ground types.
 - DEI beyond T7, population effects and battles.
 - Waiting through a movie is only covered by a unit test.
