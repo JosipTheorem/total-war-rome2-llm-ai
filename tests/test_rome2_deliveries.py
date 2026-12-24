@@ -94,10 +94,17 @@ class DeliveryTests(unittest.TestCase):
         self.assertFalse(respond("accept"))
         self.lua.execute("offer(); turn=3")
         self.assertFalse(respond("accept"))
+        def confirmed(key="test"):
+            return json.loads(self.lua.globals().decide(f"verify={key}"))["confirmed"]
+
         self.lua.execute("offer(); turn=2; refuse=true")
-        self.assertFalse(respond("accept"))
+        self.assertFalse(confirmed())
+        self.assertTrue(respond("accept"))
+        self.assertFalse(confirmed())
         self.lua.execute("offer(); refuse=false")
         self.assertTrue(respond("accept"))
+        self.assertTrue(confirmed())
+        self.assertFalse(confirmed("other"))
         self.assertFalse(respond("accept"))
 
     def test_partial_finance_does_not_invent_recurring_totals(self):

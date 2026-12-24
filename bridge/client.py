@@ -58,6 +58,19 @@ def request(op: str, args: str = "", *, timeout_s: float = 30.0, game_root: Path
     raise TimeoutError(f"no response to {op} within {timeout_s}s (is the campaign loaded and ticking?)")
 
 
+def answer_peace(offer_id: str, decision: str, *, confirm_s: float = 5.0, **kwargs) -> dict:
+    """Answer an AI peace offer once. Acceptance is reported only after the war has ended."""
+    data = request("peace_offers", f"id={offer_id};decision={decision}", **kwargs)
+    if decision != "accept" or not data.get("ok"):
+        return data
+    deadline = time.monotonic() + confirm_s
+    while time.monotonic() < deadline:
+        if request("peace_offers", f"verify={offer_id}", **kwargs).get("confirmed"):
+            return data
+        time.sleep(0.3)
+    return {**data, "ok": False, "error": "Peace was not confirmed. Check the treaty in game."}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("op")

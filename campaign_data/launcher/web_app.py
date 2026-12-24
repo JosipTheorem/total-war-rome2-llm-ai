@@ -1777,7 +1777,7 @@ class WebLauncherController:
         return {"ok": True, "state": state}
 
     def poll_peace(self, offer_id: str = "", decision: str = "") -> dict[str, Any]:
-        from bridge.client import request
+        from bridge.client import answer_peace, request
         if not self.peace_busy.acquire(blocking=False):
             return {"ok": False, "error": "Checking offers. Try again shortly."}
         try:
@@ -1790,8 +1790,10 @@ class WebLauncherController:
                 if decision and (decision not in ("accept", "decline") or not pending
                                  or pending["id"] != offer_id or pending["target"] != player):
                     return {"ok": False, "error": "Offer unavailable."}
-            args = f"id={offer_id};decision={decision}" if decision else ""
-            data = request("peace_offers", args, timeout_s=4, game_root=root)
+            if decision:
+                data = answer_peace(offer_id, decision, timeout_s=4, game_root=root)
+            else:
+                data = request("peace_offers", "", timeout_s=4, game_root=root)
             offer = next((o for o in data.get("offers", []) if o["target"] == player), None)
             with self._lock:
                 if player != self.scanned_player or self.phase not in ("watching", "paused"):

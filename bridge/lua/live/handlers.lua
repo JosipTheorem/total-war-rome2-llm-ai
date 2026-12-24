@@ -149,6 +149,13 @@ function M.dispatch(B, req_id, op, args)
         local model = gi:model()
         local player_turn = model:is_player_turn()
         local offers = json.array()
+        -- The engine applies peace on a later tick, so the caller asks again.
+        local accepted = opts.verify and (B.peace_accepted or {})[opts.verify]
+        if opts.verify then
+            local a = accepted and model:world():faction_by_key(accepted.source)
+            local b = accepted and model:world():faction_by_key(accepted.target)
+            return respond(req_id, { confirmed = accepted ~= nil and not a:at_war_with(b) and not b:at_war_with(a) })
+        end
         for id, offer in pairs(B.peace_offers or {}) do
             local a = model:world():faction_by_key(offer.source)
             local b = model:world():faction_by_key(offer.target)
@@ -158,10 +165,9 @@ function M.dispatch(B, req_id, op, args)
                 if opts.id == id and (opts.decision == "accept" or opts.decision == "decline") then
                     B.peace_offers[id] = nil
                     if opts.decision == "accept" then
+                        B.peace_accepted = B.peace_accepted or {}
+                        B.peace_accepted[id] = offer
                         gi:force_make_peace(offer.source, offer.target)
-                        if a:at_war_with(b) or b:at_war_with(a) then
-                            return respond(req_id, { ok=false, error="peace unconfirmed", id=id })
-                        end
                     end
                     return respond(req_id, { decision = opts.decision, id = id })
                 end

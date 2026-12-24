@@ -11,7 +11,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from ai_agent.faction_ai import diplomatic_chat, watch_turns as wt
-from bridge.client import request
+from bridge.client import answer_peace, request
 from campaign_data.launcher import overlay
 from game_controler import launch_rome2
 from game_controler.rome2_paths import is_rome2_running
@@ -90,11 +90,12 @@ def companion(folder, state, keys, settings):
                     args = decisions.get(timeout=2)
                 except queue.Empty:
                     args = ""
-                response = request("peace_offers", args, timeout_s=6)
+                response = (answer_peace(*args, timeout_s=6) if args
+                            else request("peace_offers", "", timeout_s=6))
                 if response.get("ok"):
                     events.put(("peace", response))
                 elif args:
-                    events.put(("peace", {"error": "This offer is no longer available."}))
+                    events.put(("peace", {"error": response.get("error") or "This offer is no longer available."}))
             except (TimeoutError, OSError):
                 if args:
                     events.put(("peace", {"error": "No reply. Check the treaty in game."}))
@@ -102,7 +103,7 @@ def companion(folder, state, keys, settings):
     def decide(choice):
         nonlocal pending
         if pending and worker.is_alive():
-            decisions.put(f"id={pending['id']};decision={choice}")
+            decisions.put((pending["id"], choice))
             pending = None
             offer_text.set("Waiting for the campaign…")
             for button in buttons:
