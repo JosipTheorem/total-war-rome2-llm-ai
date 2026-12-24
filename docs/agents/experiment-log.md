@@ -1028,3 +1028,12 @@ looked for ATTILA's choice_button; ROME II names it dilemma_button. Both are
 accepted now. Not confirmed on that window: loading the writer again in a
 running game left the old copy answering. The app never reloads it that way,
 so the fix needs a new game session to test.
+
+**Packaged v0.1.4, Augustus reload.** Loaded the T4 autosave: same campaign id,
+three rivals armed, T4 to T8, 10 holds and releases, all reports ok,
+pending_count 0. The dilemma did not return, so its button fix is untested live.
+Antony and Lepidus have no T4 report. ROME II writes auto_save.save as the
+player ends the turn, so it loads inside the AI round (is_player_turn false)
+and both moved before the watcher was armed, about three seconds after load.
+They played one stock turn. A save made during the player's own turn is not
+affected.

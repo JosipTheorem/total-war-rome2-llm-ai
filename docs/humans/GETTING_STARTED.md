@@ -27,6 +27,7 @@ Give rival factions in **Total War: ROME II** AI rulers, and talk to them in gam
 1. Pick your **Save**, or one of the new campaigns.
 2. Pick **1 to 5 rival factions** for the AI.
 3. Click **Play (Launch ROME II)**. The app loads a copy of the save, so your original stays as it was.
+   Prefer a save you made during your own turn. The game writes its autosave as you end the turn, so rivals may already be moving when it loads and can play that one turn on their own.
 
 ### Option B: Attach to an open campaign
 Use this for a campaign that was started with **Play** and is still open. The bridge has to be loaded when the game starts, so a campaign started from Steam cannot be attached.
