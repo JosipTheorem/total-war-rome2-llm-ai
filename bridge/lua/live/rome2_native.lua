@@ -736,6 +736,11 @@ local function siege_action(model, ch, op)
     if op ~= "probe" and ch:faction():is_human() then return false, "AI armies only" end
     local queued, completed, state, keys, turns = siege(model, ch, op)
     if not queued then return false, "siege order unavailable" end
+    if state == 100 or state == 101 then
+        -- The battle has started or already ended. City and army are only
+        -- settled a moment later, so the next readback decides the outcome.
+        return true, json.encode({assault_initiated=true, outcome="read the city owner and army next"})
+    end
     local result = {has_siege=true, queued_count=queued, completed_count=completed,
         turns_besieged=turns, pre_battle_state=state, available=json.array()}
     for key in keys:gmatch("[^,]+") do result.available[#result.available+1] = key end

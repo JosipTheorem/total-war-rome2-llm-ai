@@ -950,3 +950,35 @@ second raise in the same region, a foreign candidate and candidate index 99
 were refused, gold stayed 4684. Valid replacement 602 to 603 cost 350 (4334).
 The old id was then rejected. The stock AI raised its own army 601 in the
 same turn.
+
+**City assault and garrison (vanilla Rome T7).** Aedui 251 (17 units, mostly
+levies) left town with little movement left and was destroyed by Arverni 71
+between turns. Arverni 71 then took up to 14 percent casualties per unit.
+Held Arverni 71 on T7: moved from (215,454) to (215,465), 49 percent used,
+then attacked Lugdunensis and was inside the same turn. Arverni owns it at
+T8 with a new garrison commander 640. Aedui no longer exists. The strike on
+field army 601 before that was inconclusive, the next order came too soon.
+
+**Field attacks and sieges on held turns (vanilla Rome T9 to T12, no LLM).**
+- Boii 86 (18 units) attacked Suebi 109 (7) in the field, moved from (341,559)
+  to (345,574), used 33 percent. Suebi had one army and left the campaign.
+- Macedon 595 (7 units) attacked Tylis 753 (1 unit). 595 was gone afterwards.
+  The cause was not checked.
+- Massagetae 131 took over a siege the stock AI had started: maintained on
+  T10, assaulted on T11, owned Korasmia the same turn.
+- Pergamon 235 assaulted Lydia on T10 and Ptolemaics 29 Cyrenaica on T12.
+  Both cities changed owner.
+- Etruscan 250 assaulted Latium, held by the player. The normal pre-battle
+  panel opened and was autoresolved. The bridge was silent for about a minute
+  and then recovered. The scratch driver had released the turn during that
+  battle. The watcher checks pending_battle first.
+
+**Two bugs found and fixed.**
+- A successful assault was reported as "siege order unavailable", because the
+  siege and pending battle objects are replaced inside the call. It now says
+  the assault was started and leaves the outcome to the next readback.
+- popup_battle_results could stay open. ROME II closes a panel without
+  captives with button_dismiss, which was not in the list, and buttons in
+  hidden containers claim to be visible. The writer now looks at buttons that
+  are really on screen first. button_dismiss closed the panel by hand, the
+  changed writer needs a new session.

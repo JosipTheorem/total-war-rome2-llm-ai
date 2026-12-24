@@ -2993,6 +2993,12 @@ local function run_single_action(cm, model, world, action)
                         table.insert(candidates, { comp = b, snap = bs })
                     end
                 end
+                -- Buttons in hidden containers still report visible. Prefer one whose parents are
+                -- all on screen. ROME II closes a panel without captives with button_dismiss.
+                add_cand(find_visible_clickable_in_tree(res_comp, ui_ctor, {
+                    "button_dismiss_results", "button_ok", "button_tick", "button_close",
+                    "button_release", "button_occupy", "button_dismiss",
+                }, {}, 8))
                 for _, cname in ipairs(set_order) do
                     local cset = find_ui_descendant_by_id(br_panel, ui_ctor, cname, 3)
                     local csnap = read_component_snapshot(cset)

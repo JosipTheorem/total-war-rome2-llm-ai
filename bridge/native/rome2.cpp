@@ -279,6 +279,7 @@ extern "C" __declspec(dllexport) int army_order(void* L) {
 extern "C" __declspec(dllexport) int siege_order(void* L) {
     static const uintptr_t base = engine();
     if (!base) return 0;
+    volatile bool ordered = false;
     __try {
         auto model = object(base,L,1,"MODEL_SCRIPT_INTERFACE");
         auto ch = object(base,L,2,"CHARACTER_SCRIPT_INTERFACE");
@@ -318,8 +319,18 @@ extern "C" __declspec(dllexport) int siege_order(void* L) {
         if (available.data) reinterpret_cast<void(__cdecl*)(void*)>(base+0xff7f0)(available.data);
         if (!strcmp(op,"assault")) {
             if (!completed || (state && state != 12)) return 0;
+            ordered = true;
             reinterpret_cast<void(__thiscall*)(uintptr_t,uintptr_t,uintptr_t,int)>(
                 base+0x78f1e0)(model,ch,gar,0);
+            // The battle starts inside the call. Between AI factions it also ends there, which frees
+            // the siege and replaces the pending battle. State 100 means started.
+            if (read<uintptr_t>(model+0x1ba4) != pending || read<uintptr_t>(force+0x42c) != siege) {
+                auto number = reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0);
+                number(L,0); number(L,float(completed)); number(L,100);
+                reinterpret_cast<void(__cdecl*)(void*,const char*)>(base+0xf4b2f0)(L,"");
+                number(L,float(turns));
+                return 5;
+            }
         } else if (!strcmp(op,"maintain")) {
             if (state && state != 12) {
                 reinterpret_cast<void(__thiscall*)(uintptr_t,uintptr_t)>(base+0x7512c0)(pending,ch);
@@ -337,7 +348,15 @@ extern "C" __declspec(dllexport) int siege_order(void* L) {
         reinterpret_cast<void(__cdecl*)(void*,const char*)>(base+0xf4b2f0)(L,result);
         push(L,float(turns));
         return 5;
-    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
+        // State 101: the order was sent, but its objects are gone.
+        if (!ordered) return 0;
+        auto number = reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0);
+        number(L,0); number(L,0); number(L,101);
+        reinterpret_cast<void(__cdecl*)(void*,const char*)>(base+0xf4b2f0)(L,"");
+        number(L,0);
+        return 5;
+    }
 }
 
 // Same immediate path as game_interface:attack (7E2950), with an actual
