@@ -1,0 +1,13 @@
+{
+  "title": "Imperator Augustus diag: Antony vs Lepidus",
+  "sides": [
+    {"faction": "emp_antony", "name": "Antony's Rome", "agent": "claude", "model": "haiku", "thinking": "low"},
+    {"faction": "emp_lepidus", "name": "Lepidus's Rome", "agent": "claude", "model": "haiku", "thinking": "low"}
+  ],
+  "base_save": "New - Imperator Augustus (Octavian)",
+  "mods": "vanilla",
+  "prompt_file": "ai_agent/faction_ai/prompts/archetype_legend_of_total_war.txt",
+  "center_region": "emp_germania_minor_vesonto",
+  "pan_waypoints": ["emp_germania_minor_vesonto", "emp_baetica_gades", "emp_libya_augila"],
+  "colour_score_min": 0.12
+}

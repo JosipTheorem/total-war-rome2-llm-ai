@@ -81,7 +81,12 @@ third_party/twase/
 # Personal notes (kept locally, not tracked)
 TOTAL_WAR_AI_BLUEPRINT.txt
 video.txt
-video/
+video/*
+!video/*.py
+!video/*.md
+!video/matches/
+video/matches/*
+!video/matches/*.json
 docs/agents/reports/
 
 # battle bridge runtime IPC files

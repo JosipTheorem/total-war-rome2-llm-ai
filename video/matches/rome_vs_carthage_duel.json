@@ -1,0 +1,36 @@
+{
+  "title": "ROME II Duel: Rome vs Carthage (isolated duel, Claude Haiku low)",
+  "sides": [
+    {
+      "faction": "rom_rome",
+      "name": "Rome",
+      "agent": "claude",
+      "model": "haiku",
+      "thinking": "low",
+      "extra_prompt": ""
+    },
+    {
+      "faction": "rom_carthage",
+      "name": "Carthage",
+      "agent": "claude",
+      "model": "haiku",
+      "thinking": "low",
+      "extra_prompt": ""
+    }
+  ],
+  "base_save": "Arverni_test.save",
+  "disposable_save": "llm_test_film_rome_carthage_duel.save",
+  "mods": "vanilla",
+  "prompt_file": "ai_agent/faction_ai/prompts/archetype_legend_of_total_war.txt",
+  "rival_goal": "aggressive",
+  "isolate_sides": true,
+  "imperial_mode": "hybrid",
+  "center_region": "rom_magna_graecia_bruttium",
+  "pan_waypoints": [
+    "rom_italia_latium",
+    "rom_magna_graecia_bruttium",
+    "rom_magna_graecia_lilybaion",
+    "rom_africa_zeugitana"
+  ],
+  "colour_score_min": 0.12
+}

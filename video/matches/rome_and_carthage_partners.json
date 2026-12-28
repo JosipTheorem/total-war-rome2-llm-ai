@@ -1,0 +1,36 @@
+{
+  "title": "ROME II Partners: Rome + Carthage (allies_defend, Claude Haiku low)",
+  "sides": [
+    {
+      "faction": "rom_rome",
+      "name": "Rome",
+      "agent": "claude",
+      "model": "haiku",
+      "thinking": "low",
+      "extra_prompt": ""
+    },
+    {
+      "faction": "rom_carthage",
+      "name": "Carthage",
+      "agent": "claude",
+      "model": "haiku",
+      "thinking": "low",
+      "extra_prompt": ""
+    }
+  ],
+  "base_save": "Arverni_test.save",
+  "disposable_save": "llm_test_film_rome_carthage_partners.save",
+  "mods": "vanilla",
+  "prompt_file": "ai_agent/faction_ai/prompts/archetype_legend_of_total_war.txt",
+  "team_goal": "allies_defend",
+  "goal_turns": 50,
+  "ally_lock": true,
+  "imperial_mode": "hybrid",
+  "center_region": "rom_italia_latium",
+  "pan_waypoints": [
+    "rom_italia_latium",
+    "rom_magna_graecia_bruttium",
+    "rom_africa_zeugitana"
+  ],
+  "colour_score_min": 0.12
+}

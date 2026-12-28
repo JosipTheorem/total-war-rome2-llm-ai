@@ -1,0 +1,63 @@
+{
+  "title": "ROME II Grand Campaign: Rome (Claude Haiku low) vs Carthage (Claude Haiku low)",
+  "sides": [
+    {
+      "faction": "rom_rome",
+      "name": "Rome",
+      "agent": "claude",
+      "model": "haiku",
+      "thinking": "low",
+      "extra_prompt": ""
+    },
+    {
+      "faction": "rom_carthage",
+      "name": "Carthage",
+      "agent": "claude",
+      "model": "haiku",
+      "thinking": "low",
+      "extra_prompt": ""
+    }
+  ],
+  "base_save": "Arverni_test.save",
+  "disposable_save": "llm_test_film_rome_vs_carthage.save",
+  "mods": "vanilla",
+  "prompt_file": "ai_agent/faction_ai/prompts/archetype_legend_of_total_war.txt",
+  "rival_goal": true,
+  "imperial_mode": "hybrid",
+  "center_region": "rom_italia_latium",
+  "pan_waypoints": [
+    "rom_italia_latium",
+    "rom_italia_samnium",
+    "rom_magna_graecia_bruttium",
+    "rom_magna_graecia_lilybaion",
+    "rom_africa_zeugitana"
+  ],
+  "pan_shots": [
+    {
+      "name": "rome_heartland",
+      "waypoints": ["rom_italia_etruria", "rom_italia_latium", "rom_italia_samnium"],
+      "camera": {"zoom": 0.72, "d": 0.72, "b": 0.0, "h": 0.5},
+      "duration": 10.0
+    },
+    {
+      "name": "carthage_empire",
+      "waypoints": ["rom_africa_zeugitana", "rom_magna_graecia_lilybaion", "rom_corsica_et_sardinia_sardinia"],
+      "camera": {"zoom": 0.65, "d": 0.65, "b": 0.0, "h": 0.5},
+      "duration": 10.0
+    },
+    {
+      "name": "sicily_front",
+      "waypoints": ["rom_magna_graecia_bruttium", "rom_magna_graecia_lilybaion", "rom_magna_graecia_calabria"],
+      "camera": {"zoom": 0.75, "d": 0.75, "b": 0.0, "h": 0.5},
+      "duration": 10.0
+    },
+    {
+      "name": "mediterranean_sweep",
+      "waypoints": ["rom_italia_latium", "rom_magna_graecia_bruttium", "rom_magna_graecia_lilybaion", "rom_africa_zeugitana"],
+      "camera": {"zoom": 0.58, "d": 0.58, "b": 0.0, "h": 0.5},
+      "duration": 12.0
+    }
+  ],
+  "colour_score_min": 0.12,
+  "observer_peace_every_s": 0
+}

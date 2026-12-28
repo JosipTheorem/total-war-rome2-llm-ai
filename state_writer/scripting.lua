@@ -4196,12 +4196,15 @@ local function run_single_action(cm, model, world, action)
                     detail = "already selected: " .. find_id
                 else
                     local ok_sl, sim = pcall(function() return comp.SimulateLClick end)
+                    if not (ok_sl and type(sim) == "function") then
+                        ok_sl, sim = pcall(function() return comp.SimulateClick end)
+                    end
                     if ok_sl and type(sim) == "function" then
                         local ok_c, err_c = pcall(sim, comp)
                         ok_call = ok_c
                         detail = ok_c and ("clicked strategic filter: " .. find_id) or ("click error: " .. tostring(err_c))
                     else
-                        detail = "SimulateLClick unavailable on " .. find_id
+                        detail = "SimulateLClick/SimulateClick unavailable on " .. find_id
                     end
                 end
                 res.return_value = { find_id = find_id, tooltip = string.gsub(string.sub(tt, 1, 60), "[^%w%s%p]", "?"), tooltip_ok = (want_tt == nil) or (string.lower(tt) == string.lower(want_tt)), state_before = tostring(st_before), visible = vis, shown = shown, hidden_ancestor = hidden_ancestor }

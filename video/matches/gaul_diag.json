@@ -1,0 +1,13 @@
+{
+  "title": "Caesar in Gaul diag: Aedui vs Helvetii",
+  "sides": [
+    {"faction": "gaul_aedui", "name": "Aedui", "agent": "claude", "model": "haiku", "thinking": "low"},
+    {"faction": "gaul_helvetii", "name": "Helvetii", "agent": "claude", "model": "haiku", "thinking": "low"}
+  ],
+  "base_save": "New - Caesar in Gaul (Rome)",
+  "mods": "vanilla",
+  "prompt_file": "ai_agent/faction_ai/prompts/archetype_legend_of_total_war.txt",
+  "center_region": "gaul_helvetia_octoduron",
+  "pan_waypoints": ["gaul_helvetia_octoduron", "gaul_silva_nigra_argentorate", "gaul_silva_carbonaria_bratuspantion"],
+  "colour_score_min": 0.12
+}
