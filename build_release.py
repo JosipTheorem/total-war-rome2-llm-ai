@@ -16,6 +16,7 @@ APP_NAME = "ROME II LLM AI"
 HIDDEN_IMPORTS = (
     "campaign_data.launcher.app",
     "campaign_data.launcher.web_app",
+    "campaign_data.launcher.simple_mode",
     "campaign_data.launcher.campaign_slots",
     "campaign_data.launcher.worker",
     "campaign_data.launcher.profiles",
@@ -23,6 +24,7 @@ HIDDEN_IMPORTS = (
     "ai_agent",
     "ai_agent.proc_utils",
     "ai_agent.model_catalog",
+    "ai_agent.usage_limits",
     "ai_agent.agy_agent",
     "ai_agent.agy_agent.client",
     "ai_agent.codex_agent",
@@ -31,9 +33,20 @@ HIDDEN_IMPORTS = (
     "ai_agent.claude_agent.client",
     "ai_agent.ollama_agent",
     "ai_agent.ollama_agent.client",
+    "ai_agent.player2_agent",
+    "ai_agent.player2_agent.client",
     "ai_agent.faction_ai",
     "ai_agent.faction_ai.config",
     "ai_agent.faction_ai.briefing",
+    "ai_agent.faction_ai.change_filter",
+    "ai_agent.faction_ai.draft_timing",
+    "ai_agent.faction_ai.early_turn",
+    "ai_agent.faction_ai.front_checks",
+    "ai_agent.faction_ai.plan_ahead",
+    "ai_agent.faction_ai.prompt_format",
+    "ai_agent.faction_ai.rolling_session",
+    "ai_agent.faction_ai.settle",
+    "ai_agent.faction_ai.unfinished_orders",
     "ai_agent.faction_ai.combat",
     "ai_agent.faction_ai.diplomatic_chat",
     "ai_agent.faction_ai.directed_movement",
@@ -44,7 +57,6 @@ HIDDEN_IMPORTS = (
     "ai_agent.faction_ai.movement",
     "ai_agent.faction_ai.planner",
     "ai_agent.faction_ai.run_turn",
-    "ai_agent.faction_ai.split_turn",
     "ai_agent.faction_ai.telemetry",
     "ai_agent.faction_ai.terrain_map",
     "ai_agent.faction_ai.topology",
@@ -80,8 +92,11 @@ def _find_pyinstaller_python() -> Path:
 
 
 RELEASE_PROMPTS = (
-    "archetype_legend_of_total_war.txt", "archetype_trickster_schemer.txt",
-    "austria_alpine_survivor.txt", "lotr_erebor.txt",
+    "archetype_legend_of_total_war.txt",
+    "archetype_trickster_schemer.txt",
+    "archetype_iron_bastion.txt",
+    "archetype_grand_diplomat.txt",
+    "archetype_relentless_warlord.txt",
 )
 
 

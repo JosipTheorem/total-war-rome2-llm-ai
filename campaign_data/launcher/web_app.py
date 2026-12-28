@@ -8,6 +8,7 @@ inside a native Windows Edge WebView2 window.
 from __future__ import annotations
 
 import ctypes
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -32,6 +33,7 @@ from game_controler.rome2_paths import is_rome2_running as is_attila_running
 from . import app as tk_app
 from . import overlay as overlay_mod
 from . import profiles
+from . import simple_mode
 from .worker import MAX_CHAT_TEXT
 
 BRIDGE_CHECKS = tk_app.BRIDGE_CHECKS
@@ -61,8 +63,6 @@ STRING_SETTING_KEYS: tuple[str, ...] = (
     "auto_battle",
     "auto_diplomacy",
     "prompt",
-    "emperor_preset",
-    "turn_planning",
     "strategic_plan_interval",
     "strategic_thinking",
     "max_steps",
@@ -77,7 +77,6 @@ BOOL_SETTING_KEYS: tuple[str, ...] = (
     "lock_native_diplomacy",
     "include_faction_lore",
     "directed_movement",
-    "parallel_fanout",
     "fast_policy_diplomacy",
     "strategic_plan_async",
     "debug_order_reasons",
@@ -194,7 +193,7 @@ def _format_memory_text(faction_name: str, fkey: str, mem: dict[str, Any] | None
     return "\n".join(lines)
 
 
-class WebLauncherController:
+class WebLauncherController(simple_mode.SimpleModeMixin):
     """Stateful launcher controller decoupled from pywebview for direct unit testing."""
 
     def __init__(
@@ -208,7 +207,9 @@ class WebLauncherController:
         on_flash_window: Callable[[], None] | None = None,
         browse_folder_fn: Callable[[str], str | None] | None = None,
         on_shutdown_complete: Callable[[], None] | None = None,
+        ui_mode: str = "advanced",
     ) -> None:
+        self.ui_mode = "advanced"
         self._lock = threading.RLock()
         self.auto_poll = auto_poll
         self.client = client if client is not None else tk_app.WorkerClient()
@@ -265,7 +266,6 @@ class WebLauncherController:
         self.saves: list[str] = []
         self.current_save_dir = ""
 
-        self.custom_emperor_label: str | None = None
         self.model_catalog: dict[str, Any] = model_catalog.load_cache(_model_cache_file())
         tk_app.rebuild_ai_levels(self.model_catalog)
         self.model_status = self._model_status_text()
@@ -288,6 +288,8 @@ class WebLauncherController:
         self.turn_faction: str | None = None
         self.thinking_faction: str | None = None
         self.popup_waiting = False
+        self.ai_pause = ""  # shown while Attila plays for an AI app that is unavailable
+        self._ai_pauses: dict[str, str] = {}
         self.session_error = False
         self.show_technical = False
         self.feed_events: list[dict[str, Any]] = []
@@ -311,6 +313,7 @@ class WebLauncherController:
             self._fill_profile_unlocked(profiles.builtin_profile())
             self._set_status_unlocked(str(exc), tone="error")
         self._refresh_env_indicators_unlocked()
+        self._init_simple(ui_mode)
 
     # ---- Notifications & Versioning ----
 
@@ -379,6 +382,8 @@ class WebLauncherController:
                         self.vars["thinking"] = "none" if "none" in efforts else CLI_DEFAULT
                 self.model_status = self._model_status_text()
                 self._models_refreshing = False
+                if self._simple() and self.phase in ("idle", "checking"):
+                    self._sync_simple_ai_unlocked()
             self._notify_change()
 
         threading.Thread(target=work, name="refresh-models", daemon=True).start()
@@ -442,34 +447,15 @@ class WebLauncherController:
             labels[name] = f"{label} ({name})" if label in labels.values() else label
         self.profile_labels = labels
 
-    def _emperor_preset_label(self, raw: dict[str, Any]) -> str:
-        self.custom_emperor_label = None
-        if "emperor_ai" not in raw:
-            return "Profile default"
-        val = raw["emperor_ai"]
-        if val is None:
-            return "Off"
-        if isinstance(val, dict):
-            triple = (val.get("agent"), val.get("model"), val.get("thinking"))
-            for label, values in tk_app.AI_LEVELS.items():
-                if values == triple:
-                    return label
-            try:
-                ai = config.AISettings(val.get("agent") or config.AGENT, val.get("model"), val.get("thinking"))
-                self.custom_emperor_label = f"Custom ({tk_app.format_ai_assignment(ai)})"
-                return self.custom_emperor_label
-            except Exception:  # noqa: BLE001
-                return "Profile default"
-        return "Profile default"
-
     def _profile_unlocked(self) -> dict[str, Any]:
         values = dict(self.vars)
         ai = {key: values.pop(key) for key in ("agent", "model", "thinking")}
         ai["model"] = None if str(ai["model"]).strip() in ("", CLI_DEFAULT) else str(ai["model"]).strip()
         ai["thinking"] = None if ai["thinking"] == CLI_DEFAULT else (str(ai["thinking"]).strip() or None)
-        emp_choice = values.pop("emperor_preset", "Profile default")
         for key in ("player", "save_name", "prompt"):
             values[key] = str(values[key]).strip() or None
+        if self._simple() and self.attila_running:
+            values["save_name"] = None  # attaching needs no save, so its checks must not block
         for key in ("auto_battle", "auto_diplomacy"):
             values[key] = None if values[key] == "Off" else values[key]
         spi_raw = str(values.get("strategic_plan_interval") or "").strip()
@@ -487,20 +473,14 @@ class WebLauncherController:
             ctx_raw, int(ctx_raw) if ctx_raw.isdigit() else config.OLLAMA_NUM_CTX
         )
         out = {**self.raw, **values, "name": self.profile_name.strip(), "ai": ai}
-        if emp_choice == "Profile default":
-            out.pop("emperor_ai", None)
-        elif emp_choice == "Off":
-            out["emperor_ai"] = None
-        elif emp_choice in tk_app.AI_LEVELS:
-            out["emperor_ai"] = dict(zip(("agent", "model", "thinking"), tk_app.AI_LEVELS[emp_choice]))
-        elif self.custom_emperor_label and emp_choice == self.custom_emperor_label and "emperor_ai" in self.raw:
-            out["emperor_ai"] = self.raw["emperor_ai"]
         return out
 
     def _check_signature_unlocked(self) -> str:
         return json.dumps(self._profile_unlocked(), sort_keys=True)
 
     def _profile_is_dirty_unlocked(self) -> bool:
+        if self._simple():
+            return False  # Simple saves every choice at once
         return bool(self.saved_snapshot and self._check_signature_unlocked() != self.saved_snapshot)
 
     def _load_profile_unlocked(self, name: str) -> None:
@@ -524,8 +504,6 @@ class WebLauncherController:
         for key in STRING_SETTING_KEYS:
             if key in ("agent", "model", "thinking"):
                 self.vars[key] = ai.get(key) or (CLI_DEFAULT if key == "thinking" else "")
-            elif key == "emperor_preset":
-                self.vars[key] = self._emperor_preset_label(raw)
             elif key == "strategic_plan_interval":
                 iv = self.raw.get(key, config.STRATEGIC_PLAN_INTERVAL)
                 self.vars[key] = "Off" if not iv else f"Every {int(iv)} turns"
@@ -731,6 +709,9 @@ class WebLauncherController:
             if "include_faction_lore" in patch and self.vars["include_faction_lore"] != prev_lore and len(patch) == 1:
                 lbl = "enabled" if self.vars["include_faction_lore"] else "disabled"
                 self._set_status_unlocked(f"Faction lore & ruler profile injection {lbl}.")
+            if self._simple():
+                self._default_save_unlocked()
+                self._persist_simple_unlocked()
             self._request_check_unlocked()
             state = self._build_state_unlocked()
         self._notify_change()
@@ -846,6 +827,11 @@ class WebLauncherController:
             or prev_warn != self.mismatch_warning
         )
         if prev_running != self.attila_running:
+            if self._simple():
+                if not running:  # the player may have saved a new turn
+                    self._refresh_saves_unlocked()
+                    self._default_save_unlocked()
+                self._request_check_unlocked()
             self._recompute_readiness_unlocked()
         return changed
 
@@ -904,7 +890,7 @@ class WebLauncherController:
         return ("✓ In open game", "ok")
 
     def _invalid_roster_keys_unlocked(self) -> list[str]:
-        if not self.choices_live_scanned:
+        if not self.choices_live_scanned or self.raw.get("auto_rivals"):  # automatic rivals: the list is not used
             return []
         choice_map = {item["key"]: item["is_human"] for item in self.choices}
         return [key for key in self.raw.get("watched", []) if choice_map.get(key) is not False]
@@ -939,6 +925,20 @@ class WebLauncherController:
             self.selected_faction = key if key in (self.raw.get("watched") or []) else None
         self._notify_change()
         return {"ok": True}
+
+    def set_auto_rivals(self, count: Any) -> dict[str, Any]:
+        """Let the AI play the `count` biggest factions near the player (0 = the profile's own list)."""
+        if type(count) is not int or not 0 <= count <= profiles.MAX_FACTIONS:
+            return {"ok": False, "error": "Choose how many factions the AI should play."}
+        with self._lock:
+            if self.phase not in ("idle", "checking"):
+                return {"ok": False, "error": "Stop the AI before changing who it plays."}
+            self.raw["auto_rivals"] = count
+            self._ensure_valid_court_unlocked()
+            self._request_check_unlocked()
+            state = self._build_state_unlocked()
+        self._notify_change()
+        return {"ok": True, "state": state}
 
     def add_faction(self, raw_input: str) -> dict[str, Any]:
         value = str(raw_input or "").strip()
@@ -1437,13 +1437,17 @@ class WebLauncherController:
         with self._lock:
             profile_id = self.profile_name.strip()
             profile_display = self.profile_display
-            watched = list(self.raw.get("watched") or [])
-            selected = self.selected_faction or (watched[0] if watched else "")
+            watched = profiles.memory_factions(self.raw, profile_id, self.active_courts) if profile_id else []
+            selected = self.selected_faction if self.selected_faction in watched else (watched[0] if watched else "")
             can_reset = self.phase == "idle"
             if not profile_id or not watched:
-                self._set_status_unlocked("Add at least one watched faction first.")
+                reason = (
+                    "No AI memory yet. The AI factions are chosen when your campaign opens."
+                    if self.raw.get("auto_rivals") else "Add at least one watched faction first."
+                )
+                self._set_status_unlocked(reason)
                 self._notify_change()
-                return {"ok": False, "error": "Add at least one watched faction first."}
+                return {"ok": False, "error": reason}
             items = []
             for k in watched:
                 mem = profiles.read_faction_memory(profile_id, k)
@@ -1602,6 +1606,7 @@ class WebLauncherController:
             action_profile = None
             try:
                 if name == "scan":
+                    self._scan_from_simple = self._simple()
                     command: dict[str, Any] = {"cmd": name, "game_root": self.vars["game_root"]}
                 else:
                     self._sync_settings_unlocked()
@@ -1619,6 +1624,11 @@ class WebLauncherController:
                                 "Select a Save game before launching ROME II (or open ROME II and use Attach)."
                             )
                     command = {"cmd": name, "profile": profile}
+                    if name in ("start", "attach") and self._simple():
+                        command["rivals"] = {
+                            **{key: self.prefs[key] for key in ("count", "style", "picked")},
+                            "remembered": self.prefs["last_rivals"],
+                        }
                 self.client.send(command)
             except (OSError, ValueError, TypeError) as exc:
                 self._set_status_unlocked(str(exc), tone="error")
@@ -1634,18 +1644,20 @@ class WebLauncherController:
             self.check_profile = action_profile
             self.setup_request = name
             self.phase = "starting" if name in ("start", "attach") else "checking"
+            stay = self._simple()
             if name in ("start", "attach"):
                 self.session_error = False
                 self.turn_display = "Turn —"
                 self.feed_events.clear()
-                self.active_tab = "live"
+                if not stay:
+                    self.active_tab = "live"
             elif name == "scan":
                 self.choice_status = "Reading factions from the running ROME II campaign…"
             self._set_status_unlocked("")
             self._recompute_readiness_unlocked()
             state = self._build_state_unlocked()
         self._notify_change()
-        return {"ok": True, "switch_tab": "live" if name in ("start", "attach") else None, "state": state}
+        return {"ok": True, "switch_tab": "live" if name in ("start", "attach") and not stay else None, "state": state}
 
     def control_action(self, name: str) -> dict[str, Any]:
         with self._lock:
@@ -1726,14 +1738,19 @@ class WebLauncherController:
             self._notify_change()
         return {"ok": ok, "message": msg}
 
+    def _court_keys_unlocked(self) -> list[str]:
+        """Before a session with automatic rivals starts, they are not known yet."""
+        automatic = self._simple() or self.raw.get("auto_rivals")
+        return self.active_courts or ([] if automatic else list(self.raw.get("watched") or []))
+
     def _ensure_valid_court_unlocked(self) -> None:
-        keys = self.active_courts or self.raw.get("watched", [])
+        keys = self._court_keys_unlocked()
         if self.court not in keys:
             self.court = keys[0] if keys else ""
 
     def select_court(self, key: str) -> dict[str, Any]:
         with self._lock:
-            keys = self.active_courts or self.raw.get("watched", [])
+            keys = self._court_keys_unlocked()
             if key not in keys:
                 return {"ok": False, "error": "Unknown court."}
             self.court = key
@@ -1881,6 +1898,28 @@ class WebLauncherController:
         self.pending_message = None
         self.chat_poll_index = 0
 
+    def _turn_skipped_text_unlocked(self, record: dict[str, Any]) -> str:
+        name = self._faction_name(str(record.get("faction_key") or ""))
+        return f"ROME II did not answer in time, so {name} gave no orders this turn. It plays again next turn."
+
+    def _ai_pause_text_unlocked(self, record: dict[str, Any]) -> str:
+        app_name = simple_mode.AI_NAMES.get(str(record.get("agent")), (str(record.get("agent")),))[0]
+        try:
+            until = datetime.fromisoformat(str(record.get("until")))
+        except ValueError:
+            until = datetime.now()
+        when = f"{until:%H:%M}" if until.date() == datetime.now().date() else f"{until:%d %b, %H:%M}"
+        names = ", ".join(self._faction_name(key) for key in record.get("factions") or [])
+        why = "has reached its usage limit" if record.get("limit") else "is not answering"
+        return f"{app_name} {why}. ROME II's own AI plays {names} until {when}. Then the AI takes over again by itself."
+
+    def _rivals_changed_text_unlocked(self, record: dict[str, Any]) -> str:
+        lost, joined = (", ".join(self._faction_name(k) for k in record.get(name) or []) for name in ("lost", "joined"))
+        return " ".join((
+            *((f"Destroyed: {lost}.",) if lost else ()),
+            *((f"The AI now plays: {joined}.",) if joined else ()),
+        ))
+
     def _feed_copy_unlocked(self, record: dict[str, Any]) -> tuple[str, str]:
         event = record["event"]
         turn, key = record.get("turn"), record.get("faction_key")
@@ -1947,11 +1986,21 @@ class WebLauncherController:
                 return "Session ended", "LLM AI stopped after a problem."
             if phase == "idle" and record.get("release_status"):
                 return "Session ended", "LLM AI detached from the campaign."
+            if record.get("restarted"):  # only the rivals changed, which has its own entry
+                return "", ""
             return {
                 "watching": ("LLM AI connected", "Your watched courts are ready."),
                 "paused": ("LLM AI paused", "Resume when you want LLM AI to take turns again."),
                 "recovery": ("Controls need recovery", "Use Recover Controls to release game controls."),
             }.get(phase, ("", ""))
+        if event == "ai_unavailable":
+            return "ROME II plays for now", self._ai_pause_text_unlocked(record)
+        if event == "turn_skipped":
+            return "Turn skipped", self._turn_skipped_text_unlocked(record)
+        if event == "ai_available":
+            return "AI is back", ", ".join(self._faction_name(k) for k in record.get("factions") or [])
+        if event == "rivals_changed":
+            return title or "New AI rival", self._rivals_changed_text_unlocked(record)
         if event == "error":
             err_text = str(record.get("error") or "Unknown error").strip()
             return title or "LLM AI needs attention", err_text[:500]
@@ -1991,12 +2040,16 @@ class WebLauncherController:
             self.peace_offer = None
         self._pending_control = None
         if self.phase != "watching":
+            self._ai_pauses.clear()
+            self.ai_pause = ""
             self.turn_faction = None
             self.thinking_faction = None
             self.popup_waiting = False
         if "faction_keys" in record:
             self.active_courts = list(record["faction_keys"])
             self.dead_courts.clear()
+            self._ai_pauses.clear()  # a (re)started watcher tries every AI again
+            self.ai_pause = ""
             if previous == "starting" and not self.session_error:
                 self._set_status_unlocked("")
         elif self.phase == "idle" and previous not in ("idle", "checking"):
@@ -2067,6 +2120,7 @@ class WebLauncherController:
                 self.choices_live_scanned = True
                 self.scanned_player = record.get("player")
                 self.scanned_campaign = record.get("campaign")
+                self.scanned_turn = record.get("turn")
                 pinned_player = self.vars["player"].strip()
                 if self.scanned_player and pinned_player and pinned_player != self.scanned_player:
                     self.vars["player"] = ""
@@ -2083,7 +2137,7 @@ class WebLauncherController:
                 pruned_dead: list[str] = []
                 # Only auto-prune the editable roster during idle Scan; during active Play/Attach/Resume
                 # let the worker exclude dead/human factions for this session without dirtying the saved profile.
-                if self.phase in ("idle", "checking") and inv_before and len(inv_before) < len(watched_before):
+                if not self._scan_from_simple and self.phase in ("idle", "checking") and inv_before and len(inv_before) < len(watched_before):
                     inv_set = set(inv_before)
                     for k in watched_before:
                         if k in inv_set:
@@ -2131,6 +2185,13 @@ class WebLauncherController:
                 if "attila_running" in record:
                     self._refresh_env_indicators_unlocked(attila_running=bool(record["attila_running"]))
                 self._recompute_readiness_unlocked()
+            elif event == "rivals_chosen":
+                if self._simple():
+                    self._rivals_chosen_unlocked(record)
+            elif event == "rivals_changed":
+                if self._simple():
+                    self._rivals_chosen_unlocked(record)
+                self._set_status_unlocked(self._rivals_changed_text_unlocked(record))
             elif event == "pruned_dead_factions":
                 dead = [k for k in record.get("factions") or [] if isinstance(k, str)]
                 if dead:
@@ -2170,7 +2231,8 @@ class WebLauncherController:
                 err_msg = str(record.get("error") or "Unknown error").strip()
                 if self.setup_request == "scan":
                     self.choice_status = "Open a campaign in ROME II, then click 'Scan Running Game' again."
-                    self._set_status_unlocked(f"Scan failed: {err_msg[:140]}", tone="error")
+                    if not self._scan_from_simple:  # Simple already asks for a loaded campaign
+                        self._set_status_unlocked(f"Scan failed: {err_msg[:140]}", tone="error")
                 elif self.setup_request in ("check", "install", "uninstall"):
                     if self.setup_request == "check" or self.checked_profile != self.check_profile:
                         self.checks = []
@@ -2180,11 +2242,32 @@ class WebLauncherController:
                     self._recompute_readiness_unlocked()
                 elif self.phase == "starting" and any(not c.get("ok") for c in self.checks):
                     self._set_status_unlocked(f"Cannot start: {err_msg[:140]}", tone="error")
+                elif self._simple() and self.phase == "starting":
+                    self.session_error = True
+                    self._set_status_unlocked(
+                        f"Could not start. Check that your campaign is loaded in Attila, then try again. ({err_msg[:140]})",
+                        tone="error",
+                    )
                 elif was_sending:
                     self._set_status_unlocked(f"Your message could not be sent: {err_msg[:140]}", tone="error")
                 else:
                     self._set_status_unlocked(f"LLM AI issue: {err_msg[:140]}", tone="error")
                     self.session_error = self.phase in ("starting", "watching", "pausing", "paused", "recovery")
+            elif event == "ai_unavailable":
+                text = self._ai_pause_text_unlocked(record)
+                for fkey in record.get("factions") or [""]:
+                    self._ai_pauses[str(fkey)] = text
+                self.ai_pause = " ".join(dict.fromkeys(self._ai_pauses.values()))
+                self._set_status_unlocked(text, tone="warn")
+            elif event == "turn_skipped":
+                self._set_status_unlocked(self._turn_skipped_text_unlocked(record), tone="warn")
+            elif event == "ai_available":
+                for fkey in record.get("factions") or []:
+                    self._ai_pauses.pop(str(fkey), None)
+                if not record.get("still_paused"):
+                    self._ai_pauses.clear()
+                self.ai_pause = " ".join(dict.fromkeys(self._ai_pauses.values()))
+                self._set_status_unlocked("The AI plays again from its next turn.")
             elif event == "recovered":
                 self.session_error = False
                 self._set_status_unlocked("Game controls restored.")
@@ -2214,6 +2297,7 @@ class WebLauncherController:
             self._record_feed_unlocked(record)
         if should_apply_borderless:
             self.apply_borderless(quiet=True)
+        self._run_pending_scan()
         self._notify_change()
 
     def drain_events_once(self) -> bool:
@@ -2351,7 +2435,7 @@ class WebLauncherController:
                 }
             )
 
-        keys = self.active_courts or list(self.raw.get("watched", []))
+        keys = self._court_keys_unlocked()
         courts = []
         for k in keys:
             is_dead = k in self.dead_courts
@@ -2397,9 +2481,6 @@ class WebLauncherController:
             {"label": lbl, "agent": ag, "model": mod, "thinking": thk}
             for lbl, (ag, mod, thk) in tk_app.AI_LEVELS.items()
         ]
-        emp_choices = ["Profile default", "Off", *tk_app.AI_LEVELS.keys()]
-        if self.custom_emperor_label and self.custom_emperor_label not in emp_choices:
-            emp_choices.append(self.custom_emperor_label)
 
         cur_default_triple = (
             self.vars["agent"].strip(),
@@ -2444,12 +2525,16 @@ class WebLauncherController:
 
         return {
             "version": self._state_version,
+            "ui_mode": self.ui_mode,
+            "simple": self._simple_state_unlocked() if self._simple() else None,
+            "refreshing": self._models_refreshing or self.phase == "checking" or self._check_timer is not None,
             "phase": self.phase,
             "phase_label": phase_text,
             "peace_offer": self.peace_offer,
             "phase_tone": phase_tone,
             "turn_display": self.turn_display,
             "session_error": self.session_error,
+            "ai_pause": self.ai_pause,
             "closing": self.closing,
             "active_tab": self.active_tab,
             "status": self.status,
@@ -2484,6 +2569,9 @@ class WebLauncherController:
             "saves": list(self.saves),
             "settings": {**self.vars, "quick_pick": quick_pick},
             "roster": roster_rows,
+            "auto_rivals": self.raw.get("auto_rivals") or 0,
+            "auto_rival_counts": list(profiles.AUTO_RIVAL_COUNTS),
+            "auto_rivals_default": profiles.AUTO_RIVALS,
             "selected_faction": self.selected_faction,
             "invalid_roster_count": len(self._invalid_roster_keys_unlocked()),
             "faction_choices": [
@@ -2504,7 +2592,6 @@ class WebLauncherController:
             "models_refreshing": self._models_refreshing,
             "models_by_agent": models_by_agent,
             "ai_levels": ai_levels,
-            "emperor_choices": emp_choices,
             "prompts": prompt_items,
             "prompt_options": self._prompt_options(self.vars["prompt"]),
             "assign_prompt_label": assign_label,
@@ -2538,7 +2625,6 @@ class WebLauncherController:
             "imperial_modes": list(profiles.MODES),
             "mods_modes": list(profiles.mod_packs.MODES),
             "construction_modes": list(config.CONSTRUCTION_MODES),
-            "turn_planning_modes": list(config.TURN_PLANNING_MODES),
             "overlay_hotkeys": list(overlay_mod.OVERLAY_HOTKEYS),
             "ollama_context_choices": list(profiles.OLLAMA_CONTEXT_CHOICES.keys()),
             "cli_default": CLI_DEFAULT,
@@ -2548,7 +2634,7 @@ class WebLauncherController:
 
     def get_overlay_state(self) -> dict[str, Any]:
         with self._lock:
-            keys = self.active_courts or list(self.raw.get("watched", []))
+            keys = self._court_keys_unlocked()
             court_key = self.court
             court_name = self._faction_name(court_key) if court_key else ""
             awaiting = court_key in self.awaiting_reply and self.phase != "paused"
@@ -2613,6 +2699,21 @@ class _WebJsApi:
     def set_active_tab(self, tab: str) -> dict[str, Any]:
         return self._c.set_active_tab(tab)
 
+    def set_ui_mode(self, mode: str) -> dict[str, Any]:
+        return self._c.set_ui_mode(mode)
+
+    def set_simple_options(self, patch: dict[str, Any]) -> dict[str, Any]:
+        return self._c.set_simple_options(patch)
+
+    def get_rival_choices(self) -> dict[str, Any]:
+        return self._c.get_rival_choices()
+
+    def simple_start(self) -> dict[str, Any]:
+        return self._c.simple_start()
+
+    def refresh_all(self) -> dict[str, Any]:
+        return self._c.refresh_all()
+
     def load_profile(self, name: str) -> dict[str, Any]:
         return self._c.load_profile(name)
 
@@ -2650,6 +2751,9 @@ class _WebJsApi:
 
     def set_selected_faction(self, key: str | None) -> dict[str, Any]:
         return self._c.set_selected_faction(key)
+
+    def set_auto_rivals(self, count: int) -> dict[str, Any]:
+        return self._c.set_auto_rivals(count)
 
     def add_faction(self, raw_input: str) -> dict[str, Any]:
         return self._c.add_faction(raw_input)
@@ -2893,6 +2997,7 @@ def run_web_launcher(*, debug: bool = False) -> None:
         return None
 
     controller = WebLauncherController(
+        ui_mode=simple_mode.load_prefs()["mode"],
         auto_poll=True,
         on_state_change=request_push,
         on_toggle_overlay=do_toggle_overlay,
@@ -2997,7 +3102,7 @@ def run_web_launcher(*, debug: bool = False) -> None:
                     break
                 time.sleep(0.05)
 
-            controller.refresh_models()
+            controller.refresh_all() if controller.ui_mode == "simple" else controller.refresh_models()
             last_chat_poll = 0.0
             last_attila_poll = 0.0
             last_pushed_version = -1

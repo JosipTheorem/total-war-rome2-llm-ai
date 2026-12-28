@@ -23,6 +23,14 @@
             <button id="hdr-stop" class="btn btn-danger" type="button">Stop AI</button>
             <button id="hdr-recover" class="btn btn-warning hidden" type="button">Recover Controls</button>
           </div>
+          <button id="btn-refresh-all" class="btn btn-secondary" type="button"
+            title="Check again: ROME II, mods, saves, the connection to the game and your AI apps">
+            <span class="btn-glyph">↻</span> <span id="refresh-all-label">Refresh</span>
+          </button>
+          <div class="mode-switch" role="group" aria-label="Launcher mode">
+            <button id="mode-simple" class="mode-btn" type="button">Simple</button>
+            <button id="mode-advanced" class="mode-btn" type="button">Advanced</button>
+          </div>
           <button id="btn-open-settings" class="btn btn-secondary" type="button">
             <span class="btn-glyph">⚙</span> Settings / Advanced…
           </button>
@@ -54,6 +62,57 @@
     <main class="tab-panels">
       <!-- ==================== TAB 1: PLAY ==================== -->
       <section id="tab-play" class="tab-panel active">
+        <!-- Simple mode: checks, three choices, one button -->
+        <div id="simple-play" class="simple-layout">
+          <div class="card simple-card">
+            <div id="simple-setup">
+              <h2 class="simple-title">Play against real AI rivals</h2>
+              <ul id="simple-rows" class="simple-rows"></ul>
+
+              <div class="simple-choice">
+                <h3 class="simple-question">Which AI should play?</h3>
+                <div id="simple-ai" class="choice-row"></div>
+                <p id="simple-ai-note" class="card-hint"></p>
+              </div>
+
+              <div class="simple-choice">
+                <h3 class="simple-question">Who should the AI play?</h3>
+                <div id="simple-count" class="choice-row"></div>
+                <p id="simple-count-hint" class="card-hint"></p>
+              </div>
+
+              <div class="simple-choice">
+                <h3 class="simple-question">How should they behave?</h3>
+                <div id="simple-style" class="choice-row"></div>
+              </div>
+
+              <div id="simple-save-box" class="simple-choice">
+                <label class="simple-question" for="simple-save">Which save? <span class="info-mark" data-help="save_name">ⓘ</span></label>
+                <select id="simple-save" class="input select-input"></select>
+              </div>
+
+              <div id="simple-warning" class="warn-banner hidden"></div>
+              <button id="simple-primary" class="btn btn-launch simple-primary" type="button">Start</button>
+              <p id="simple-hint" class="simple-hint"></p>
+            </div>
+
+            <div id="simple-running" class="hidden">
+              <h2 id="simple-running-title" class="simple-title">The AI is playing</h2>
+              <p id="simple-running-text" class="simple-running-text"></p>
+              <div id="simple-rivals" class="court-pills"></div>
+              <div class="simple-running-actions">
+                <button id="simple-go-chat" class="btn btn-primary btn-lg" type="button">Write to a ruler</button>
+                <button id="simple-go-feed" class="btn btn-secondary btn-lg" type="button">See what they did</button>
+              </div>
+              <div class="session-controls simple-running-actions">
+                <button id="simple-pause" class="btn btn-secondary" type="button">Pause AI</button>
+                <button id="simple-stop" class="btn btn-danger" type="button">Stop AI</button>
+                <button id="simple-recover" class="btn btn-warning hidden" type="button">Recover Controls</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="play-layout">
           <!-- Step 1 Card -->
           <div class="card">
@@ -78,7 +137,7 @@
               </div>
 
               <div class="field-group">
-                <label class="field-label" for="sel-save">Save or campaign</label>
+                <label class="field-label" for="sel-save">Save or campaign <span class="info-mark" data-help="save_name">ⓘ</span></label>
                 <div class="field-inline">
                   <select id="sel-save" class="input select-input"></select>
                   <button id="btn-refresh-saves" class="btn btn-secondary" type="button">Refresh</button>
@@ -105,13 +164,19 @@
               <span class="step-num">II</span>
               <div>
                 <h2 class="card-title">Factions controlled by the LLM</h2>
-                <p class="card-hint">
-                  Add the factions the LLM should play. Double-click one to change its personality or AI model.
-                </p>
               </div>
             </div>
 
-            <div class="table-wrap roster-wrap">
+            <div class="auto-rivals-row">
+              <label class="checkbox-label">
+                <input id="chk-auto-rivals" type="checkbox">
+                <span>Play the biggest factions near me</span>
+              </label>
+              <select id="sel-auto-rivals" class="input select-input" aria-label="How many factions"></select>
+            </div>
+            <p id="auto-rivals-hint" class="card-hint"></p>
+
+            <div class="table-wrap roster-wrap own-list">
               <table class="data-table" id="roster-table">
                 <thead>
                   <tr>
@@ -125,7 +190,7 @@
               </table>
             </div>
 
-            <div class="roster-add-row">
+            <div class="roster-add-row own-list">
               <label class="field-label inline-label" for="input-add-faction">Search faction</label>
               <div class="autocomplete-wrap">
                 <input id="input-add-faction" class="input" type="text" placeholder="Type faction name or key…" autocomplete="off">
@@ -137,7 +202,7 @@
             </div>
 
             <div class="roster-actions-row">
-              <div class="btn-group">
+              <div class="btn-group own-list">
                 <button id="btn-edit-faction" class="btn btn-secondary btn-sm" type="button">Edit Faction</button>
                 <button id="btn-remove-faction" class="btn btn-secondary btn-sm" type="button">Remove</button>
                 <button id="btn-move-up" class="btn btn-secondary btn-sm btn-icon" title="Move Up" type="button">↑</button>
@@ -156,7 +221,7 @@
               </div>
             </div>
 
-            <div id="choice-status" class="subtle-hint"></div>
+            <div id="choice-status" class="subtle-hint own-list"></div>
           </div>
 
           <!-- Step 3 Card -->
@@ -234,7 +299,7 @@
                 <button id="btn-prompt-save" class="btn btn-primary" type="button">Save Prompt (Ctrl+S)</button>
                 <button id="btn-prompt-revert" class="btn btn-secondary" type="button">Revert</button>
               </div>
-              <button id="btn-prompt-assign" class="btn btn-secondary" type="button">Assign to Faction</button>
+              <button id="btn-prompt-assign" class="btn btn-secondary own-list" type="button">Assign to Faction</button>
             </div>
           </div>
         </div>
@@ -311,6 +376,27 @@
     </main>
   </div>
 
+  <!-- ==================== MODAL: CHOOSE RIVALS (SIMPLE) ==================== -->
+  <div id="modal-rivals" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <div>
+          <h2 class="panel-heading">Which factions should the AI play?</h2>
+          <p id="rivals-subtitle" class="card-hint"></p>
+        </div>
+        <button class="modal-close" data-close-modal="modal-rivals" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <input id="rivals-filter" class="input" type="text" placeholder="Search faction…" autocomplete="off">
+        <div id="rivals-list" class="rivals-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal="modal-rivals" type="button">Cancel</button>
+        <button id="rivals-apply" class="btn btn-primary" type="button">Use these factions</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MODAL: SETTINGS / ADVANCED ==================== -->
   <div id="modal-settings" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal modal-xl">
@@ -385,10 +471,6 @@
                 <label class="field-label">Personality <span class="info-mark" data-help="prompt">ⓘ</span></label>
                 <select id="set-prompt" class="input select-input"></select>
               </div>
-              <div class="form-row">
-                <label class="field-label">Strategy model <span class="info-mark" data-help="emperor_preset">ⓘ</span></label>
-                <select id="set-emperor_preset" class="input select-input"></select>
-              </div>
               <div class="btn-group mt-sm">
                 <button id="btn-refresh-models" class="btn btn-secondary btn-sm" type="button">Refresh models</button>
                 <button id="btn-why-missing" class="btn btn-secondary btn-sm" type="button">Why missing?</button>
@@ -430,10 +512,6 @@
                 </select>
               </div>
               <div class="form-row">
-                <label class="field-label">Turn planning <span class="info-mark" data-help="turn_planning">ⓘ</span></label>
-                <select id="set-turn_planning" class="input select-input"></select>
-              </div>
-              <div class="form-row">
                 <label class="field-label">Strategic plan <span class="info-mark" data-help="strategic_plan_interval">ⓘ</span></label>
                 <select id="set-strategic_plan_interval" class="input select-input">
                   <option value="Off">Off</option>
@@ -472,8 +550,7 @@
               <label class="checkbox-label"><input id="set-interactive" type="checkbox"><span>Wait for my popups <span class="info-mark" data-help="interactive">ⓘ</span></span></label>
               <label class="checkbox-label"><input id="set-include_faction_lore" type="checkbox"><span>Faction lore &amp; ruler in prompt <span class="info-mark" data-help="include_faction_lore">ⓘ</span></span></label>
               <label class="checkbox-label"><input id="set-directed_movement" type="checkbox"><span>Multi-turn army goals <span class="info-mark" data-help="directed_movement">ⓘ</span></span></label>
-              <label class="checkbox-label"><input id="set-parallel_fanout" type="checkbox"><span>Pre-plan while others play <span class="info-mark" data-help="parallel_fanout">ⓘ</span></span></label>
-              <label class="checkbox-label"><input id="set-fast_policy_diplomacy" disabled type="checkbox"><span>Auto-answer simple offers <span class="info-mark" data-help="fast_policy_diplomacy">ⓘ</span></span></label>
+              <label class="checkbox-label"><input id="set-fast_policy_diplomacy" type="checkbox"><span>Auto-answer simple offers <span class="info-mark" data-help="fast_policy_diplomacy">ⓘ</span></span></label>
               <label class="checkbox-label"><input id="set-strategic_plan_async" type="checkbox"><span>Plan strategy during my turn <span class="info-mark" data-help="strategic_plan_async">ⓘ</span></span></label>
               <label class="checkbox-label"><input id="set-borderless_attila" type="checkbox"><span>Borderless ROME II (for overlay) <span class="info-mark" data-help="borderless_attila">ⓘ</span></span></label>
               <label class="checkbox-label"><input id="set-debug_order_reasons" type="checkbox"><span>Debug: explain every order <span class="info-mark" data-help="debug_order_reasons">ⓘ</span></span></label>

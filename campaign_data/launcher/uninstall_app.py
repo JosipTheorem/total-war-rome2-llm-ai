@@ -24,6 +24,7 @@ from campaign_data.launcher import look
 PERSONAL_DATA_PATHS: tuple[str, ...] = (
     "launcher/profiles",
     "launcher/sessions",
+    "launcher/simple_mode.json",
     "prompts",
     "memory",
 )
