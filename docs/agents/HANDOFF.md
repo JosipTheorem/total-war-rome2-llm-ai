@@ -55,6 +55,7 @@ See `docs/agents/rome2/attila_parity.md` and the December 28 section of `docs/ag
 - Player2 (`ai_agent/player2_agent/`) verified live on ROME II (`rom_aedui` Turn 5, 7 valid orders, 0 rejected).
 - Usage-limit detection (`ai_agent/usage_limits.py`) and `--native-ai-fallback` verified live via simulated Claude 5-hour limit (`rom_sequani` cleanly unlocked and handed to ROME II's native AI while other rivals kept playing).
 - Packaged `v0.2.0` (`ROME II LLM AI.exe --worker`) verified live with 3 automatic rivals each across Grand Campaign (3 turns, Haiku low), Caesar in Gaul (2 turns, Luna low), Imperator Augustus (2 turns, Haiku low), and Divide et Impera (2 turns, Luna low).
+- **OBS Auto-Filming (`video/`):** Ported `obs_auto_film.py`, `film_match.py`, `review_block.py`, and match configs (`video/matches/`), plus ROME II filming guides (`video/AI_VS_AI_MATCH_RUNBOOK.md`, `video/OBS_AUTO_FILMING.md`). Live-verified `--diag-filter` across Grand Campaign, Caesar in Gaul, Imperator Augustus, and Divide et Impera; completed a full 5-turn filmed match (`video/rome_vs_carthage_5t/`, Rome vs Carthage on Haiku low) with timelapse, 4 named pans, `repan_seq`, clean stop, checkpoint resume, and `summarize-run`; and verified Duel (`isolate_sides`) & Partners (`ally_lock`) modes live.
 
 ## Resume here (December 24)
 

@@ -11,7 +11,7 @@
     "D:\\SteamLibrary\\steamapps\\workshop\\content\\214950\\1405479496\\___divide_et_impera_010_part10.pack"
   ],
   "prompt_file": "ai_agent/faction_ai/prompts/archetype_legend_of_total_war.txt",
-  "center_region": "rom_italia_latium",
-  "pan_waypoints": ["rom_italia_latium", "rom_magna_graecia_bruttium", "rom_africa_zeugitana"],
+  "center_region": "emp_latium_roma",
+  "pan_waypoints": ["emp_latium_roma", "emp_italia_cosentia", "emp_sicily_panormus", "emp_africa_carthago"],
   "colour_score_min": 0.12
 }

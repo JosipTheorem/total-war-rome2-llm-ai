@@ -1259,3 +1259,34 @@ Ported all post-fork ATTILA features into ROME II (preserving all ROME II fixes,
    - **Caesar in Gaul (`New - Caesar in Gaul (Rome)`, Codex `gpt-6-luna` low, 2 turns):** auto-rivals `['gaul_helvetii', 'gaul_aedui', 'gaul_allobroges']`; End Turns **29.9s**, **25.3s** (Turn 1 -> Turn 3, clean stop/release).
    - **Imperator Augustus (`New - Imperator Augustus (Octavian)`, Claude Haiku low, 2 turns):** auto-rivals `['emp_antony', 'emp_lepidus', 'emp_pompey']`; End Turns **53.2s**, **53.9s** (Turn 1 -> Turn 3, clean stop/release).
    - **Divide et Impera (`New - Grand Campaign (Rome)` + 3 DEI packs, Codex `gpt-6-luna` low, 2 turns):** auto-rivals `['rom_carthage', 'rom_epirus', 'rom_etruscan']`; End Turns **70.9s**, **65.8s** (Turn 1 -> Turn 3, live court-to-court peace refusal `rom_carthage -> rom_epirus`, 18 units queued across turns, clean stop/release).
+
+## 2026-12-28 — OBS Auto-Filming & AI vs AI Match Pipeline (`video/`)
+
+Ported ATTILA's OBS auto-filming toolkit (`video/obs_auto_film.py`, `video/film_match.py`, `video/review_block.py`, `video/VIDEO_PREFERENCES.md`) into ROME II with ROME II-specific scene isolation, UI paths, camera semantics, and guides (`video/AI_VS_AI_MATCH_RUNBOOK.md`, `video/OBS_AUTO_FILMING.md`). All runs used an isolated `ROME2_AI_DATA_DIR`, disposable saves, and verified SHA-256 restore.
+
+### Live filming probes & fixes
+- **OBS 33.0.3 Window Capture:** Dedicated scene `"ROME II LLM AI capture"` + input `"ROME II window (LLM AI)"` (`[Rome2.exe]: Total War: ROME 2`, WGC). Leaves ATTILA and user scenes untouched and restores previous scene on exit.
+- **Strategic Map & Shroud:** `reveal_shroud` (`revealed=173/173` Grand Campaign, `52/52` Gaul, `187/187` Augustus, `187/187` DEI) colours all regions on first open (`colour_score=0.27–0.42`, `repaints=0`). ROME II uses `layout/radar_things/radar_parent/button_tactical_map` (open), `campaign_tactical_map/tactical_hud/radar_menu/button_tactical_map` (close), `radar_mode_toggles/radar` (Faction Ownership), and `SimulateClick` (added fallback in `state_writer/scripting.lua`).
+- **Camera zoom semantics:** Higher `zoom` is closer to ground (`0.85` close-up, `0.60–0.65` regional, `0.55` wide); `scroll_camera` inherits zoom set immediately before it.
+- **Failures hit & fixed during bring-up:**
+  1. `ui_actions.click("root/...")` failed (`not found: root`) — `ui.lua` expects paths without leading `root/`. Fixed.
+  2. `bridge_install.install(game_root, mods=...)` raised `TypeError` — fixed in `film_match.py` to resolve `packs` via `bridge.mods.launcher_packs()` when `mods == "launcher"`.
+  3. First `diag_gaul` run had `map_open=False` because fresh Turn 1 intro flyby + `"Objective Issued!"`/advisor popups blocked `button_tactical_map`. Added non-activating `PostMessageW` Escape (`_post_escape()`) + clicking `advice_interface/button_close`, `events/button_tick`, `events/button_accept`. Second `diag_gaul` run passed cleanly (`colour_score=0.286`, 27.8 MB pan).
+  4. First `diag_dei` run crashed Lua (`attempt to call method 'settlement' (a nil value)` at `state_writer.lua:4049,4070`) because DEI uses `emp_*` region keys, not `rom_*`. Guarded `region:settlement()` with `pcall` in `state_writer/scripting.lua` and updated `video/matches/dei_diag.json` to `emp_*` keys. Second `diag_dei` run passed cleanly (`colour_score=0.274`, 20.3 MB pan).
+  5. `obs_auto_film.py summarize-run` initially reported 0 territory swings on `film_match.py` snapshots (which store `factions` as a list rather than `watched` dict), and `review_block.py` sampled `15s` past EOF on 10s pans. Both fixed and re-verified on `video/rome_vs_carthage_5t`.
+
+### Live `--diag-filter` across all 4 campaigns (all visually inspected)
+- **Grand Campaign (`diag_grand`):** `colour_score=0.417`, `24.2 MB` pan.
+- **Caesar in Gaul (`diag_gaul`):** `colour_score=0.286`, `27.8 MB` pan.
+- **Imperator Augustus (`diag_augustus`):** `colour_score=0.336`, `28.1 MB` pan.
+- **Divide et Impera (`diag_dei`):** `colour_score=0.274`, `20.3 MB` pan.
+
+### Full 5-turn filmed match (`video/rome_vs_carthage_5t/`, Claude Haiku low)
+- **Setup:** `video/matches/rome_vs_carthage_grand.json` (`rom_rome` vs `rom_carthage`, observer `rom_arverni` neutral, `imperial: "hybrid"`).
+- **Part 1 (Turns 1 -> 4, `--block 3 --target-turn 6`):** 0 errors; `rom_rome` captured `rom_italia_etruria` on T2 (confirmed in T3 snapshot & visually in `review/frames_004.jpg`); 4 named pans recorded (`rome_heartland` 18.5 MB, `carthage_empire` 19.1 MB, `sicily_front` 23.0 MB, `mediterranean_sweep` 24.0 MB); paused at `waiting_review`.
+- **`repan_seq=1` + clean stop:** Triggered extra pan `pan_turn_004_sicily_repan.mp4` (16.2 MB), then sent `{"stop": true}` -> clean teardown & SHA-256 restore.
+- **Part 2 (Resume from `checkpoints/autosave_after_turn_004.save` -> Turn 6):** Played Turns 4–5 with 0 errors (5-turn totals: `rom_rome` 38 valid / 7 rejected, `rom_carthage` 41 valid / 0 rejected, observer `rom_arverni` 1 region / `at_war_with=[]` all 5 turns; all captures `frame_ok=True`, `colour_score=0.402–0.417`); recorded 4 final pans (`pan_turn_006_*.mp4`, 15.5–23.6 MB, all 4 visually inspected via contact sheets); stitched `strategic_map_timelapse.mp4` (1.4 MB); `summarize-run` wrote `MATCH_STORY.md` + `match_stats.json`.
+
+### Match mode verifications (1 turn each, Claude Haiku low)
+- **Duel (`video/matches/rome_vs_carthage_duel.json`, `isolate_sides: true`, label `verify_duel_1t`):** Locked war between `rom_rome` and `rom_carthage`, peace & war-lock with everyone else; Turn 1 played cleanly (`rom_rome` 4 valid/0 rej, `rom_carthage` 4 valid/0 rej, both planning directly against each other), map & pan captured, SHA-256 restored.
+- **Partners (`video/matches/rome_and_carthage_partners.json`, `ally_lock: true`, `allies_defend: true`, label `verify_partners_1t`):** Locked trade & no-war between `rom_rome` and `rom_carthage`; Turn 1 played cleanly (`rom_rome` 6 valid/0 rej, `rom_carthage` 6 valid/0 rej), map (`colour_score=0.417`), pan (`26.0 MB`), and timelapse (`1.1 MB`) captured, SHA-256 restored.

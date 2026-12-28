@@ -456,6 +456,19 @@ def _clear_observer_popups(log: list[dict[str, Any]], turn: int) -> list[str]:
                 did = True
         except Exception:
             pass
+        for extra_btn in (
+            "events/button_tick",
+            "events/button_accept",
+            "advice_interface/button_close",
+        ):
+            try:
+                node = ui_actions.dump(extra_btn, depth=0)
+                if node and node.get("visible"):
+                    ui_actions.click(extra_btn)
+                    handled.append(f"btn:{extra_btn}")
+                    did = True
+            except Exception:
+                pass
         try:
             ev = ui_actions.read_event()
             if ev and ev.get("choices"):
@@ -506,6 +519,36 @@ def _clear_observer_popups(log: list[dict[str, Any]], turn: int) -> list[str]:
         print(f"[popups turn {turn}] {handled}", flush=True)
     log.append({"label": f"popups_turn_{turn}", "handled": handled})
     return handled
+
+
+def _find_rome2_hwnd() -> int:
+    user32 = ctypes.windll.user32
+    found: list[int] = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def enum_cb(hwnd, _lparam):
+        if user32.IsWindowVisible(hwnd):
+            buf = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(hwnd, buf, 256)
+            title = buf.value.lower()
+            if "rome" in title and "llm" not in title and "obs" not in title:
+                found.append(int(hwnd))
+        return True
+
+    user32.EnumWindows(enum_cb, 0)
+    return found[0] if found else 0
+
+
+def _post_escape() -> bool:
+    """Non-activating Escape to ROME II (PostMessageW, no focus change) to skip intro flybys or event movies."""
+    hwnd = _find_rome2_hwnd()
+    if not hwnd:
+        return False
+    user32 = ctypes.windll.user32
+    user32.PostMessageW(hwnd, 0x0100, 0x1B, 0)
+    time.sleep(0.08)
+    user32.PostMessageW(hwnd, 0x0101, 0x1B, 0)
+    return True
 
 
 def _map_is_open() -> bool:
@@ -561,6 +604,15 @@ def _capture_strategic_map(
     time.sleep(0.8)
     opened = _open_map()
     if not opened:
+        popups += _clear_observer_popups(log, turn)
+        opened = _open_map()
+    for esc in range(4):
+        if opened:
+            break
+        sent = _post_escape()
+        popups.append(f"escape_{esc}:{'sent' if sent else 'no_window'}")
+        print(f"[capture] T{turn} map blocked (intro flyby/movie); sent Escape #{esc + 1}", flush=True)
+        time.sleep(2.0)
         popups += _clear_observer_popups(log, turn)
         opened = _open_map()
 
@@ -840,7 +892,16 @@ def main() -> int:
 
     # Install bridge with match's mods (vanilla, launcher, or list of packs)
     print(f"[bridge] Installing ROME II bridge (mods={MODS_SPEC})...", flush=True)
-    bridge_install.install(game_root, mods=MODS_SPEC)
+    from bridge import mods as bridge_mods
+    if MODS_SPEC == "vanilla" or not MODS_SPEC:
+        mod_packs = []
+    elif MODS_SPEC == "launcher":
+        mod_packs = bridge_mods.launcher_packs()
+    elif isinstance(MODS_SPEC, list):
+        mod_packs = [Path(p) for p in MODS_SPEC]
+    else:
+        mod_packs = [Path(str(MODS_SPEC))]
+    bridge_install.install(game_root, packs=mod_packs)
 
     def _load_list(name: str) -> list[dict[str, Any]]:
         if not args.resume_checkpoint:

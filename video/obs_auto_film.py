@@ -453,11 +453,31 @@ def cmd_summarize_run(args: argparse.Namespace) -> int:
     for snap in snapshots:
         turn = snap.get("turn")
         watched = snap.get("watched") or {}
+        if not watched:
+            raw_facs = snap.get("factions")
+            target_keys = set(faction_models.keys()) if faction_models else None
+            if isinstance(raw_facs, dict):
+                watched = {
+                    fk: fdata for fk, fdata in raw_facs.items()
+                    if target_keys is None or fk in target_keys
+                }
+            elif isinstance(raw_facs, list):
+                for item in raw_facs:
+                    if not isinstance(item, dict):
+                        continue
+                    fk = item.get("key") or item.get("faction_key")
+                    if fk and (target_keys is None or fk in target_keys):
+                        watched[str(fk)] = item
         row: dict[str, Any] = {"turn": turn, "factions": {}}
         for fk, fdata in watched.items():
             if not isinstance(fdata, dict):
                 continue
-            reg_list = set(fdata.get("regions") or [])
+            raw_regs = fdata.get("regions") or []
+            reg_list = {
+                r if isinstance(r, str) else str(r.get("key") or r.get("region_key"))
+                for r in raw_regs
+                if isinstance(r, (str, dict))
+            }
             reg_count = fdata.get("regions_count", len(reg_list))
             row["factions"][fk] = {
                 "regions_count": reg_count,

@@ -4045,9 +4045,9 @@ local function run_single_action(cm, model, world, action)
         local ty = tonumber(action.y)
         if (not tx or not ty) and type(action.region_key) == "string" and action.region_key ~= "" then
             local reg = world:region_manager():region_by_key(action.region_key)
-            if safe_interface_exists(reg) then
-                local sett = reg:settlement()
-                if safe_interface_exists(sett) then
+            if safe_interface_exists(reg) and type(reg.settlement) == "function" then
+                local ok_s, sett = pcall(reg.settlement, reg)
+                if ok_s and safe_interface_exists(sett) then
                     tx = sett:display_position_x()
                     ty = sett:display_position_y()
                 end
@@ -4066,9 +4066,9 @@ local function run_single_action(cm, model, world, action)
             for _, rkey in ipairs(action.region_waypoints) do
                 if type(rkey) == "string" and rkey ~= "" then
                     local reg = world:region_manager():region_by_key(rkey)
-                    if safe_interface_exists(reg) then
-                        local sett = reg:settlement()
-                        if safe_interface_exists(sett) then
+                    if safe_interface_exists(reg) and type(reg.settlement) == "function" then
+                        local ok_s, sett = pcall(reg.settlement, reg)
+                        if ok_s and safe_interface_exists(sett) then
                             coords[#coords + 1] = {
                                 sett:display_position_x(),
                                 sett:display_position_y(),

@@ -117,8 +117,10 @@ def main() -> int:
         pans = sorted(run.glob(f"pan_turn_{end:03d}*.mp4"))
         for pan in pans:
             stills = []
-            for i, ts in enumerate((1, 5, 10, 15)):
+            for i, ts in enumerate((1, 3.5, 6, 8.5)):
                 st = args.sheets / f"_{pan.stem}_{i}.jpg"
+                if st.exists():
+                    st.unlink()
                 subprocess.run([ff, "-v", "error", "-y", "-ss", str(ts), "-i", str(pan), "-frames:v", "1", "-vf", "scale=640:-1", str(st)], check=False)
                 if st.exists():
                     stills.append(st)
