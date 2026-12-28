@@ -168,7 +168,7 @@ def resolve_orders(
         if 0 < math.dist(start, center) <= _reach(goal, briefing) and start not in zoc:
             rejected.append({"order": order, "reason": "army is already in the rally area"})
             continue
-        if kind == "stage_near_settlement" and goal.get("target_owner") != own_key:
+        if kind == "stage_near_settlement" and goal.get("target_owner") != own_key and terrain is not None:
             tiles = city_approach_tiles(terrain, start, center, (blocked | reserved) - {start})
             if not tiles:
                 rejected.append({"order": order, "reason": (

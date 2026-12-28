@@ -638,7 +638,7 @@ def faction_name(key: str) -> str:
              "att_fact_visigothi": "Visigoths"}
     if key in names:
         return names[key]
-    if config.is_rome2_faction(key):
+    if config.is_rome2_faction(key) and "_" in key:
         key = key.split("_", 1)[1]
     return key.rsplit("_fact_", 1)[-1].replace("_", " ").replace("-", " ").title()
 

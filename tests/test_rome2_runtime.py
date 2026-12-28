@@ -265,7 +265,7 @@ class Rome2OrdersTests(unittest.TestCase):
         join = dict(type="move_army", cqi=1, x=20, y=20, target_region_key="home")
         valid, rejected = executor.validate_orders([join], view)
         self.assertFalse(valid)
-        self.assertIn("already has a field army", rejected[0]["reason"])
+        self.assertIn("already inside home", rejected[0]["reason"])
         guard["in_settlement"] = False
         valid, rejected = executor.validate_orders([join], view)
         self.assertFalse(rejected)
