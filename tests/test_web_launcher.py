@@ -757,6 +757,24 @@ class WebLauncherControllerTests(unittest.TestCase):
              mock.patch.object(overlay_mod, "_process_image_name", return_value="other.exe"):
             self.assertEqual(overlay_mod.find_attila_hwnd(), 0)
 
+    def test_web_app_js_settings_ids_exist_in_index_html(self) -> None:
+        import re
+        web_dir = Path(__file__).resolve().parents[1] / "campaign_data" / "launcher" / "web"
+        html = (web_dir / "index.html").read_text(encoding="utf-8")
+        js = (web_dir / "app.js").read_text(encoding="utf-8")
+        html_ids = set(re.findall(r'id="([^"]+)"', html))
+        for key in (
+            "backup", "interactive", "allow_vanilla", "lock_native_diplomacy",
+            "include_faction_lore", "directed_movement", "fast_policy_diplomacy",
+            "strategic_plan_async", "borderless_attila", "debug_order_reasons",
+            "debug_keep_bridge_results", "construction", "mods",
+        ):
+            self.assertIn(f"set-{key}", html_ids, f"Missing DOM element set-{key} in index.html")
+        # Ensure set-construction is not permanently disabled
+        self.assertNotIn('<select id="set-construction" disabled', html)
+        self.assertIn("set-allow_vanilla", html)
+        self.assertIn("allow_vanilla", js)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -289,9 +289,9 @@ def _own_changes(changes: dict[str, Any]) -> Any:
     return {k: v for k, v in changes.items() if k != "notable_factions"}
 
 
-def build_front_system_prompt() -> str:
+def build_front_system_prompt(*, rome2: bool = False) -> str:
     """The same for every front and turn, so that all calls can share the cached text."""
-    rules = [line for line in early_turn._rule_lines() if not line.startswith(_NOT_FOR_FRONTS)]
+    rules = [line for line in early_turn._rule_lines(rome2=rome2) if not line.startswith(_NOT_FOR_FRONTS)]
     return "\n".join([
         planner.BASE_SYSTEM_ROLE, "",
         "You check the drafted orders of one front just before they are sent. The ruler planned the whole turn a short while "
@@ -305,7 +305,7 @@ def build_front_system_prompt() -> str:
         "should not be sent.",
         "- Drafted orders you do not mention are sent as they are. Orders listed as not possible are dropped: that army does "
         "nothing this turn unless you give it a new order.",
-        "", "Order types:", *early_turn._army_order_examples(),
+        "", "Order types:", *early_turn._army_order_examples(rome2=rome2),
         "", "Rules:", *rules, *planner.DIRECTED_MOVEMENT_RULES.splitlines(),
         "- War: attack only factions in `at_war_with`; an attack on anyone else is refused. `declare_war` only outside `at_war_with`. `break_treaty` cancels a treaty; trade and military access end by "
         "themselves on `declare_war`.",

@@ -21,6 +21,14 @@ HIDDEN_IMPORTS = (
     "campaign_data.launcher.worker",
     "campaign_data.launcher.profiles",
     "campaign_data.launcher.overlay",
+    "campaign_data.launcher.look",
+    "campaign_data.launcher.rome2",
+    "bridge",
+    "bridge.client",
+    "bridge.install",
+    "bridge.mods",
+    "bridge.recruitment",
+    "bridge.ui_actions",
     "ai_agent",
     "ai_agent.proc_utils",
     "ai_agent.model_catalog",
@@ -61,11 +69,12 @@ HIDDEN_IMPORTS = (
     "ai_agent.faction_ai.terrain_map",
     "ai_agent.faction_ai.topology",
     "ai_agent.faction_ai.watch_turns",
+    "game_controler.rome2_paths",
+    "game_controler.launch_rome2",
     "game_controler.start_game_continue.launch_continue",
     "game_controler.end_turn.end_turn",
     "state_writer.install",
     "state_writer.write",
-    "state_writer.native.build",
     "state_reader.read",
     "write",
     "install",
@@ -352,6 +361,9 @@ coll = COLLECT(
     shutil.copy2(REPO_ROOT / "LICENSE", app_out_dir / "LICENSE")
     shutil.copy2(python_home / "LICENSE.txt", app_out_dir / "PYTHON_LICENSE.txt")
     shutil.copy2(REPO_ROOT / "THIRD_PARTY_NOTICES.txt", app_out_dir / "THIRD_PARTY_NOTICES.txt")
+    docs_humans = REPO_ROOT / "docs" / "humans"
+    if docs_humans.is_dir():
+        shutil.copytree(docs_humans, app_out_dir / "docs" / "humans", dirs_exist_ok=True)
     release_dir.mkdir(parents=True, exist_ok=True)
     zip_name = f"ROME_II_LLM_AI_v{args.version}.zip"
     zip_path = release_dir / zip_name

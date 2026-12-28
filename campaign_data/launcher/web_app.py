@@ -2245,7 +2245,7 @@ class WebLauncherController(simple_mode.SimpleModeMixin):
                 elif self._simple() and self.phase == "starting":
                     self.session_error = True
                     self._set_status_unlocked(
-                        f"Could not start. Check that your campaign is loaded in Attila, then try again. ({err_msg[:140]})",
+                        f"Could not start. Check that your campaign is loaded in ROME II, then try again. ({err_msg[:140]})",
                         tone="error",
                     )
                 elif was_sending:

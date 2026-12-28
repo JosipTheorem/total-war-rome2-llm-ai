@@ -16,7 +16,7 @@ from typing import Any
 
 _ID_FIELDS = ("cqi", "key")
 # Stances the engine ends at the faction's next turn start (movement is refilled as well).
-_ENDS_AT_TURN_START = ("DEFAULT", "MUSTER")
+_ENDS_AT_TURN_START = ("DEFAULT", "MUSTER", "UNKNOWN")
 _MARCHES = frozenset({"move_army", "enter_settlement", "attack_settlement", "attack_army", "rally_with", "stage_near_settlement"})
 
 

@@ -351,7 +351,7 @@ def note_unplayed_turns(memory: dict[str, Any], turn: int) -> None:
         return
     missed = f"turn {turn - 1}" if turn - last == 2 else f"turns {last + 1}-{turn - 1}"
     history = [*(memory.get("recent_history") or []),
-               f"Turn {turn - 1}: You gave no orders on {missed}. Attila's own AI ran the faction."]
+               f"Turn {turn - 1}: You gave no orders on {missed}. ROME II's own AI ran the faction."]
     memory["recent_history"] = history[-config.MAX_HISTORY:]
 
 

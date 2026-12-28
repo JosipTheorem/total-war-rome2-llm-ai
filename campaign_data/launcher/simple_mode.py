@@ -45,6 +45,7 @@ CHECK_HELP = {
     "Attila and Steam App ID": "The game folder looks incomplete. Choose the folder that contains Rome2.exe.",
     "Active mod list": "The mod list could not be read. Start ROME II once from its launcher, then press Refresh.",
     "Selected save": "That save is gone. Pick another one.",
+    "ROME II saves": "Open ROME II yourself, load your campaign, then press Start.",
     "ROME II save directory": "Open ROME II yourself, load your campaign, then press Start.",
     "Attila save directory": "Open ROME II yourself, load your campaign, then press Start.",
     "Player2 app": "Start the Player2 app and sign in, then press Refresh.",

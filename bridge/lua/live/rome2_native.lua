@@ -859,12 +859,22 @@ function M.probe_slot(model, slot)
         result.project_cost = tonumber(data:sub(2))
     elseif data then
         local keys = json.array()
+        local costs = {}
+        local has_costs = false
         for key, cost, turns in data:gmatch("([^:,]+):(%d+):(%d+),") do
+            local cost_num = tonumber(cost)
             keys[#keys+1] = key
-            result.options[key] = {create_cost=tonumber(cost), create_time=tonumber(turns)}
+            result.options[key] = {create_cost=cost_num, create_time=tonumber(turns)}
+            if cost_num then
+                costs[key] = cost_num
+                has_costs = true
+            end
         end
         result.probed_buildables = true
         result.buildable_json = json.encode(keys)
+        if has_costs then
+            result.buildable_cost_json = json.encode(costs)
+        end
     end
     return true, result
 end

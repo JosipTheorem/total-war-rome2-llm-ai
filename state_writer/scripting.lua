@@ -1551,6 +1551,13 @@ local function contains_dotdot(s)
 end
 
 local function movement_remaining_percent(character)
+    local nat = _G.STATE_WRITER_NATIVE_MOCK
+    if type(nat) == "table" and type(nat.movement_spent) == "function" then
+        local ok_n, spent_n = pcall(nat.movement_spent, character)
+        if ok_n and type(spent_n) == "number" then
+            return math.max(0, math.min(100, 100 - spent_n))
+        end
+    end
     if type(character.action_points_remaining_percent) ~= "function" then return nil end
     local ok, spent = pcall(character.action_points_remaining_percent, character)
     if ok and type(spent) == "number" then
@@ -2408,9 +2415,16 @@ local function run_single_action(cm, model, world, action)
             else
                 local mp_after = nil
                 local ok_c, ch_obj = pcall(model.character_for_command_queue_index, model, cqi)
-                if ok_c and safe_interface_exists(ch_obj) and type(ch_obj.action_points_remaining_percent) == "function" then
-                    local ok_m, mp = pcall(ch_obj.action_points_remaining_percent, ch_obj)
-                    if ok_m then mp_after = mp end
+                if ok_c and safe_interface_exists(ch_obj) then
+                    local nat = _G.STATE_WRITER_NATIVE_MOCK
+                    if type(nat) == "table" and type(nat.movement_spent) == "function" then
+                        local ok_n, mp_n = pcall(nat.movement_spent, ch_obj)
+                        if ok_n and type(mp_n) == "number" then mp_after = mp_n end
+                    end
+                    if mp_after == nil and type(ch_obj.action_points_remaining_percent) == "function" then
+                        local ok_m, mp = pcall(ch_obj.action_points_remaining_percent, ch_obj)
+                        if ok_m then mp_after = mp end
+                    end
                 end
                 ok_call = true
                 detail = lookup .. " mp=" .. tostring(ch_before.movement_percent) .. "->" .. tostring(mp_after)
@@ -4587,6 +4601,8 @@ local function project_id(info)
 end
 
 function M.snapshot_turn_start_projects(model, world, fkey)
+    local nat = ensure_native()
+    if not nat or type(nat.cancel_construction) ~= "function" then return end
     local ids = {}
     each_slot_project(model, world, fkey, function(rname, idx, _, info)
         ids[rname .. ":" .. idx] = project_id(info)

@@ -122,7 +122,7 @@ def describe_event(record: dict[str, Any]) -> str:
         message = (f"AI rivals changed · destroyed: {', '.join(record.get('lost') or []) or 'none'}"
                    f" · new: {', '.join(record.get('joined') or []) or 'none'}")
     elif event == "ai_unavailable":
-        message = f"{record.get('agent')} unavailable · Attila plays {len(record.get('factions') or [])} faction(s) until {record.get('until')} · {record.get('reason')}"
+        message = f"{record.get('agent')} unavailable · ROME II plays {len(record.get('factions') or [])} faction(s) until {record.get('until')} · {record.get('reason')}"
     elif event == "turn_skipped":
         message = f"Turn skipped · {record.get('faction_key')} · {record.get('reason')}"
     elif event == "ai_available":
@@ -382,7 +382,7 @@ BUILTIN_PROFILES: dict[str, tuple[str, str, tuple[str, str | None, str | None]]]
                        "Pick one of your installed models in Settings if this one is missing.",
                        ("ollama", "qwen3.5:9b", "none")),
     "vanilla-player2": ("Vanilla · Player2 (free account)",
-                        "Vanilla ATTILA · your free Player2 account "
+                        "Vanilla ROME II · your free Player2 account "
                         "(the Player2 app must be running and signed in).",
                         ("player2", None, None)),
 }

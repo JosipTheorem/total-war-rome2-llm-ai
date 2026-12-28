@@ -183,7 +183,7 @@ class FailedModelCallTests(unittest.TestCase):
         self.assertEqual(memory["recent_history"], [])
         mem.note_unplayed_turns(memory, 15)
         self.assertEqual(memory["recent_history"], [
-            "Turn 14: You gave no orders on turns 11-14. Attila's own AI ran the faction."
+            "Turn 14: You gave no orders on turns 11-14. ROME II's own AI ran the faction."
         ])
 
 

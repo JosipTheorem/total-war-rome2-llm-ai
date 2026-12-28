@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any
 
 SYSTEM_PROMPT = (
-    "You are a strategy AI for a faction in the game Total War: ATTILA. "
+    "You are a strategy AI for a faction in the game Total War: ROME II. "
     "Follow the user's instructions exactly. Reply with only one valid JSON object."
 )
 DEFAULT_PORT = 4315

@@ -774,6 +774,7 @@ def build_governor_prompt(
         include_large_treasury=include_large_treasury,
         include_homeless_crisis=include_homeless_crisis,
         include_redevelop_military=include_redevelop_military,
+        rome2=config.is_rome2_faction(str((gov_briefing.get("our_faction") or {}).get("key") or "")),
         native_construction=native_construction,
     )
     if gov_briefing.get("directed_movement"):
@@ -922,6 +923,7 @@ def build_emperor_prompt(
         include_large_treasury=has_large_treasury_warning(briefing),
         include_homeless_crisis=has_homeless_survival_crisis(briefing),
         include_redevelop_military=has_redevelop_military_hint(briefing),
+        rome2=config.is_rome2_faction(str((briefing.get("our_faction") or {}).get("key") or "")),
         native_construction=bool(briefing.get("native_construction")),
     )
     if briefing.get("directed_movement"):

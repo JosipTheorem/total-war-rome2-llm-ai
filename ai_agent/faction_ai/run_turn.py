@@ -675,7 +675,8 @@ def check_fronts(
     if not session.is_alive:
         raise RuntimeError("the drafting session is closed")
     helpers = [h for h in session.helpers if h.is_alive]
-    helpers += start_front_agents(session, len(todo) - len(helpers))
+    helpers += start_front_agents(session, len(todo) - len(helpers),
+                                  rome2=config.is_rome2_faction(str((briefing.get("our_faction") or {}).get("key") or "")))
     session.helpers = helpers
     if not session.is_alive:  # closed while the helpers started: nobody else would close them
         session.close()
@@ -744,15 +745,19 @@ def front_followup(checked: dict[str, Any], delta: dict[str, Any], session: Turn
     }
 
 
-def start_front_agents(session: TurnSession, count: int) -> list[TurnSession]:
+def start_front_agents(session: TurnSession, count: int, *, rome2: bool | None = None) -> list[TurnSession]:
     """Sessions with the short front rules. Starting the app costs time but no tokens."""
+    if rome2 is None:
+        rome2 = bool(getattr(session, "_rome2", False))
+    else:
+        session._rome2 = bool(rome2)
     limit = config.FRONT_AGENT_TIMEOUT_S
     if session.draft_seconds is not None:
         limit = min(limit, max(config.FRONT_AGENT_MIN_TIMEOUT_S, session.draft_seconds))
     timeout = min(session.timeout, config.provider_timeout(session.agent, limit))
     agents = [TurnSession(
         agent=session.agent, model=session.model, thinking=session.thinking, timeout=timeout, steps_budget=1,
-        system_prompt=front_checks.build_front_system_prompt(),
+        system_prompt=front_checks.build_front_system_prompt(rome2=rome2),
     ) for _ in range(max(0, count))]
     for agent in agents:
         agent.prestart()
@@ -840,7 +845,7 @@ def draft_turn(
         faction_key,
         include_faction_lore=include_faction_lore,
         game_root=game_root,
-        campaign_folder=str(state.get("campaign_name") or "main_attila"),
+        campaign_folder=str(state.get("campaign_name") or "main_rome"),
     )
     memory, briefing, prompt_briefing = _draft_view(
         faction_key=faction_key, memory_file=memory_file, state=state, prepared_peer=prepared_peer,
@@ -980,7 +985,7 @@ def draft_turn(
                 answers_log.append(log)
                 unsent = {"diplomatic_messages": new_letters}
         if session.uses_native_session:
-            session.helpers = start_front_agents(session, front_checks.MAX_AGENTS)
+            session.helpers = start_front_agents(session, front_checks.MAX_AGENTS, rome2=config.is_rome2_faction(faction_key))
     except Exception:
         session.close()
         raise

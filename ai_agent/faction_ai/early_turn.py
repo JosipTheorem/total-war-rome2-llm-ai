@@ -33,13 +33,13 @@ _FACTION_ECONOMY = (
 )
 
 
-def _rule_lines() -> list[str]:
-    text = planner.RESPONSE_FORMAT_INSTRUCTIONS
+def _rule_lines(*, rome2: bool = False) -> list[str]:
+    text = planner._order_schema_text(rome2=True) if rome2 else planner.RESPONSE_FORMAT_INSTRUCTIONS
     return [line for line in text[text.index("\nRules:"):].splitlines() if line.startswith("- ")]
 
 
-def _army_order_examples() -> list[str]:
-    text = planner.RESPONSE_FORMAT_INSTRUCTIONS
+def _army_order_examples(*, rome2: bool = False) -> list[str]:
+    text = planner._order_schema_text(rome2=True) if rome2 else planner.RESPONSE_FORMAT_INSTRUCTIONS
     rows = [line.strip().rstrip(",") for line in text.splitlines() if line.strip().startswith('{"type":')]
     return [row for row in rows if json.loads(row)["type"] not in ECONOMY_ORDERS]
 

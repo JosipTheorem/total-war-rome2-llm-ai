@@ -1886,7 +1886,8 @@
       "fast_policy_diplomacy", "strategic_plan_async", "borderless_attila",
       "debug_order_reasons", "debug_keep_bridge_results",
     ]) {
-      $(`set-${k}`).addEventListener("change", async (e) => {
+      const el = $(`set-${k}`);
+      if (el) el.addEventListener("change", async (e) => {
         const res = await api().update_settings({ [k]: e.target.checked });
         if (res.ok && res.state) applyState(res.state);
       });
