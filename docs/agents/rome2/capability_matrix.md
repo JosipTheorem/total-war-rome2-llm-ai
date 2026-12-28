@@ -51,6 +51,7 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Recruitment and raising | Per-unit billing and same-site retry guard added. Live interruption and failed replacement need verification |
 | Augustus attacks | Egypt 62 took Ammonium and Augila. Antony 20 approached Galatia 415, no engagement verified |
 | DEI | pass | Haiku rivals T1 to T20 over several sessions: recruitment, 16 buildings, an assault on Tyros (lost), diplomacy, stances, native raise and cap. DEI charges recruits to the region population by itself (525 men for 3 units) |
+| v0.2.0 parity & package | pass | Full ATTILA parity (Simple mode, auto rivals, `PLAN_AHEAD="early"`, compact prompts, `settle.py`, usage-limit fallback, Player2, 5 archetypes). Packaged v0.2.0 verified live with 3 automatic rivals each: Grand Campaign (3 turns, Haiku low), Gaul (2 turns, Luna low), Augustus (2 turns, Haiku low), DEI (2 turns, Luna low). Player2 & simulated usage-limit fallback verified live. See `attila_parity.md` and `experiment-log.md` (2026-12-28) |
 | v0.1.5 package | pass | Augustus, DEI and Rome with three rivals each. Runs and numbers in the experiment log |
 | v0.1.4 package | Pass. Three rivals each: Gaul 18 releases, Augustus 12 and 10 after a reload, DEI 15, all ok with nothing pending. Two Augustus tries and one DEI try stopped on player windows the test observer could not handle |
 | v0.1.3 package | Pass. Two rivals held and released over two turns, save and reload equal in ownership, rosters, treasuries and court ID |

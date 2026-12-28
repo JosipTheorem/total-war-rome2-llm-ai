@@ -1,7 +1,10 @@
 # FAQ & Quick Fixes
 
 ### Do I need to pay for API keys?
-**No.** The mod uses your existing **Antigravity (`agy`)**, **Codex (`codex`)**, or **Claude Code (`claude`)** login on your PC — or completely free local models through **Ollama**.
+**No.** The mod uses your existing **Antigravity (`agy`)**, **Codex (`codex`)**, or **Claude Code (`claude`)** login on your PC, **Player2** (free account with daily credits), or completely free local models through **Ollama**.
+
+### What happens if I hit my AI plan's usage limit?
+The launcher shows a clear notice ("ROME II plays your rivals for now") with the reset time, hands those factions safely to ROME II's native AI so your campaign continues without hanging, and resumes LLM control automatically once the limit resets.
 
 ### How do I use local models (Ollama)?
 1. Install **Ollama** from ollama.com, start it, and download a model, e.g. `ollama pull qwen3.5:9b`.
@@ -20,10 +23,9 @@ Keep protection enabled. A reputation warning can occur with a new unsigned down
 The native helper runs in ROME II and checks the engine version before enabling hooks. Source code is included in the separate source download.
 
 ### Turns feel slow — how do I make them faster?
-- Watch **1–5 key neighbors** instead of dozens of factions.
-- Use a fast model with **`low`** thinking (`gemini-4-hydrogen-low` or `gpt-5.4-mini`) for turn execution.
-- Keep **Auto-answer simple offers** and **Plan strategy during my turn** **ON** in Settings.
-- **Pre-plan while others play** shortens waits but usually costs extra tokens (the draft rarely matches the final turn), so it is off by default.
+- Watch **1–5 key neighbors** instead of dozens of factions (Simple mode defaults to the 3 biggest nearby rivals).
+- Use a fast model with **`low`** thinking (`gemini-helium-low`, `gpt-6-luna`, or `haiku`) for turn execution.
+- Background early planning, compact prompts, and dynamic settle checks are ON by default. Keep **Auto-answer simple offers** and **Plan strategy during my turn** **ON** in Settings.
 
 ### The `F9` overlay won't appear on top of ROME II
 Exclusive fullscreen hides desktop overlays:

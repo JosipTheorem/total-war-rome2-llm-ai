@@ -9,6 +9,7 @@ Give rival factions in **Total War: ROME II** AI rulers, and talk to them in gam
 1. **Windows 10 / 11** and the **Steam copy of *Total War: ROME II***
 2. **One AI app already signed in on your PC:**
    - **Antigravity (`agy`)**, **Codex (`codex`)** or **Claude Code (`claude`)**. They use your existing subscription. No API key is needed.
+   - **Player2** desktop app (free account with daily credits).
    - **or Ollama** with a downloaded model (free, runs on your own GPU, see the FAQ)
 
 ---
@@ -22,6 +23,8 @@ Give rival factions in **Total War: ROME II** AI rulers, and talk to them in gam
 ---
 
 ## How to Play
+
+The launcher opens in **Simple** mode: pick your **AI app**, how many rivals you want (3 biggest nearby by default, or click **I choose…**), and their personality style (**Mixed** of the 5 built-in styles by default), then click the big button. Switch to **Advanced** (top right) for custom faction rosters, per-faction models/personalities, saved profiles, prompt editor, and all tuning settings.
 
 ### Option A: Launch from the app
 1. Pick your **Save**, or one of the new campaigns.

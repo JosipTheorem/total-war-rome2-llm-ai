@@ -1232,3 +1232,30 @@ No game art is used. Cinzel is bundled under the SIL Open Font License.
   reported Cinzel loaded. The packaged app and uninstaller opened and closed
   with exit code 0. test_launcher 60, test_web_launcher 16, test_rome2_runtime 25 OK.
 - Not checked: the new look during a live campaign. Bridge code did not change.
+
+
+## 2026-12-28 — ATTILA Parity Port & v0.2.0 Release Verification
+
+Ported all post-fork ATTILA features into ROME II (preserving all ROME II fixes, native bridge, mod support, fresh campaign launch, and ROME II visual theme):
+- **Engine & bridge:** `state_reader` attitude cache (`known_attitudes`), safe `rebels` export, `read.py` Windows lock fix; `state_writer` `cancel_cai_downgrades`, 10 ms `CHARACTER_POLL_GAP_SECONDS` poll throttle, `buildable_cost_by_slot`, `drop_prepared_from_last_result` in `write.py`.
+- **AI clients, Player2 & usage limits:** `ai_agent/player2_agent/`, `ai_agent/usage_limits.py`, `model_catalog.py` (`discover_player2`, `newest_medium`), WinGet/Microsoft Store CLI discovery (`agy`, `claude`, `codex`), `--native-ai-fallback` with clear launcher pause notices.
+- **Faster End Turns & AI brain:** `PLAN_AHEAD = "early"` (`plan_ahead.py`, `early_turn.py`, `change_filter.py`, `front_checks.py`, `draft_timing.py`), 3-turn `rolling_session.py`, compact prompt format (`prompt_format.py`), dynamic `settle.py` polling, `unfinished_orders.py`, `later_orders`, attack-after-march packet splitting, updated `memory.py` & `combat.py`, and all 5 built-in personality archetypes.
+- **Launcher:** Simple mode (`simple_mode.py`, Simple/Advanced switch, rival picker), automatic rivals (`auto_rivals`, `biggest_nearby`, per-campaign `campaign_slots.json` roster), `allow_vanilla` / `lock_native_diplomacy` / `btn-refresh-all` controls, and `build_release.py` v0.2.0 (`ROME_II_LLM_AI_v0.2.0.zip`, 29.13 MB).
+
+### Live test results (isolated `ROME2_AI_DATA_DIR`, disposable saves, SHA-256 baseline verified 8/8 unchanged after restore)
+
+1. **Source live parity test 1 (`Arverni_test.save`, Grand Campaign):**
+   - 3 rivals over 3 turns (`rom_aedui` Codex `gpt-6-luna` low / `relentless_warlord`, `rom_sequani` Claude `haiku` low / `grand_diplomat`, `rom_carnutes` Codex `gpt-6-luna` low / `iron_bastion`) with `PLAN_AHEAD="early"`, compact prompts, and `settle.py`:
+     - End Turn 1: **17.4s** (10 valid orders, 0 rejected)
+     - End Turn 2: **20.2s** (9 valid orders, 0 rejected; `early_turn` caught an impossible `raise_army` at turn start)
+     - End Turn 3: **18.2s** (16 valid orders, 0 rejected; captured AI offer forwarded into briefing)
+     - Readback after Turn 3 (`turn=4`): all 3 rivals had `mem_history=3`, updated treasuries and forces (`rom_aedui`: 2264g/2 forces, `rom_sequani`: 1662g/2 forces, `rom_carnutes`: 2857g/3 forces).
+   - **Player2 live turn (Turn 5, `rom_aedui`):** `player2_session` completed Turn 5 -> Turn 6 cleanly (`valid=7, rejected=0`, 6 units queued + trade deal).
+2. **Source live parity test 2A (simulated usage-limit native AI fallback, `Arverni_test.save`):**
+   - `rom_aedui` (Codex `gpt-6-luna` low) played Turn 1 cleanly (`valid=3, rejected=0`).
+   - `rom_sequani` (Claude `haiku` low) raised a simulated `ModelUnavailableError("claude error: You've hit your 5-hour limit · resets 11:59pm")`. `watch_turns` parsed the reset time (`29 Dec 00:00`), ran fail-safe cleanup (`unlock=rom_sequani, disable_end_turn=false, force_end_turn=True`), handed `rom_sequani` over to ROME II's native AI, and Turn 1 -> Turn 2 completed cleanly.
+3. **Packaged `v0.2.0` (`dist\ROME II LLM AI\ROME II LLM AI.exe --worker`, Simple mode + 3 automatic rivals):**
+   - **Grand Campaign (`Arverni_test.save`, Claude Haiku low, 3 turns):** auto-rivals `['rom_massilia', 'rom_vivisci', 'rom_aedui']`; End Turns **33.0s**, **39.4s**, **52.9s** (Turn 1 -> Turn 4, clean stop/release).
+   - **Caesar in Gaul (`New - Caesar in Gaul (Rome)`, Codex `gpt-6-luna` low, 2 turns):** auto-rivals `['gaul_helvetii', 'gaul_aedui', 'gaul_allobroges']`; End Turns **29.9s**, **25.3s** (Turn 1 -> Turn 3, clean stop/release).
+   - **Imperator Augustus (`New - Imperator Augustus (Octavian)`, Claude Haiku low, 2 turns):** auto-rivals `['emp_antony', 'emp_lepidus', 'emp_pompey']`; End Turns **53.2s**, **53.9s** (Turn 1 -> Turn 3, clean stop/release).
+   - **Divide et Impera (`New - Grand Campaign (Rome)` + 3 DEI packs, Codex `gpt-6-luna` low, 2 turns):** auto-rivals `['rom_carthage', 'rom_epirus', 'rom_etruscan']`; End Turns **70.9s**, **65.8s** (Turn 1 -> Turn 3, live court-to-court peace refusal `rom_carthage -> rom_epirus`, 18 units queued across turns, clean stop/release).

@@ -4,12 +4,14 @@ Quick tour of the launcher, in-game **`F9` Diplomacy Overlay**, and key settings
 
 ---
 
-## The 4 Tabs
+## Simple Mode & The 4 Tabs
 
-- **Play:** Pick a save (or **Scan Running Game**), add **1–5 rival factions**, customize their AI/personality, and hit **Play** or **Attach**.
-- **Prompts:** Edit how any faction behaves, or write your own custom personalities.
-- **Campaign Feed:** Live log of what AI rulers decided each turn (armies, buildings, war, diplomacy).
-- **Diplomacy Chat:** Message any AI ruler directly — send peace offers, alliances, trade requests, threats, or roleplay.
+- **Simple mode (default):** Pick your AI app, rival count (automatically selects the biggest factions near you and replaces eliminated ones), or click **I choose…** to pick exact factions, plus a personality style (**Mixed**, **Conquerors**, **Tricksters**, **Bastions**, **Diplomats**, **Warlords**).
+- **Advanced mode (top right):** Full controls across 4 tabs:
+  - **Play:** Pick a save or new campaign (or **Scan Running Game**), add **1–5 rival factions**, customize their AI/personality, and hit **Play** or **Attach**.
+  - **Prompts:** Edit any of the 5 built-in personalities, or write your own custom prompts.
+  - **Campaign Feed:** Live log of what AI rulers decided each turn (armies, buildings, war, diplomacy).
+  - **Diplomacy Chat:** Message any AI ruler directly — send peace offers, alliances, trade requests, threats, or roleplay.
 
 ---
 
@@ -30,13 +32,13 @@ Hover any **ⓘ** in Settings for a one-line explanation. The defaults are good 
 
 | Setting | What It Does | Default |
 |---|---|---|
-| **Default AI for factions** (AI app, Model, Thinking) | Speed vs. smartness. Fast models + `low` thinking keep turns quick. `ollama` runs free local models (pick an installed model; thinking `none` is fastest). | `agy` · `gemini-4-hydrogen-low` · `low` |
+| **Default AI for factions** (AI app, Model, Thinking) | Speed vs. smartness. Fast models + `low` thinking keep turns quick. `player2` uses the Player2 app's selected model; `ollama` runs free local models (thinking `none` is fastest). | `agy` · `gemini-helium-low` · `low` |
 | **Ollama context** | Ollama only: how many tokens the local model reads at once (fixed, so the model is not reloaded between turns). 32K fits every measured turn prompt; 64K/128K need more VRAM. | 32K |
 | **Strategic plan** + **Plan strategy during my turn** | A deeper big-picture plan every few turns, computed while *you* play. | `Every 3 turns` · ON |
 | **Large empires** | `auto`: one AI runs everything, from 12 regions it switches to `hybrid` (AI runs border/crisis provinces, ROME II the calm interior). `council` runs an Emperor + governors and uses **many** more tokens — only when picked explicitly. | `auto` |
 | **Construction** | `llm`: the AI chooses buildings, repairs and demolitions. `native`: the game's own AI keeps building in the LLM factions' cities; the LLM skips construction and runs armies, recruitment, wars and diplomacy (smaller prompts). Works with every Large empires mode. | `llm` |
-| **Turn planning** | `current`: each faction plans live on its own turn. `building_shortlist`: fewer building options in the prompt. `split_turn`: the next faction prepares a short draft while another plays. | `current` |
-| **Pre-plan while others play** | Fully pre-plans the next faction's turn. Shorter waits, but usually extra tokens. | OFF |
+| **Background planning** | Enabled by default: AI factions draft their turns in the background (starting while you play) and adjust changed fronts in parallel when their turn arrives, cutting End Turn wait times significantly. | ON (`early`) |
+| **Usage-limit fallback** | If an AI provider hits its quota or usage limit, the launcher shows a clear pause notice and ROME II's own AI plays those factions safely until the limit resets. | ON |
 | **Auto-answer simple offers** | Free trade / non-aggression / access offers answered by rules, without calling the AI. | ON |
 | **Game mods** | `vanilla`: only the AI bridge. `launcher`: the mods enabled in the ROME II launcher. Click **Fix / Install Bridge** after a change. | `vanilla` |
 | **Back up the save first** | Up to 5 rolling backups before launching. | ON |

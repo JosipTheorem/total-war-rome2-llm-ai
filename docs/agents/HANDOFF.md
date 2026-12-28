@@ -44,6 +44,18 @@ invent results; verify by readback and log real outcomes.
    (`bridge/ui_tool.py`, `bridge/ui_actions.py`) with verified flows for recruitment, research, events, AI
    offers to the player, pre-battle autoresolve and battle results (human faction UI only).
 
+## Resume here (December 28 — v0.2.0 ATTILA Parity Complete)
+
+Full ATTILA parity has been ported to ROME II and live-verified (release `v0.2.0`, `ROME_II_LLM_AI_v0.2.0.zip`).
+See `docs/agents/rome2/attila_parity.md` and the December 28 section of `docs/agents/experiment-log.md`.
+
+**Verified on December 28 (v0.2.0):**
+- Faster End Turns (`PLAN_AHEAD = "early"`, `draft_timing.py`, `early_turn.py`, `change_filter.py`, `front_checks.py`, `prompt_format.py`, `settle.py`, `unfinished_orders.py`, `later_orders`, `drop_prepared_from_last_result`), 10 ms character-event poll throttling, `state_reader` attitude cache & `rebels` safe export.
+- Simple mode (`simple_mode.py`, rival picker), automatic rivals (`auto_rivals`, `biggest_nearby`, per-campaign `campaign_slots.json`), and all 5 built-in personality archetypes.
+- Player2 (`ai_agent/player2_agent/`) verified live on ROME II (`rom_aedui` Turn 5, 7 valid orders, 0 rejected).
+- Usage-limit detection (`ai_agent/usage_limits.py`) and `--native-ai-fallback` verified live via simulated Claude 5-hour limit (`rom_sequani` cleanly unlocked and handed to ROME II's native AI while other rivals kept playing).
+- Packaged `v0.2.0` (`ROME II LLM AI.exe --worker`) verified live with 3 automatic rivals each across Grand Campaign (3 turns, Haiku low), Caesar in Gaul (2 turns, Luna low), Imperator Augustus (2 turns, Haiku low), and Divide et Impera (2 turns, Luna low).
+
 ## Resume here (December 24)
 
 Read the December 24 sections of experiment-log.md and the matrix first.
