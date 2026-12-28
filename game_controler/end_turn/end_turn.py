@@ -22,7 +22,6 @@ app_paths.ensure_runtime_sys_paths()
 REPO_ROOT = app_paths.bundle_root()
 STATE_READER_DIR = app_paths.state_reader_dir()
 STATE_WRITER_DIR = app_paths.state_writer_dir()
-START_GAME_DIR = REPO_ROOT / "game_controler" / "start_game_continue"
 
 import write as sw_write  # noqa: E402
 from launch_continue import (  # noqa: E402
@@ -154,10 +153,12 @@ def _execute_ui_action_with_fallback(
     rv = act0.get("return_value")
     if (
         still_open_fn is not None
-        and res.get("status") == "executed"
-        and act0.get("ok")
         and isinstance(rv, dict)
         and isinstance(rv.get("pos"), dict)
+        and (
+            (res.get("status") == "executed" and act0.get("ok"))
+            or (rv.get("clicked") is False)
+        )
     ):
         cx, cy = rv["pos"].get("cx"), rv["pos"].get("cy")
         root_w, root_h = rv["pos"].get("root_w"), rv["pos"].get("root_h")

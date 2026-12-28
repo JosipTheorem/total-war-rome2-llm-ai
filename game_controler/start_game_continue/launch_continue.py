@@ -106,10 +106,6 @@ def detect_game_root() -> Path:
 DEFAULT_GAME_ROOT = detect_game_root()
 EXPECTED_STEAM_APPID = "325610"
 
-_WORKING_DIR_RE = re.compile(r'^\s*add_working_directory\s+"([^"]+)";\s*$')
-_MOD_PACK_RE = re.compile(r'^\s*mod\s+"([^"]+)";\s*$')
-
-
 def default_save_dir() -> Path:
     appdata = os.environ.get("APPDATA")
     base = Path(appdata) if appdata else Path.home() / "AppData" / "Roaming"
@@ -459,7 +455,6 @@ def read_campaign_state(
                 st = state_path.stat()
                 sig = (st.st_mtime_ns, st.st_size)
                 if sig != last_sig:
-                    last_sig = sig
                     with state_path.open("rb") as fh:
                         head = fh.read(512).decode("utf-8", errors="ignore")
                     matched = any(m in head for m in markers)
@@ -471,6 +466,7 @@ def read_campaign_state(
                         if raw is None:
                             raw = state_path.read_text(encoding="utf-8")
                         return json.loads(raw)
+                    last_sig = sig  # only after a successful read: Windows can lock the file for a moment
             except (OSError, json.JSONDecodeError):
                 last_sig = None  # busy file: look again even if it does not change
         time.sleep(poll_interval_s)

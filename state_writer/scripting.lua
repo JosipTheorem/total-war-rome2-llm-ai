@@ -367,6 +367,7 @@ local M = {
     last_result = nil,
     locked_offer_factions = {},
     turn_start_armies = {},
+    turn_start_projects = {},
 }
 
 local function log_msg(msg)
@@ -937,7 +938,13 @@ local function click_ui_component(target_btn, target_snap, label, root)
     elseif not ok_c then
         return false, label .. " " .. click_method .. " error: " .. tostring(ret_c), nil
     elseif ret_c == false then
-        return false, label .. " " .. click_method .. " returned false", nil
+        return false, label .. " " .. click_method .. " returned false", {
+            clicked = false,
+            method = click_method,
+            button = target_snap,
+            pos = pos_info,
+            ret = ret_c,
+        }
     end
     return true, label .. ": clicked " .. tostring(target_snap and target_snap.id) .. " via " .. click_method, {
         clicked = true,
@@ -1645,7 +1652,10 @@ local function run_single_action(cm, model, world, action)
                     end
                 end
             end
-            if type(target_lookup) ~= "string" or target_lookup == "" then
+            if resolved_target_owner and resolved_target_owner == ch_before.faction then
+                -- Two armies had the same target and the first one took it: never attack our own army inside.
+                detail = "target already belongs to this faction: " .. tostring(action.target_region_key)
+            elseif type(target_lookup) ~= "string" or target_lookup == "" then
                 local native_attack_done = false
                 local nat = ensure_native()
                 if type(action.target_region_key) == "string" and action.target_region_key ~= ""
@@ -1821,6 +1831,7 @@ local function run_single_action(cm, model, world, action)
             detail = ok_mf and (action.faction_key .. " ret=" .. tostring(ret)) or ("cm:" .. action.type .. " error: " .. tostring(ret))
             res.return_value = ret
             if ok_call and action.type == "disable_movement_for_faction" and type(world.faction_by_key) == "function" then
+                pcall(M.snapshot_turn_start_projects, model, world, action.faction_key)
                 local ok_f, fac_obj = pcall(world.faction_by_key, world, action.faction_key)
                 if ok_f and safe_interface_exists(fac_obj) and type(fac_obj.military_force_list) == "function" then
                     local ok_ml, mlist = pcall(fac_obj.military_force_list, fac_obj)
@@ -2838,8 +2849,8 @@ local function run_single_action(cm, model, world, action)
                     else
                         local c_ok, c_msg, c_ret = click_ui_component(target_btn, target_snap, panel_name, root)
                         ok_call = c_ok
-                        if c_ok and type(c_ret) == "table" then
-                            detail = c_msg .. " (" .. choice .. ")"
+                        if type(c_ret) == "table" then
+                            detail = c_ok and (c_msg .. " (" .. choice .. ")") or c_msg
                             c_ret.panel = panel_name
                             c_ret.container = matched_container
                             c_ret.choice = choice
@@ -2958,19 +2969,66 @@ local function run_single_action(cm, model, world, action)
                         detail = "appoint_new_general visible but no clickable confirm button found; tree=" .. describe_visible_tree(ang_comp, ui_ctor, nil, 4)
                     end
                 else
-                    local req_rows = collect_required_event_rows(root, ui_ctor)
-                    if #req_rows > 0 then
-                        local row = req_rows[1]
-                        local c_ok, c_msg, c_ret = click_ui_component(row.comp, row.snap, "events_dropdown", root)
-                        ok_call = c_ok
-                        detail = c_msg .. " (opened_required_event)"
-                        if c_ok and type(c_ret) == "table" then
-                            c_ret.panel = "events_dropdown"
-                            c_ret.opened_required_event = true
-                            res.return_value = c_ret
+                    local pope_comp = find_ui_component(root, "pope_conclave_holder")
+                    local pope_snap = read_component_snapshot(pope_comp)
+                    local handled_pope = false
+                    if pope_comp and pope_snap.found and pope_snap.visible == true then
+                        local pbtn, psnap = find_visible_clickable_in_tree(
+                            pope_comp,
+                            ui_ctor,
+                            { "button_vote", "button_confirm", "button_ok", "button_tick", "button_accept", "button_close", "choice_button" },
+                            nil,
+                            6
+                        )
+                        if pbtn and psnap then
+                            local c_ok, c_msg, c_ret = click_ui_component(pbtn, psnap, "pope_conclave_holder", root)
+                            ok_call = c_ok
+                            detail = c_msg .. " (pope_conclave_holder:" .. tostring(psnap.id) .. ")"
+                            if c_ok and type(c_ret) == "table" then
+                                c_ret.panel = "pope_conclave_holder"
+                                c_ret.opened_required_event = true
+                                res.return_value = c_ret
+                            end
+                            handled_pope = c_ok
                         end
-                    else
-                        detail = "no open event_dilemma, appoint_new_general, or pending requires_response event row"
+                    end
+                    if not handled_pope then
+                        local req_rows = collect_required_event_rows(root, ui_ctor)
+                        if #req_rows > 0 then
+                            local row = req_rows[1]
+                            local c_ok, c_msg, c_ret = click_ui_component(row.comp, row.snap, "events_dropdown", root)
+                            if not c_ok then
+                                -- Try clicking the first interactive child inside the required event row
+                                local rbtn, rsnap = find_visible_clickable_in_tree(
+                                    row.comp,
+                                    ui_ctor,
+                                    { "button", "icon", "button_open", "button_ok", "choice_button", "event_button" },
+                                    nil,
+                                    4
+                                )
+                                if rbtn and rsnap then
+                                    c_ok, c_msg, c_ret = click_ui_component(rbtn, rsnap, "events_dropdown_child", root)
+                                end
+                            end
+                            ok_call = c_ok
+                            local extra = ""
+                            if not c_ok then
+                                extra = "; row_tree=" .. describe_visible_tree(row.comp, ui_ctor, nil, 3)
+                                if pope_comp and pope_snap.found and pope_snap.visible == true then
+                                    extra = extra .. "; pope_tree=" .. describe_visible_tree(pope_comp, ui_ctor, nil, 4)
+                                end
+                            end
+                            detail = c_msg .. " (opened_required_event)" .. extra
+                            if c_ok and type(c_ret) == "table" then
+                                c_ret.panel = "events_dropdown"
+                                c_ret.opened_required_event = true
+                                res.return_value = c_ret
+                            end
+                        else
+                            local ptree = (pope_comp and pope_snap.found and pope_snap.visible == true)
+                                and ("; pope_tree=" .. describe_visible_tree(pope_comp, ui_ctor, nil, 4)) or ""
+                            detail = "no open event_dilemma, appoint_new_general, or pending requires_response event row" .. ptree
+                        end
                     end
                 end
             end
@@ -4326,6 +4384,7 @@ local function collect_faction_prep_data(cm, model, world, target_fk, prep)
     local constructing_slots = {}
     local unbuilt_locked_slots = {}
     local buildable_by_slot = {}
+    local buildable_cost_by_slot = {}
     local buildable_meta = {}
     local has_recruit = false
     local has_siege_cqi = false
@@ -4379,6 +4438,12 @@ local function collect_faction_prep_data(cm, model, world, target_fk, prep)
                                                 if ok_bj and type(blist) == "table" then
                                                     buildable_by_slot[skey] = blist
                                                     has_buildables = true
+                                                    if type(n_info.buildable_cost_json) == "string" then
+                                                        local ok_bc, costs = pcall(json.decode, n_info.buildable_cost_json)
+                                                        if ok_bc and type(costs) == "table" and next(costs) ~= nil then
+                                                            buildable_cost_by_slot[skey] = costs
+                                                        end
+                                                    end
                                                     if n_info.options then
                                                         for key, meta in pairs(n_info.options) do
                                                             buildable_meta[key] = meta
@@ -4494,8 +4559,73 @@ local function collect_faction_prep_data(cm, model, world, target_fk, prep)
     if has_constructing then p.constructing_slots = constructing_slots end
     if has_locked_slots then p.unbuilt_locked_slots = unbuilt_locked_slots end
     if has_buildables then p.buildable_by_slot = buildable_by_slot end
+    if next(buildable_cost_by_slot) ~= nil then p.buildable_cost_by_slot = buildable_cost_by_slot end
     if has_buildable_meta then p.buildable_meta = buildable_meta end
     return p
+end
+
+-- Call fn(region_name, slot_index, slot, probe_info) for every slot of the faction that is being worked on.
+local function each_slot_project(model, world, fkey, fn)
+    local nat = ensure_native()
+    if not nat or type(nat.probe_slot) ~= "function" then return end
+    local rlist = world:faction_by_key(fkey):region_list()
+    for i = 0, rlist:num_items() - 1 do
+        local region = rlist:item_at(i)
+        local slots = region:slot_list()
+        for j = 0, slots:num_items() - 1 do
+            local slot = slots:item_at(j)
+            local ok_p, ok, info = pcall(nat.probe_slot, model, slot)
+            if ok_p and ok == true and type(info) == "table" and info.project_kind then
+                fn(region:name(), j, slot, info)
+            end
+        end
+    end
+end
+
+local function project_id(info)
+    return tostring(info.project_ptr) .. "|" .. info.project_kind .. "|" .. tostring(info.project_key)
+end
+
+function M.snapshot_turn_start_projects(model, world, fkey)
+    local ids = {}
+    each_slot_project(model, world, fkey, function(rname, idx, _, info)
+        ids[rname .. ":" .. idx] = project_id(info)
+    end)
+    M.turn_start_projects[fkey] = { turn = model:turn_number(), ids = ids }
+end
+
+local function building_level(key)  -- Dawnless Days keys can end in a word: rom_gon_military_cavalry_3_major
+    return tonumber(string.match(key, "_(%d+)$") or string.match(key, "_(%d+)_%a+$"))
+end
+
+-- Attila's own AI plays before the LLM and likes to dismantle buildings or swap them for others of the same or a
+-- lower level, also ones the LLM just paid for. Cancel (with refund) such work it ordered this turn. Its upgrades,
+-- new buildings and repairs stay, and so does work that was already running when the turn started.
+local function cancel_cai_downgrades(model, world, fkey)
+    local start = M.turn_start_projects[fkey]
+    M.turn_start_projects[fkey] = nil
+    local nat = ensure_native()
+    if not start or start.turn ~= model:turn_number() or not nat or type(nat.cancel_construction) ~= "function" then
+        return nil
+    end
+    local cancelled = {}
+    each_slot_project(model, world, fkey, function(rname, idx, slot, info)
+        if start.ids[rname .. ":" .. idx] == project_id(info) or not slot:has_building() then return end
+        local current = slot:building():name()
+        local target = tostring(info.project_key)
+        local level, target_level = building_level(current), building_level(target)
+        local is_loss = info.project_kind == "dismantle"
+            or (info.project_kind == "construct" and level and target_level and target_level <= level
+                and not string.match(current, "generic"))  -- 4-arg string.find corrupts Attila's Lua stack
+        if is_loss then
+            local ok_c, ok, msg = pcall(nat.cancel_construction, model, slot)
+            cancelled[#cancelled + 1] = {
+                region_key = rname, slot_index = idx, building_key = current, ordered = info.project_kind .. " " .. target,
+                ok = ok_c and ok == true, message = tostring(ok_c and msg or ok),
+            }
+        end
+    end)
+    return #cancelled > 0 and cancelled or nil
 end
 
 local function restore_stolen_cai_muster(cm, model, world, fkey)
@@ -4592,6 +4722,15 @@ local function build_prepared_briefing(cm, model, world, fkey, prep, cmd_id)
         end
     end
 
+    if prep.prevent_cai_downgrades == true then
+        local ok_cd, cancelled = pcall(cancel_cai_downgrades, model, world, fkey)
+        if ok_cd then
+            out.cancelled_cai_downgrades = cancelled
+        else
+            log_msg("cancel_cai_downgrades failed: " .. tostring(cancelled))
+        end
+    end
+
     if prep.dump_state ~= false then
         local sr = resolve_global("state_reader")
         if type(sr) == "table" and (type(sr.dump_state) == "function" or type(sr.dump_state) == "userdata") then
@@ -4632,6 +4771,7 @@ local function build_prepared_briefing(cm, model, world, fkey, prep, cmd_id)
         out.constructing_slots = self_data.constructing_slots
         out.unbuilt_locked_slots = self_data.unbuilt_locked_slots
         out.buildable_by_slot = self_data.buildable_by_slot
+        out.buildable_cost_by_slot = self_data.buildable_cost_by_slot
         out.buildable_meta = self_data.buildable_meta
     end
 
@@ -4977,6 +5117,7 @@ local function hold_loaded_round()
 end
 
 function M.poll()
+    M.last_poll_clock = os.clock()
     if M.load_hold_until and os.clock() >= M.load_hold_until then M.release_loaded_round("no watcher") end
     local cmd_path = join_path(M.base_dir, "command.json")
     local raw = read_file(cmd_path)
@@ -5185,6 +5326,16 @@ local function matches_pending(cmd, event_name, faction_key, char_cqi, turn_num)
     return true
 end
 
+-- Character events come hundreds at a time within a few milliseconds. They still have to read
+-- command.json, because the timer can pause for seconds while the AI plays, but not each of them.
+local CHARACTER_POLL_GAP_SECONDS = 0.01
+local CHARACTER_EVENTS = { CharacterTurnStart = true, CharacterTurnEnd = true }
+
+local function polled_just_now()
+    local since = os.clock() - (M.last_poll_clock or -1)
+    return since >= 0 and since < CHARACTER_POLL_GAP_SECONDS
+end
+
 local function dispatch_turn_event(event_name, faction_key, char_cqi)
     M.active_phase = event_name
     M.active_faction = faction_key
@@ -5198,9 +5349,11 @@ local function dispatch_turn_event(event_name, faction_key, char_cqi)
         if M.load_hold_frozen and char_cqi == nil then table.insert(M.load_hold_frozen.events, event_name) end
     end
 
-    -- Always check for fresh command.json before matching pending turn triggers.
-    pcall(tick_debug, event_name)
-    pcall(M.poll)
+    -- Check for a fresh command.json before matching pending turn triggers.
+    if not (CHARACTER_EVENTS[event_name] and polled_just_now()) then
+        pcall(tick_debug, event_name)
+        pcall(M.poll)
+    end
 
     if #M.pending == 0 then return 0 end
 
