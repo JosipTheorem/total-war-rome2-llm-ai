@@ -185,6 +185,11 @@ def _is_cold_winter_location(
     return y_val > threshold
 
 
+def _nonzero_upkeep(building: dict[str, Any]) -> dict[str, Any]:
+    """Most buildings have no upkeep, so the briefing lists it only when there is one."""
+    return {"upkeep_cost": building["upkeep_cost"]} if building.get("upkeep_cost") else {}
+
+
 def _extract_levy_keys(levy_pool: Any) -> set[str]:
     """Normalize faction levy/mercenary pool entries to a set of unit_key strings."""
     keys: set[str] = set()
@@ -601,11 +606,12 @@ def _annotate_assault_odds(
         best_support: list[int] = []
         best_dist = float("inf")
         support_radius = (
-            config.active_settlement_support_radius(campaign_name)
+            config.settlement_support_radius(campaign_name, target.get("key"))
             if is_reg
             else config.REINFORCEMENT_CANDIDATE_RADIUS
         )
-        for oa in near_own:
+        in_reach = [a for a in near_own if _distance(a["x"], a["y"], tx, ty) <= config.THREAT_1TURN_RADIUS]
+        for oa in in_reach or near_own:
             d_t = _distance(oa["x"], oa["y"], tx, ty)
             solo_v = _estimate_combat_power(oa, is_region=False)
             cluster = [oa]
@@ -659,9 +665,18 @@ def _annotate_assault_odds(
         }
         if if_war_declared:
             odds["if_war_declared"] = True
+        if not in_reach:
+            odds["far_tiles"] = int(round(best_dist))
         if best_cluster_n > 1:
             odds["grouped_ratio"] = grouped_ratio
             odds["support_cqis"] = best_support
+        # The strongest army is often not the one standing at the city: name the others that could win alone.
+        others = sorted((
+            (round(_estimate_combat_power(a, is_region=False) / denom, 2), a["cqi"]) for a in in_reach
+            if a.get("cqi") is not None and a is not best_oa and a["cqi"] not in best_support
+        ), reverse=True)[:2]
+        if also := {cqi: ratio for ratio, cqi in others if ratio >= 0.9}:
+            odds["also"] = also
         if rally_ratio > eff_ratio and len(rally_pool) > best_cluster_n:
             odds["rally_ratio"] = rally_ratio
             odds["rally_cqis"] = [x.get("cqi") for x in rally_pool if x.get("cqi") is not None]
@@ -808,6 +823,7 @@ def _annotate_city_exposure(
     hostile_land_armies: list[dict[str, Any]],
     garrisons: dict[str, Any],
     region_by_key: dict[str, Any],
+    hostile_embarked_armies: list[dict[str, Any]] = (),
 ) -> None:
     """Mark own cities whose garrison ALONE could not hold against visible enemies within one turn.
 
@@ -815,8 +831,9 @@ def _annotate_city_exposure(
     counterfactual the old `threatened` flag hid (it ignores enemies beyond 16 tiles and is switched off
     while an own army is present). It is recomputed every turn from visible armies only and never blocks
     an order: the prompt rule says attacking the threat, swapping armies or accepting the risk are valid.
+    Armies aboard ships count for port cities, which they can assault straight from the sea.
     """
-    if not hostile_land_armies:
+    if not hostile_land_armies and not hostile_embarked_armies:
         return
     land_armies = [
         a for a in own_armies
@@ -828,7 +845,7 @@ def _annotate_city_exposure(
         if not rk or rx is None or ry is None:
             continue
         near = []
-        for ha in hostile_land_armies:
+        for ha in [*hostile_land_armies, *(hostile_embarked_armies if reg.get("has_port") else ())]:
             if ha.get("x") is None or ha.get("y") is None:
                 continue
             d = _distance(rx, ry, ha["x"], ha["y"])
@@ -855,6 +872,9 @@ def _annotate_city_exposure(
             "garrison_units": gar_units,
             "nearest": f"{h0.get('name') or h0.get('cqi')} {int(h0.get('unit_count') or 0)}u@{round(d0, 1)}t",
         }
+        at_sea_units = sum(int(ha.get("unit_count") or 0) for _, ha in near if ha.get("is_at_sea"))
+        if at_sea_units:
+            exposure["enemy_units_at_sea"] = at_sea_units
         if holders:
             exposure["held_by"] = [a.get("cqi") for a in holders]
         reg["exposure_1t"] = exposure
@@ -1093,6 +1113,17 @@ def _attach_recruit_options(
         army["recruit_options"] = opts
 
 
+def _movement_reading_is_wrong(faction: dict[str, Any]) -> bool:
+    """True when every force, garrisons included, reads as having spent its movement.
+
+    Garrisons never march. Live 26 Dec 2026: Rohan (Dawnless Days) read 0 left everywhere on turns when its script
+    swaps faction bonuses, yet its armies could march a full turn. In 769 recorded turns only those looked like this.
+    """
+    spent = {c.get("cqi"): c.get("movement_percent") for c in faction.get("characters") or []}
+    forces = [f for f in faction.get("forces") or [] if f.get("general_cqi") in spent]
+    return sum(bool(f.get("is_garrison")) for f in forces) >= 2 and all(spent[f["general_cqi"]] == 100 for f in forces)
+
+
 def _extract_mobile_armies(
     faction: dict[str, Any],
     region_by_key: dict[str, dict[str, Any]],
@@ -1162,6 +1193,8 @@ def _extract_mobile_armies(
             entry["cannot_attack_in_march"] = True
         elif stance in ("SET_CAMP", "MUSTER", "RAIDING", "AMBUSH") and not ch.get("is_besieging") and not is_at_sea:
             entry["can_restore_move_via_default"] = True
+            if stance == "MUSTER":  # the game keeps it there until the last recruit arrives (83 of 86 armies, 28 Dec 2026)
+                entry["recruits_in_training"] = True
         if isinstance(force.get("upkeep"), (int, float)) and force["upkeep"] > 0:
             entry["upkeep"] = int(round(force["upkeep"]))
         if reg_key:
@@ -1455,6 +1488,16 @@ _MILITARY_TOKENS = (
 )
 
 
+def _is_building_swap(old_key: str, new_key: str, db_buildings: dict[str, dict[str, Any]]) -> bool:
+    """True when `new_key` would replace `old_key` without a higher level (grain_2 -> sheep_2)."""
+    numbers = [re.search(r"_(\d+)(?:_[a-z]+)?$", key) for key in (old_key, new_key)]
+    if all(numbers):
+        old, new = (int(m[1]) for m in numbers)
+    else:  # keys without a level number, in some mods
+        old, new = ((db_buildings.get(key) or {}).get("level") for key in (old_key, new_key))
+    return old is not None and new is not None and int(new) <= int(old)
+
+
 def classify_building_category(
     building_key: str,
     chain: str = "",
@@ -1609,9 +1652,15 @@ def rank_and_diversify_build_options(
         cost = int(opt.get("cost") or 0)
         upkeep = int(opt.get("upkeep_cost") if opt.get("upkeep_cost") is not None else (binfo.get("upkeep_cost") or 0))
         prior = (prior_rank_by_key or {}).get(bk, (0,))
+        is_swap = opt.get("kind") == "swap"
+        old_key = str(opt.get("from_building") or "")
+        # Grain for sheep does not end a food shortage: such a swap is never urgent.
+        same_use = is_swap and cat == classify_building_category(old_key, slot_type=stype, slot_index=sidx)
 
         urgency = 0
-        if needs_san and cat == "sanitation":
+        if same_use:
+            pass
+        elif needs_san and cat == "sanitation":
             urgency = -32 if (sq - san >= 2.0 or severe_po) else -30
         elif severe_po and cat == "public_order":
             urgency = -29
@@ -1626,7 +1675,9 @@ def rank_and_diversify_build_options(
 
         upkeep_pen = 1 if (losing_money and urgency == 0 and upkeep > 0) else 0
         is_upg = opt.get("kind") == "upgrade"
-        if is_upg:
+        if is_swap:  # full price for no higher level: after upgrades and new buildings
+            sort_key = (urgency, 2, calm_upg_cat_order.get(cat, 6), upkeep_pen, -cost, sidx, bk)
+        elif is_upg:
             cat_rank = calm_upg_cat_order.get(cat, 6)
             # Prefer higher-tier / higher-impact investments over cheap filler when calm,
             # while putting upgrades ahead of non-urgent new buildings.
@@ -1646,6 +1697,7 @@ def rank_and_diversify_build_options(
                 "group": div_group,
                 "urgency": urgency,
                 "is_upg": is_upg,
+                "is_swap": is_swap,
                 "sort_key": sort_key,
             }
         )
@@ -1653,7 +1705,8 @@ def rank_and_diversify_build_options(
     enriched.sort(key=lambda item: item["sort_key"])
 
     upgrades = [it for it in enriched if it["is_upg"]]
-    new_blds = [it for it in enriched if not it["is_upg"]]
+    new_blds = [it for it in enriched if not it["is_upg"] and not it["is_swap"]]
+    swaps = [it for it in enriched if it["is_swap"]]
 
     # 1. Deduplicate branching upgrades: Pass-1 takes best 1 upgrade per occupied slot; extras go to overflow.
     upg_pass1: list[dict[str, Any]] = []
@@ -1698,7 +1751,7 @@ def rank_and_diversify_build_options(
 
     # First lock in urgent crisis solutions (at most 1 best per urgent category first so both san + PO fit!).
     urgent_cats_taken: set[str] = set()
-    for it in [*upg_pass1, *new_pass1]:
+    for it in [*upg_pass1, *new_pass1, *swaps]:
         if it["urgency"] < 0 and it["cat"] not in urgent_cats_taken:
             urgent_cats_taken.add(it["cat"])
             _take(it)
@@ -1707,7 +1760,7 @@ def rank_and_diversify_build_options(
     # so branching upgrades never starve an empty slot to 0 options (urgent new fixes are already locked in above).
     if new_pass1 and max_options >= 5:
         min_new_quota = 2
-        already_new = sum(1 for it in selected if not it["is_upg"])
+        already_new = sum(1 for it in selected if not it["is_upg"] and not it["is_swap"])
         need_more_new = max(0, min(len(new_pass1) - already_new, min_new_quota - already_new))
         upg_cap_now = max(0, max_options - len(selected) - need_more_new)
     else:
@@ -1728,7 +1781,7 @@ def rank_and_diversify_build_options(
         _take(it)
     for it in upg_overflow:
         _take(it)
-    for it in new_overflow:
+    for it in [*new_overflow, *swaps]:
         _take(it)
 
     # Return in final priority order (urgent crisis fixes first, then upgrades, then diversified new buildings).
@@ -1751,6 +1804,7 @@ def _build_region_slots_and_options(
     minor_only_chains: set[str] | None = None,
     excluded_bkey_prefixes: set[str] | None = None,
     buildable_by_slot: dict[str, list[str]] | None = None,
+    buildable_cost_by_slot: dict[str, dict[str, int]] | None = None,
     max_options: int = 6,
     has_food_shortage: bool = False,
     losing_money: bool = False,
@@ -1829,6 +1883,7 @@ def _build_region_slots_and_options(
                 continue
             if (not has_bld) and slot.get("type") == "secondary" and idx != first_empty_sec_idx:
                 continue
+            real_costs = (buildable_cost_by_slot or {}).get(slot_probe_key) or {}
             seen_slot_keys: set[str] = set()
             slot_upgrades: list[dict[str, Any]] = []
             for cand_key in legal_keys:
@@ -1839,19 +1894,19 @@ def _build_region_slots_and_options(
                 if busy_slots and (f"{reg_key}:{ckey}" in busy_slots or f"*:{ckey}" in busy_slots):
                     continue
                 cinfo = db_buildings.get(ckey) or {}
-                cost = int(cinfo.get("create_cost", 0))
+                cost = int(real_costs.get(ckey, cinfo.get("create_cost", 0)))
                 if cost > 0 and cost > treasury:
                     continue
                 if has_bld:
                     slot_upgrades.append(
                         {
-                            "kind": "upgrade",
+                            "kind": "swap" if _is_building_swap(str(bkey or ""), ckey, db_buildings) else "upgrade",
                             "slot_index": idx,
                             "from_building": bkey,
                             "building_key": ckey,
                             "cost": cost,
                             "create_time": cinfo.get("create_time"),
-                            "upkeep_cost": cinfo.get("upkeep_cost", 0),
+                            **_nonzero_upkeep(cinfo),
                         }
                     )
                 else:
@@ -1867,7 +1922,7 @@ def _build_region_slots_and_options(
                                 "building_key": ckey,
                                 "cost": cost,
                                 "create_time": cinfo.get("create_time"),
-                                "upkeep_cost": cinfo.get("upkeep_cost", 0),
+                                **_nonzero_upkeep(cinfo),
                             },
                         )
                     )
@@ -1909,7 +1964,7 @@ def _build_region_slots_and_options(
                         "building_key": next_key,
                         "cost": cost,
                         "create_time": next_info.get("create_time"),
-                        "upkeep_cost": next_info.get("upkeep_cost", 0),
+                        **_nonzero_upkeep(next_info),
                     }
                 )
                 break
@@ -2018,7 +2073,7 @@ def _build_region_slots_and_options(
                         "building_key": bkey,
                         "cost": cost,
                         "create_time": binfo.get("create_time"),
-                        "upkeep_cost": binfo.get("upkeep_cost", 0),
+                        **_nonzero_upkeep(binfo),
                     }
                 )
 
@@ -2132,6 +2187,7 @@ def build_briefing(
     busy_slots: set[str] | None = None,
     unbuilt_locked_slots: set[str] | None = None,
     buildable_by_slot: dict[str, list[str]] | None = None,
+    buildable_cost_by_slot: dict[str, dict[str, int]] | None = None,
     buildable_meta: dict[str, dict[str, Any]] | None = None,
     faction_finance: dict[str, Any] | None = None,
     incoming_offers: list[dict[str, Any]] | None = None,
@@ -2268,8 +2324,9 @@ def build_briefing(
         {"season": state.get("season"), "is_winter": is_winter, "climate_phase_index": climate_phase, "campaign_name": campaign_name},
         terrain_map=terrain_map,
     )
-    levy_pool = own.get("levy_pool")
-    levy_keys = _extract_levy_keys(levy_pool)
+    # Only marks matching recruit_options as instant. The pool itself stays out of the briefing: units that
+    # are missing from an army's recruit_options cannot be ordered.
+    levy_keys = _extract_levy_keys(own.get("levy_pool"))
     own_religion = own.get("state_religion")
     own_armies = _extract_mobile_armies(
         own,
@@ -2282,6 +2339,10 @@ def build_briefing(
         governor_cqis=governor_cqis,
         terrain_map=terrain_map,
     )
+    if _movement_reading_is_wrong(own):
+        for army in own_armies:
+            if army["stance"] in ("DEFAULT", "MARCH") and not army.get("is_besieging"):
+                army.update(movement_remaining_pct=100, can_move=True, movement_estimated=True)
     own_region_keys = set(own.get("regions") or [])
     _attach_recruit_options(
         own_armies,
@@ -2363,6 +2424,7 @@ def build_briefing(
             minor_only_chains=minor_only_chains,
             excluded_bkey_prefixes=excluded_bkey_prefixes or None,
             buildable_by_slot=buildable_by_slot,
+            buildable_cost_by_slot=buildable_cost_by_slot,
             has_food_shortage=bool(own.get("has_food_shortage")),
             losing_money=bool(own.get("losing_money")),
         )
@@ -2374,7 +2436,8 @@ def build_briefing(
             "public_order": reg.get("public_order"),
             "sanitation": reg.get("sanitation"),
             "squalor": reg.get("squalor"),
-            "garrison_unit_count": garrisons[rkey]["unit_count"],
+            # The game's own count is the field army standing inside, if there is one. Show what stays when it leaves.
+            "garrison_unit_count": garrisons[rkey].get("units_with_roster_data", garrisons[rkey]["unit_count"]),
             "slots": slots_summary,
             "build_options": build_options,
         }
@@ -2506,6 +2569,7 @@ def build_briefing(
             if dist is not None and dist <= eff_nearby_radius:
                 nearby_armies.append(_build_nearby_army_entry(army, dist=dist))
 
+        is_rebel_fac = "rebel" in str(other_key).lower()
         nearby_regions: list[dict[str, Any]] = []
         for rkey in other.get("regions") or []:
             reg = region_by_key.get(rkey)
@@ -2519,16 +2583,17 @@ def build_briefing(
                 if closest_war_target is None or dist <= closest_war_target[0]:
                     closest_war_target = (dist, "region", (rkey, reg))
             if rkey in adjacent_other_keys or (dist is not None and dist <= eff_nearby_radius):
-                nearby_regions.append(
-                    _build_nearby_region_entry(
-                        rkey,
-                        reg,
-                        garrisons[rkey],
-                        dist=dist,
-                        is_adjacent=rkey in adjacent_other_keys,
-                        siege_row=(siege_by_region or {}).get(rkey),
-                    )
+                nr_entry = _build_nearby_region_entry(
+                    rkey,
+                    reg,
+                    garrisons[rkey],
+                    dist=dist,
+                    is_adjacent=rkey in adjacent_other_keys,
+                    siege_row=(siege_by_region or {}).get(rkey),
                 )
+                if is_rebel_fac and int(nr_entry.get("garrison_unit_count") or 0) == 0:
+                    nr_entry["is_ruin"] = True
+                nearby_regions.append(nr_entry)
 
         if other_key in war_set and not nearby_armies and not nearby_regions and closest_war_target is not None:
             t_dist, t_kind, t_obj = closest_war_target
@@ -2547,7 +2612,6 @@ def build_briefing(
             else:
                 nearby_armies.append(_build_nearby_army_entry(t_obj, dist=t_dist))
 
-        is_rebel_fac = "rebel" in str(other_key).lower()
         is_tactical = (
             other_key in war_set
             or other_key in ally_set
@@ -2573,7 +2637,7 @@ def build_briefing(
             continue
 
         relation = _relation_to(own, other_key)
-        if is_rebel_fac and nearby_armies and relation == "neutral":
+        if is_rebel_fac and relation == "neutral":
             relation = "at_war"
         other_entry: dict[str, Any] = {
             "key": other_key,
@@ -2625,6 +2689,45 @@ def build_briefing(
         else:
             diplomatic_ring_candidates.append((float(min_other_dist), other_key, other_entry))
 
+    # state_reader does not export the `rebels` faction in `factions`, so ruined or rebel-held
+    # regions owned by `rebels` would otherwise be invisible as targets.
+    unlisted_rebel_regs = [
+        (rkey, reg)
+        for rkey, reg in sorted(region_by_key.items())
+        if (owner_k := str(reg.get("owner") or "")) and "rebel" in owner_k.lower() and owner_k not in faction_by_key
+    ]
+    if unlisted_rebel_regs:
+        rebel_nearby: list[dict[str, Any]] = []
+        rebel_min_dist: float | None = None
+        for rkey, reg in unlisted_rebel_regs:
+            dist, _ = nearest_own_ref(reg.get("x"), reg.get("y"))
+            if rkey in adjacent_other_keys or (dist is not None and dist <= nearby_radius):
+                if dist is not None and (rebel_min_dist is None or dist < rebel_min_dist):
+                    rebel_min_dist = dist
+                entry = _build_nearby_region_entry(
+                    rkey,
+                    reg,
+                    garrisons[rkey],
+                    dist=dist,
+                    is_adjacent=rkey in adjacent_other_keys,
+                    siege_row=(siege_by_region or {}).get(rkey),
+                )
+                if int(entry.get("garrison_unit_count") or 0) == 0:
+                    entry["is_ruin"] = True
+                rebel_nearby.append(entry)
+        if rebel_nearby:
+            rebel_key = str(unlisted_rebel_regs[0][1].get("owner") or "rebels")
+            rebel_entry: dict[str, Any] = {
+                "key": rebel_key,
+                "name": "Rebels / Ruins",
+                "relation": "at_war",
+                "total_regions": len(unlisted_rebel_regs),
+                "nearby_regions": rebel_nearby,
+            }
+            if rebel_min_dist is not None:
+                rebel_entry["distance"] = rebel_min_dist
+            other_factions.append(rebel_entry)
+
     if diplomatic_ring_candidates:
         diplomatic_ring_candidates.sort(key=lambda item: (item[0], item[1]))
         other_factions.extend(entry for _, _, entry in diplomatic_ring_candidates[:max_diplomacy_factions])
@@ -2636,6 +2739,7 @@ def build_briefing(
     hostile_front_pts: list[tuple[float, float]] = []
     other_by_key = {str(f["key"]): f for f in other_factions if f.get("key")}
     hostile_land_armies: list[dict[str, Any]] = []
+    hostile_embarked_armies: list[dict[str, Any]] = []
     seen_hostile_cqis: set[int] = set()
     own_fleets = [army for army in own_armies if army.get("is_navy")]
     naval_garrison_power = _naval_garrison_power(factions, regions, db_units) if own_fleets else {}
@@ -2650,7 +2754,7 @@ def build_briefing(
         for na in nearby_armies:
             if (
                 isinstance(na, dict)
-                and not (na.get("is_navy") or na.get("is_at_sea"))
+                and not na.get("is_navy")
                 and na.get("x") is not None
                 and na.get("y") is not None
             ):
@@ -2658,7 +2762,7 @@ def build_briefing(
                 if ncqi is None or ncqi not in seen_hostile_cqis:
                     if ncqi is not None:
                         seen_hostile_cqis.add(ncqi)
-                    hostile_land_armies.append(na)
+                    (hostile_embarked_armies if na.get("is_at_sea") else hostile_land_armies).append(na)
     friendly_partners = ally_set | def_ally_set | mil_ally_set | vassal_set | overlord_set
     for fac in other_factions:
         fk = str(fac.get("key") or "")
@@ -2742,7 +2846,9 @@ def build_briefing(
         if own_reg_entry.get("under_siege") or rk in hostile_in_regions or (nearby_enemy_close and rk not in own_armies_in_region):
             own_reg_entry["threatened"] = True
 
-    _annotate_city_exposure(own_regions, own_armies, hostile_land_armies, garrisons, region_by_key)
+    _annotate_city_exposure(
+        own_regions, own_armies, hostile_land_armies, garrisons, region_by_key, hostile_embarked_armies,
+    )
     protected_keys = (
         ally_set | nap_set | def_ally_set | mil_ally_set | vassal_set | overlord_set
         | set(own.get("military_access_with") or [])
@@ -2980,8 +3086,6 @@ def build_briefing(
             our_entry[dip_key] = dip_val
     if isinstance(force_management, dict):
         our_entry["force_management"] = force_management
-    if levy_keys or (isinstance(levy_pool, (list, dict)) and bool(levy_pool)):
-        our_entry["levy_pool"] = levy_pool
 
     # Detect full-slot zero-recruit / surplus-gold deadlocks (e.g. settled faction sitting on >= 6,000 gold
     # with 0 recruit_options across armies, 0 empty/military build_options, and 0 working military buildings).

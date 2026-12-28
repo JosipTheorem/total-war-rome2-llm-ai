@@ -6,7 +6,6 @@ from contextlib import nullcontext
 from contextvars import ContextVar
 from uuid import uuid4
 import math
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -18,11 +17,11 @@ REPO_ROOT = app_paths.bundle_root()
 STATE_WRITER_DIR = app_paths.state_writer_dir()
 
 import write as sw_write  # noqa: E402
-from . import config
+from . import config, settle
+from .prompt_format import MAX_RECRUIT_COUNT, expand_recruit_counts
 from .terrain_map import (
-    TerrainMap, check_cross_sea_embark, collect_astar_obstacles, find_land_path,
+    TerrainMap, check_cross_sea_embark, city_approach_tiles, collect_astar_obstacles,
     nearby_land_move, nearest_boarding_tile, route_move_waypoints,
-    snap_outside_hostile_ring,
 )
 from .telemetry import TurnTiming
 
@@ -61,6 +60,11 @@ FORCE_ORDER_TYPES = ("raise_army",)
 DIPLOMACY_ORDER_TYPES = ("declare_war", "offer_peace", "propose_deal", "break_treaty")
 MAX_TRANSFER_DISTANCE = 8.0
 MUSTER_CONFIRM_TIMEOUT_S = 4.0
+# An attack sent together with a stance reset is ignored: the engine applies the stance 1-2 ticks later.
+STANCE_RESET_POLL_S = 0.15
+STANCE_RESET_POLLS = 4
+# Multiple cm.attack() calls in one Lua tick drop earlier attacks; separate them across ticks.
+ATTACK_BATCH_GAP_S = 0.35
 
 _TREATY_ALIASES = {
     "trade": "trade_agreement",
@@ -400,6 +404,63 @@ def _attack_support_error(
     return None
 
 
+_ACTING_ORDERS = ("move_army", "enter_settlement", "rally_with", "stage_near_settlement", "attack_army", "attack_settlement")
+_RESTING_STANCES = ("MUSTER", "SET_CAMP", "AMBUSH", "RAIDING")
+
+
+def acting_cqis(orders: list[Any]) -> set[int]:
+    """Armies with a move or attack among these orders."""
+    return {o["cqi"] for o in orders if isinstance(o, dict) and o.get("type") in _ACTING_ORDERS and _is_int(o.get("cqi"))}
+
+
+def split_later_orders(orders: list[Any]) -> tuple[list[Any], list[dict[str, Any]]]:
+    """Recruits and resting stances of armies that also move or attack: they run after that move or attack."""
+    acting = acting_cqis(orders)
+    now, later = [], []
+    for order in orders:
+        waits = isinstance(order, dict) and _is_int(order.get("cqi")) and order["cqi"] in acting and (
+            order.get("type") == "recruit_unit"
+            or (order.get("type") == "set_stance" and str(order.get("stance") or "").strip().upper() in _RESTING_STANCES)
+        )
+        (later if waits else now).append(order)
+    return now, later
+
+
+def recruit_cost(orders: list[dict[str, Any]], briefing: dict[str, Any]) -> int:
+    """Gold the recruits among these orders will need, by the highest listed price of each unit."""
+    prices: dict[str, int] = {}
+    for army in (briefing.get("our_faction") or {}).get("armies") or []:
+        for option in army.get("recruit_options") or []:
+            key = option.get("unit_key")
+            prices[key] = max(prices.get(key, 0), int(option.get("cost") or 0))
+    recruits = [o for o in expand_recruit_counts(orders) if isinstance(o, dict) and o.get("type") == "recruit_unit"]
+    return sum(prices.get(o["unit_key"], 0) for o in recruits if isinstance(o.get("unit_key"), str))
+
+
+def _step_aside(army: dict[str, Any], briefing: dict[str, Any], terrain_map: TerrainMap | None) -> tuple[int, int] | None:
+    """A free land tile next to a field army, or None when it stands in a city, at sea, in a siege, or cannot move."""
+    if (army.get("in_settlement") or army.get("is_navy") or army.get("is_at_sea") or army.get("is_besieging")
+            or not army.get("can_move")
+            or str(army.get("stance") or "").upper() in ("MUSTER", "SET_CAMP", "AMBUSH", "RAIDING")
+            or not (_is_number(army.get("x")) and _is_number(army.get("y")))):
+        return None
+    x, y = int(round(army["x"])), int(round(army["y"]))
+    own = briefing.get("our_faction") or {}
+    taken = {
+        (int(round(o["x"])), int(round(o["y"])))
+        for group in (own, *(briefing.get("notable_factions") or []))
+        for field in ("armies", "regions", "nearby_armies", "nearby_regions")
+        for o in group.get(field) or [] if isinstance(o, dict) and _is_number(o.get("x")) and _is_number(o.get("y"))
+    }
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)):
+        tile = (x + dx, y + dy)
+        if tile not in taken and (terrain_map is None or (
+            terrain_map.is_land_passable(*tile) and not terrain_map.is_water(*tile)
+        )):
+            return tile
+    return None
+
+
 def validate_orders(
     orders: list[dict[str, Any]],
     briefing: dict[str, Any],
@@ -414,6 +475,7 @@ def validate_orders(
     With `native_construction` (or a briefing marked `native_construction`) every city order is refused.
     """
     native_construction = native_construction or bool(briefing.get("native_construction"))
+    orders = expand_recruit_counts(orders)
     own = briefing.get("our_faction") or {}
     own_key = own.get("key")
     player_key = briefing.get("player_faction_key")
@@ -467,6 +529,13 @@ def validate_orders(
         if isinstance(o, dict) and o.get("type") == "declare_war" and isinstance(o.get("target_faction_key"), str)
     }
 
+    # A city holds one army: a second one entering has its units moved into the first by the game.
+    city_holder = {
+        str(a["region_key"]): c for c, a in own_armies.items()
+        if a.get("in_settlement") and a.get("region_key") in own_regions and not a.get("is_navy")
+    }
+    holder_cqis = set(city_holder.values())
+
     def _order_priority(item: tuple[int, Any]) -> tuple[int, int, int]:
         idx, raw = item
         if isinstance(raw, dict):
@@ -484,7 +553,12 @@ def validate_orders(
             # same batch can use the army-cap slot the disband frees, in validation and in game.
             if ot == "disband_army":
                 return (3, 0, idx)
-        return (3, 1, idx)
+            # Validate city-holder departures before another army attempts to enter that city.
+            if raw.get("cqi") in holder_cqis and ot in ("move_army", "attack_army", "attack_settlement"):
+                return (3, 1, idx)
+            if ot == "enter_settlement":
+                return (3, 3, idx)
+        return (3, 2, idx)
 
     ordered = sorted(enumerate(orders), key=_order_priority)
 
@@ -950,6 +1024,9 @@ def validate_orders(
             if army.get("is_at_sea") and not army.get("in_port"):
                 rejected.append({"order": order, "reason": f"army {cqi} is embarked in open sea and cannot recruit outside port"})
                 continue
+            if "count" in order:  # a usable count was expanded above
+                rejected.append({"order": order, "reason": f"recruit_unit count must be a whole number from 1 to {MAX_RECRUIT_COUNT}"})
+                continue
             rec_done = recruit_counts.get(cqi, 0)
             recruit_limit = config.MAX_RECRUITS_PER_ARMY_PER_TURN
             if rec_done + (recruits_already_queued or {}).get(cqi, 0) >= recruit_limit:
@@ -1168,14 +1245,15 @@ def validate_orders(
 
         if otype == "hold":
             seen_cqis.add(cqi)
-            valid.append(
-                {
-                    "type": "hold",
-                    "cqi": cqi,
-                    "is_besieging": bool(army.get("is_besieging") or army.get("is_blockading")),
-                    "reason": order.get("reason", ""),
-                }
-            )
+            held: dict[str, Any] = {
+                "type": "hold",
+                "cqi": cqi,
+                "is_besieging": bool(army.get("is_besieging") or army.get("is_blockading")),
+                "reason": order.get("reason", ""),
+            }
+            if army.get("unfinished_order") and cqi not in muster_cqis and (step := _step_aside(army, briefing, terrain_map)):
+                held["step_to"] = list(step)
+            valid.append(held)
             continue
 
         if otype in ("maintain_siege", "build_siege_equipment"):
@@ -1387,6 +1465,8 @@ def validate_orders(
                     f"(movement_remaining_pct={army.get('movement_remaining_pct')}); "
                     f"issue set_stance DEFAULT on cqi {cqi} first to restore movement points before move_army/attack"
                 )
+                if cur_stance == "MUSTER":
+                    rej_msg += ". Its recruits are still in training: until they arrive it can march, but attack only an adjacent enemy"
             else:
                 rej_msg = f"army {cqi} cannot move (stance={army.get('stance')}, movement_remaining_pct={army.get('movement_remaining_pct')})"
             rejected.append(
@@ -1458,7 +1538,10 @@ def validate_orders(
                 continue
             if target_city is None and land_army:
                 target_city = city_at.get((ix, iy))
-            ring_snapped_from: list[int] | None = None
+            # Only our own goal translation may supply these; the model's fields are ignored.
+            is_goal = bool(directed_goal_cqis and cqi in directed_goal_cqis)
+            approach = list(order.get("approach") or []) if is_goal else []
+            approach_region = order.get("approach_region_key") if is_goal else None
             if (
                 target_city is None and land_army and terrain_map is not None
                 and not (army.get("is_besieging") or army.get("is_blockading"))
@@ -1466,32 +1549,41 @@ def validate_orders(
                 and _is_number(army.get("x")) and _is_number(army.get("y"))
                 and not terrain_map.is_open_sea(ix, iy) and not terrain_map.is_water(ix, iy)
             ):
-                hostile_cities = [
-                    (str(r["key"]), (int(round(r["x"])), int(round(r["y"]))))
+                # The game refuses a field move this close to an enemy city: march up to it as far as it allows.
+                here = (int(round(army["x"])), int(round(army["y"])))
+                hostile_city = next((
+                    (str(r["key"]), city)
                     for fkey in effective_war
                     for r in (notable_by_key.get(fkey) or {}).get("nearby_regions") or []
                     if r.get("key") and _is_number(r.get("x")) and _is_number(r.get("y"))
-                ]
-                snap = snap_outside_hostile_ring(
-                    terrain_map, briefing, str(own_key or ""),
-                    (int(round(army["x"])), int(round(army["y"]))), (ix, iy),
-                    hostile_cities, config.active_hostile_staging_ring(briefing.get("campaign_name")),
-                ) if hostile_cities else None
-                if snap is not None and snap[0] == (int(round(army["x"])), int(round(army["y"]))):
-                    rejected.append({"order": order, "reason": (
-                        f"army {cqi} is already staged outside {snap[1]}; the game refuses field moves closer to a "
-                        "hostile city. Attack it with attack_settlement (naming staged supporters) or hold.")})
-                    continue
-                if snap is not None:
-                    # The game refuses field moves this close to an enemy city; stage on the ring instead.
-                    ring_snapped_from = [ix, iy]
-                    ix, iy = snap[0]
+                    and 0 < math.dist((ix, iy), city := (int(round(r["x"])), int(round(r["y"]))))
+                    < (config.closest_staging(briefing.get("campaign_name"), r["key"]) or 5.0)
+                    < math.dist(here, city) + 0.1
+                ), None)
+                if hostile_city is not None:
+                    approach_region, city = hostile_city
+                    learned = config.closest_staging(briefing.get("campaign_name"), approach_region)
+                    blocked, _ = collect_astar_obstacles(briefing, str(own_key or ""))
+                    tiles = [] if learned is not None and math.dist(here, city) <= learned + 0.1 else city_approach_tiles(
+                        terrain_map, here, city, blocked - {here})
+                    if not tiles:
+                        rejected.append({"order": order, "reason": (
+                            f"army {cqi} is already staged outside {approach_region}; the game refuses field moves closer to a "
+                            "hostile city. Attack it with attack_settlement (naming staged supporters) or hold.")})
+                        continue
+                    (ix, iy), approach = tiles[0], tiles[1:]
             if target_city:
                 if army.get("in_settlement") and army.get("region_key") == target_city:
                     rejected.append({"order": order, "reason": f"army {cqi} is already inside {target_city}"})
                     continue
                 if own_regions[target_city].get("under_siege"):
                     rejected.append({"order": order, "reason": f"cannot enter {target_city} while it is besieged. Stage nearby or lift the siege."})
+                    continue
+                holder = city_holder.get(target_city)
+                if holder is not None and holder != cqi:
+                    rejected.append({"order": order, "reason": (
+                        f"army {holder} is already inside {target_city} and a city holds one army; entering would move your "
+                        "units into it. Use move_army to a tile beside the city, or merge_units/transfer_units when close.")})
                     continue
             start = (int(round(army["x"])), int(round(army["y"]))) if (
                 _is_number(army.get("x")) and _is_number(army.get("y"))
@@ -1511,10 +1603,10 @@ def validate_orders(
                     continue
             routed_waypoints: list[tuple[int, int]] | None = None
             fallback = None
-            if terrain_map is not None and land_army and start and not join_city and not terrain_map.is_open_sea(ix, iy):
+            if terrain_map is not None and land_army and start and not target_city and not terrain_map.is_open_sea(ix, iy):
                 if terrain_map.is_land_passable(ix, iy) or terrain_map.classify(ix, iy) == "B":
                     routed_waypoints = route_move_waypoints(terrain_map, briefing, str(own_key or ""), start, destination)
-                elif not target_city:
+                else:
                     fallback = nearby_land_move(terrain_map, briefing, str(own_key or ""), start, destination, avoid=set())
                     if fallback is None:
                         rejected.append({"order": order, "reason": f"Land destination {destination} is blocked. The terrain map shows no nearby passable approach."})
@@ -1534,6 +1626,8 @@ def validate_orders(
                     continue
             moved_cqis.add(cqi)
             moved_or_attacked_cqis.add(cqi)
+            if city_holder.get(str(army.get("region_key") or "")) == cqi:
+                city_holder.pop(str(army["region_key"]), None)
             if recruit_counts.get(cqi, 0) > 0:
                 for prev_ord in valid:
                     if prev_ord.get("type") == "recruit_unit" and prev_ord.get("cqi") == cqi and not prev_ord.get("instant"):
@@ -1549,15 +1643,19 @@ def validate_orders(
             if fallback is not None:
                 valid_move["terrain_fallback"] = True
             if target_city:
+                # The game's own "enter this city" order, from any distance. Aimed at coordinates, an army stops
+                # beside the city and can jump from one side to the other every turn (Salona, WRE/ERE run T13-25).
                 valid_move["target_region_key"] = target_city
-                if join_city:
-                    valid_move["join_settlement"] = True
+                city_holder[target_city] = cqi
+                valid_move["join_settlement"] = True
             if routed_waypoints and routed_waypoints != [(ix, iy)]:
                 valid_move["requested_xy"] = [ix, iy]
                 valid_move["waypoints"] = [[wx, wy] for wx, wy in routed_waypoints]
-            if ring_snapped_from is not None:
-                # requested_xy stays the ring tile so readback and onward legs never aim inside the ring.
-                valid_move["ring_snapped_from"] = ring_snapped_from
+            if approach_region:
+                # Far to near in one queued march: the game skips refused tiles and keeps the closest accepted one.
+                valid_move["requested_xy"] = [ix, iy]
+                valid_move["waypoints"] = [*valid_move.get("waypoints", [[vx, vy]]), *(list(tile) for tile in approach)]
+                valid_move["approach_region_key"] = approach_region
             valid.append(valid_move)
             continue
 
@@ -1602,7 +1700,7 @@ def validate_orders(
             rc_check = target_region_coords.get(reg_key)
             support_error = _attack_support_error(
                 order, own_armies, army, rc_check,
-                config.active_settlement_support_radius(briefing.get("campaign_name")),
+                config.settlement_support_radius(briefing.get("campaign_name"), reg_key),
             )
             if support_error:
                 rejected.append({"order": order, "reason": support_error})
@@ -1648,26 +1746,6 @@ def validate_orders(
                         }
                     )
                     continue
-                staged = _stage_long_range_attack_settlement(
-                    terrain_map, briefing, str(own_key or ""), (ax_i, ay_i), (tx_i, ty_i)
-                )
-                if staged is not None:
-                    stage_tile, wps = staged
-                    seen_cqis.add(cqi)
-                    moved_or_attacked_cqis.add(cqi)
-                    valid.append(
-                        {
-                            "type": "move_army",
-                            "cqi": cqi,
-                            "x": int(stage_tile[0]),
-                            "y": int(stage_tile[1]),
-                            "requested_xy": [int(stage_tile[0]), int(stage_tile[1])],
-                            "waypoints": [[int(wx), int(wy)] for wx, wy in wps],
-                            "routed_from_attack_settlement": reg_key,
-                            "reason": order.get("reason", ""),
-                        }
-                    )
-                    continue
             if already_besieging_target:
                 siege_info = army.get("siege") or {}
                 can_assault = bool(siege_info.get("can_assault")) or (not is_walled) or has_engines
@@ -1702,6 +1780,8 @@ def validate_orders(
 
             seen_cqis.add(cqi)
             moved_or_attacked_cqis.add(cqi)
+            if city_holder.get(str(army.get("region_key") or "")) == cqi:
+                city_holder.pop(str(army["region_key"]), None)
             valid.append(
                 {
                     "type": "attack_settlement",
@@ -1736,6 +1816,12 @@ def validate_orders(
                 continue
             tinfo = target_army_info.get(target_cqi) or {}
             txy = (tinfo["x"], tinfo["y"]) if _is_number(tinfo.get("x")) and _is_number(tinfo.get("y")) else None
+            if (army.get("recruits_in_training") and txy and _is_number(army.get("x")) and _is_number(army.get("y"))
+                    and math.dist((army["x"], army["y"]), txy) > 2):
+                rejected.append({"order": order, "reason": (
+                    f"army {cqi} stays in MUSTER until its recruits arrive, so it cannot march to an attack now. "
+                    "It can still march, or another army can attack")})
+                continue
             support_error = _attack_support_error(order, own_armies, army, txy)
             if support_error:
                 rejected.append({"order": order, "reason": support_error})
@@ -1780,6 +1866,8 @@ def validate_orders(
                     continue
             seen_cqis.add(cqi)
             moved_or_attacked_cqis.add(cqi)
+            if city_holder.get(str(army.get("region_key") or "")) == cqi:
+                city_holder.pop(str(army["region_key"]), None)
             valid.append(
                 {
                     "type": "attack_army",
@@ -2018,6 +2106,15 @@ def build_state_writer_batches(
                 normal_actions.append(rec_act)
             lock_and_unlock(cqi)
         elif otype == "hold":
+            if order.get("step_to"):
+                # The game forgets a march or attack left over from last turn only when it gets a new destination.
+                step_action = {
+                    "type": "move_to", "faction_key": faction_key, "character_cqi": order["cqi"],
+                    "x": order["step_to"][0], "y": order["step_to"][1], "queued": False, "enable_movement": True,
+                }
+                if mid_turn:
+                    step_action["enable_faction_movement"] = False
+                (immediate_actions if mid_turn else start_actions).append(step_action)
             if mid_turn and order.get("is_besieging"):
                 immediate_actions.append(
                     {
@@ -2217,6 +2314,30 @@ def build_state_writer_batches(
 
     immediate_actions = _sort_merge_descending(immediate_actions)
     normal_actions = _sort_merge_descending(normal_actions)
+    stance_reset_cqis = {
+        order["cqi"] for order in valid_orders if order.get("type") == "set_stance" and order.get("stance") == "DEFAULT"
+    }
+    post_reset_attacks = [
+        act for act in immediate_actions
+        if act["type"] in ("attack", "initiate_siege_assault") and act.get("character_cqi") in stance_reset_cqis
+    ]
+    immediate_actions = [act for act in immediate_actions if act not in post_reset_attacks]
+    # Attila drops earlier cm.attack() calls when multiple attacks run in the same Lua tick:
+    # keep at most one attack in the main immediate batch and send each extra attack in its own batch.
+    # An attack also halts every army still marching in the same tick (live, 26 Dec 2026: 38 tiles alone, 18 with an
+    # attack in the packet), so with marches in the main batch every attack gets its own batch after them.
+    extra_immediate_attacks: list[dict[str, Any]] = []
+    marches = any(act["type"] in ("move_to", "join_garrison") for act in immediate_actions)
+    seen_immediate_attack = False
+    kept_immediate: list[dict[str, Any]] = []
+    for act in immediate_actions:
+        if act["type"] == "attack" or (marches and act["type"] == "initiate_siege_assault"):
+            if marches or seen_immediate_attack:
+                extra_immediate_attacks.append(act)
+                continue
+            seen_immediate_attack = True
+        kept_immediate.append(act)
+    immediate_actions = kept_immediate
 
     if immediate_actions:
         batches.append(
@@ -2224,6 +2345,28 @@ def build_state_writer_batches(
                 immediate_actions, turn_phase="immediate", faction_key=faction_key, lite_snap=True, skip_before=True
             )
         )
+    for atk_act in extra_immediate_attacks:
+        batches.append(
+            sw_write.build_command(
+                [atk_act], turn_phase="immediate", faction_key=faction_key, lite_snap=True, skip_before=True
+            )
+        )
+    if post_reset_attacks:
+        post_reset_tagged = [{**act, "after_stance_reset": True} for act in post_reset_attacks]
+        if sum(1 for act in post_reset_tagged if act["type"] == "attack") > 1:
+            for act in post_reset_tagged:
+                batches.append(
+                    sw_write.build_command(
+                        [act], turn_phase="immediate", faction_key=faction_key, lite_snap=True, skip_before=True,
+                    )
+                )
+        else:
+            batches.append(
+                sw_write.build_command(
+                    post_reset_tagged,
+                    turn_phase="immediate", faction_key=faction_key, lite_snap=True, skip_before=True,
+                )
+            )
     for deal_act in ai_deal_actions:
         batches.append(
             sw_write.build_command(
@@ -2408,6 +2551,40 @@ def _observed_muster(ack: dict[str, Any]) -> set[int]:
     }
 
 
+def _wait_for_default_stance(
+    waiting_for: set[int],
+    *,
+    command_path: Path,
+    result_path: Path,
+    timeout_s: float,
+    sleep_fn: Any,
+    before_write: Any,
+) -> None:
+    """Pause until the engine shows DEFAULT, for well under a second.
+
+    An army whose recruits are still in training stays in MUSTER (live 27 Dec 2026): it can march and fight an adjacent
+    enemy, but the game ignores an attack that needs a march. The caller attacks even without confirmation.
+    """
+    pending = set(waiting_for)
+    for _ in range(STANCE_RESET_POLLS):
+        sleep_fn(STANCE_RESET_POLL_S)
+        probe = sw_write.build_command(
+            [{"type": "inspect", "character_cqi": cqi} for cqi in sorted(pending)],
+            turn_phase="immediate", lite_snap=True, skip_before=True,
+        )
+        _write_batches(probe, [probe], command_path, before_write)
+        try:
+            observed = sw_write.wait_for_result(probe["command_id"], result_path, timeout_s=min(timeout_s, 1.0))
+        except TimeoutError:
+            return
+        for action in observed.get("actions") or []:
+            char = (action.get("after") or {}).get("character") or {}
+            if char.get("stance") == STANCE_MAP["DEFAULT"]:
+                pending.discard(char.get("cqi"))
+        if not pending:
+            return
+
+
 def _wait_for_moves_before_muster(
     waiting_for: set[int],
     *,
@@ -2464,10 +2641,11 @@ def _submit_recruitment_after_muster(
     pending = set(waiting_for)
     deadline = time.monotonic() + min(timeout_s, MUSTER_CONFIRM_TIMEOUT_S)
     # Each separate inspect lets the campaign tick before checking the stance again.
-    for _ in range(4):
+    poll_s, polls = (0.1, 14) if config.SETTLE_CHECKS else (0.35, 4)
+    for _ in range(polls):
         if not pending or time.monotonic() >= deadline:
             break
-        sleep_fn(0.35)
+        sleep_fn(poll_s)
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
@@ -2580,6 +2758,11 @@ def submit_batches(
         and deal_wait_s <= 0.0
         and len(batches) >= 2
         and not muster_dependencies
+        and not any(a.get("after_stance_reset") for a in immediate_actions)
+        and not any(a.get("type") == "raise_army" and a.get("recruit_units") for a in immediate_actions)
+        and sum(1 for a in immediate_actions if a.get("type") == "attack") <= 1
+        and not (any(a.get("type") in ("move_to", "join_garrison") for a in immediate_actions)
+                 and any(a.get("type") in ("attack", "initiate_siege_assault") for a in immediate_actions))
         and callable(getattr(sw_write, "build_command_bundle", None))
     ):
         has_siege_chain = any(
@@ -2625,8 +2808,10 @@ def submit_batches(
         if a.get("type") in ("move_to", "join_garrison") and _is_int(a.get("character_cqi"))
     }
     acks: list[dict[str, Any]] = []
+    new_army_acks: list[dict[str, Any]] = []  # returned last: callers pair batches and acks by position
     saw_move_to = False
     saw_stance_flip = False
+    saw_attack = False
     saw_siege_attack = False
     saw_propose_deal = False
     muster_confirmed: set[int] = set()
@@ -2661,7 +2846,10 @@ def submit_batches(
             batch = {**batch, "actions": acts}
         if is_siege_followup and siege_wait_s > 0:
             with measure("siege_settle_wait"):
-                sleep_fn(siege_wait_s)
+                settle.siege_cannot_start(
+                    acks, {a.get("character_cqi") for a in acts}, siege_wait_s, sleep_fn=sleep_fn,
+                    command_path=command_path, result_path=result_path,
+                )
         waiting_move_cqis = (
             move_cqis
             & {
@@ -2677,24 +2865,57 @@ def submit_batches(
                     waiting_move_cqis, command_path=command_path, result_path=result_path,
                     timeout_s=timeout_s, sleep_fn=sleep_fn, before_write=before_write,
                 )
+        reset_cqis = {a["character_cqi"] for a in acts if a.get("after_stance_reset")}
+        if reset_cqis:
+            with measure("stance_reset_before_attack_wait"):
+                _wait_for_default_stance(
+                    reset_cqis, command_path=command_path, result_path=result_path,
+                    timeout_s=timeout_s, sleep_fn=sleep_fn, before_write=before_write,
+                )
+        elif saw_attack and batch.get("turn_phase") == "immediate" and any(a.get("type") == "attack" for a in acts):
+            with measure("attack_batch_gap_wait"):
+                settle.attack_started(
+                    acks, ATTACK_BATCH_GAP_S, sleep_fn=sleep_fn,
+                    command_path=command_path, result_path=result_path,
+                )
         waiting_for = (muster_dependencies & {
             a.get("character_cqi") for a in acts if a.get("type") == "recruit_unit" and a.get("requires_muster")
         }) - muster_confirmed
-        if batch["turn_phase"] == "immediate" and waiting_for:
+        deferred_raise_recruits: dict[int, tuple[str, list[str]]] = {}
+        dispatch_batch = batch
+        if batch.get("turn_phase") == "immediate":
+            for pos, act in enumerate(acts, 1):
+                if act.get("type") == "raise_army" and act.get("recruit_units"):
+                    deferred_raise_recruits[pos] = (
+                        str(act.get("faction_key") or batch.get("faction_key") or ""),
+                        [str(u) for u in act["recruit_units"] if u],
+                    )
+            if deferred_raise_recruits:
+                # Lua's inline raise_army recruitment runs in the same tick as MUSTER, before the engine
+                # applies the stance; strip it here and recruit after MUSTER confirmation instead.
+                dispatch_batch = {
+                    **batch,
+                    "actions": [
+                        {k: v for k, v in a.items() if k != "recruit_units"}
+                        if pos in deferred_raise_recruits else a
+                        for pos, a in enumerate(acts, 1)
+                    ],
+                }
+        if dispatch_batch["turn_phase"] == "immediate" and waiting_for:
             with measure("muster_confirmation_and_recruit_dispatch") as span:
-                span["command_id"] = batch["command_id"]
+                span["command_id"] = dispatch_batch["command_id"]
                 ack = _submit_recruitment_after_muster(
-                    batch, waiting_for, command_path=command_path, result_path=result_path,
+                    dispatch_batch, waiting_for, command_path=command_path, result_path=result_path,
                     timeout_s=timeout_s, sleep_fn=sleep_fn, before_write=before_write,
                 )
         else:
             with measure("command_publish"):
-                _write_batches(batch, [batch], command_path, before_write)
+                _write_batches(dispatch_batch, [dispatch_batch], command_path, before_write)
             with measure("writer_ack_wait") as span:
-                span["command_id"] = batch["command_id"]
+                span["command_id"] = dispatch_batch["command_id"]
                 ack = sw_write.wait_for_result(
-                    batch["command_id"], result_path, timeout_s=timeout_s,
-                    accept_queued=batch["turn_phase"] != "immediate",
+                    dispatch_batch["command_id"], result_path, timeout_s=timeout_s,
+                    accept_queued=dispatch_batch["turn_phase"] != "immediate",
                 )
         if is_siege_followup:
             ack = _retry_transient_immediate_batch(
@@ -2723,6 +2944,72 @@ def submit_batches(
                 before_write=before_write,
             )
         acks.append(ack)
+        if deferred_raise_recruits:
+            raised_targets: list[tuple[dict[str, Any], str, int, list[str]]] = []
+            for pos, act_res in enumerate(ack.get("actions") or [], 1):
+                if not isinstance(act_res, dict) or act_res.get("type") != "raise_army" or act_res.get("ok") is not True:
+                    continue
+                idx = act_res.get("index", pos)
+                if idx not in deferred_raise_recruits:
+                    continue
+                rv = act_res.get("return_value")
+                new_cqi = rv.get("character_cqi") if isinstance(rv, dict) else None
+                if _is_int(new_cqi):
+                    fk, ukeys = deferred_raise_recruits[idx]
+                    if ukeys:
+                        raised_targets.append((act_res, fk, int(new_cqi), ukeys))
+            if raised_targets:
+                stance_acts = [
+                    {
+                        "type": "force_character_force_into_stance",
+                        "faction_key": fk,
+                        "character_cqi": new_cqi,
+                        "stance_key": STANCE_MAP["MUSTER"],
+                    }
+                    for _, fk, new_cqi, _ in raised_targets
+                ]
+                stance_batch = sw_write.build_command(
+                    stance_acts, turn_phase="immediate", faction_key=raised_targets[0][1], lite_snap=True, skip_before=True,
+                )
+                with measure("command_publish"):
+                    _write_batches(stance_batch, [stance_batch], command_path, before_write)
+                with measure("writer_ack_wait") as span:
+                    span["command_id"] = stance_batch["command_id"]
+                    sw_write.wait_for_result(stance_batch["command_id"], result_path, timeout_s=timeout_s, accept_queued=False)
+                rec_acts: list[dict[str, Any]] = []
+                rec_owners: list[tuple[dict[str, Any], str]] = []
+                for act_res, fk, new_cqi, ukeys in raised_targets:
+                    for ukey in ukeys:
+                        rec_acts.append({
+                            "type": "recruit_unit",
+                            "faction_key": fk,
+                            "character_cqi": new_cqi,
+                            "unit_key": ukey,
+                            "requires_muster": True,
+                        })
+                        rec_owners.append((act_res, ukey))
+                rec_batch = sw_write.build_command(
+                    rec_acts, turn_phase="immediate", faction_key=raised_targets[0][1], lite_snap=True, skip_before=True,
+                )
+                with measure("muster_confirmation_and_recruit_dispatch") as span:
+                    span["command_id"] = rec_batch["command_id"]
+                    rec_ack = _submit_recruitment_after_muster(
+                        rec_batch, {cqi for _, _, cqi, _ in raised_targets},
+                        command_path=command_path, result_path=result_path,
+                        timeout_s=timeout_s, sleep_fn=sleep_fn, before_write=before_write,
+                    )
+                for pos, rec_res in enumerate(rec_ack.get("actions") or [], 1):
+                    idx = rec_res.get("index", pos) if isinstance(rec_res, dict) else pos
+                    if _is_int(idx) and 1 <= idx <= len(rec_owners):
+                        owner_res, ukey = rec_owners[idx - 1]
+                        rv = owner_res.get("return_value")
+                        if isinstance(rv, dict):
+                            rv.setdefault("recruited", []).append({
+                                "unit_key": ukey,
+                                "ok": isinstance(rec_res, dict) and rec_res.get("ok") is True,
+                                "message": str(rec_res.get("message") or "") if isinstance(rec_res, dict) else "",
+                            })
+                new_army_acks.append(rec_ack)
         if muster_dependencies:
             muster_confirmed.update(_observed_muster(ack))
         for act_res in ack.get("actions") or []:
@@ -2742,8 +3029,10 @@ def submit_batches(
             saw_move_to = True
         if any(a.get("type") == "force_character_force_into_stance" for a in acts):
             saw_stance_flip = True
+        if batch.get("turn_phase") == "immediate" and any(a.get("type") == "attack" for a in acts):
+            saw_attack = True
         if any(a.get("type") == "attack" and a.get("target_region_key") for a in acts):
             saw_siege_attack = True
         if is_propose_deal_batch:
             saw_propose_deal = True
-    return acks
+    return acks + new_army_acks

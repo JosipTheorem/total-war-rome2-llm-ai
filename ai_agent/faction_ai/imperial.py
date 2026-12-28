@@ -10,16 +10,15 @@ from typing import Any
 
 from . import config
 from .briefing import classify_building_category, rank_and_diversify_build_options
-from .memory import memory_for_prompt
 from .planner import (
     DIRECTED_MOVEMENT_RULES,
-    EARLY_DIPLOMACY_RULES,
     _COMPACT_JSON,
     _compact_notable_factions_for_prompt,
     _compact_our_faction_for_prompt,
     _invoke_agent_text,
     _order_schema_text,
-    _prepare_memory_for_turn_prompt,
+    _memory_json,
+    _shorten,
     _strip_json_fences,
     format_leader_profile_block,
     has_attrition_or_replenish_cues,
@@ -100,6 +99,30 @@ def _is_critical_or_border_region(reg: dict[str, Any], own_key: str) -> bool:
     return False
 
 
+_UNFRIENDLY_TIERS = {"unfriendly", "hostile", "bitter_enemy"}
+
+
+def _is_quiet_region(
+    reg: dict[str, Any], own_key: str, war_factions: set[str], neighbour_tiers: dict[str, str | None],
+) -> bool:
+    """True when nothing in or around the city needs attention this turn.
+
+    A border with a friendly or neutral faction is quiet. A neighbour whose attitude is unknown is not.
+    """
+    if reg.get("exposure_1t") or reg.get("neutral_threat_1t"):
+        return False
+    if _hybrid_region_priority(reg, own_key, war_factions)[0] <= 1:
+        return False
+    for adj in reg.get("adjacent") or []:
+        owner = str(adj.get("owner") or "") if isinstance(adj, dict) else ""
+        if not owner or owner == own_key:
+            continue
+        tier = neighbour_tiers.get(owner)
+        if tier is None or tier in _UNFRIENDLY_TIERS or "rebel" in owner:
+            return False
+    return True
+
+
 def _hybrid_region_priority(reg: dict[str, Any], own_key: str, war_factions: set[str]) -> tuple[int, int]:
     """Classify kept-region urgency: 0=acute crisis, 1=war border, 2=calm neutral border, 3=calm interior."""
     po = reg.get("public_order")
@@ -161,7 +184,10 @@ def build_hybrid_briefing(
     *,
     terrain_map: TerrainMap | None = None,
 ) -> dict[str, Any]:
-    """Return a trimmed briefing for Imperial Hybrid mode (Option B + A): crisis/border cities + top upgrades."""
+    """Return a trimmed briefing for Imperial Hybrid mode: full detail only for cities that are not quiet.
+
+    Quiet cities keep their key, name and coordinates, and compete for the few upgrades that are listed.
+    """
     out = dict(briefing)
     our = dict(briefing.get("our_faction") or {})
     own_key = str(our.get("key") or "")
@@ -169,19 +195,24 @@ def build_hybrid_briefing(
     war_factions = {str(k) for k in (our.get("at_war_with") or []) if k}
     build_limit, top_upgrades_limit, map_patches, max_detailed_regions = _hybrid_budget_for_size(len(raw_regions))
 
+    neighbour_tiers = {
+        str(fac.get("key")): fac.get("attitude_tier")
+        for fac in (briefing.get("notable_factions") or []) if isinstance(fac, dict)
+    }
+
     urgent_kept: list[dict[str, Any]] = []
     neutral_border_candidates: list[tuple[int, dict[str, Any]]] = []
     calm_regions: list[dict[str, Any]] = []
 
     for reg in raw_regions:
-        if _is_critical_or_border_region(reg, own_key):
-            prio, neg_wealth = _hybrid_region_priority(reg, own_key, war_factions)
-            if prio <= 1:
-                urgent_kept.append(reg)
-            else:
-                neutral_border_candidates.append((neg_wealth, reg))
-        else:
+        if _is_quiet_region(reg, own_key, war_factions, neighbour_tiers):
             calm_regions.append(reg)
+            continue
+        prio, neg_wealth = _hybrid_region_priority(reg, own_key, war_factions)
+        if prio <= 1 or reg.get("exposure_1t") or reg.get("neutral_threat_1t"):
+            urgent_kept.append(reg)
+        else:
+            neutral_border_candidates.append((neg_wealth, reg))
 
     neutral_border_candidates.sort(key=lambda item: (item[0], str(item[1].get("key") or "")))
     neutral_budget = max(0, max_detailed_regions - len(urgent_kept))
@@ -230,7 +261,7 @@ def build_hybrid_briefing(
             losing_money=bool(our.get("losing_money")),
         )
         for reg_rank_idx, opt in enumerate(ranked_calm):
-            if not isinstance(opt, dict):
+            if not isinstance(opt, dict) or opt.get("kind") == "swap":
                 continue
             is_upg = 1 if opt.get("kind") == "upgrade" else 0
             cat = classify_building_category(
@@ -263,6 +294,14 @@ def build_hybrid_briefing(
         our["interior_summary"] = {
             "calm_interior_regions": calm_count,
             "detailed_regions_shown": len(kept_regions),
+            **{
+                label: [{k: reg[k] for k in ("key", "name", "x", "y") if reg.get(k) is not None} for reg in regions]
+                for label, regions in (
+                    ("quiet_cities", calm_regions),
+                    ("other_border_cities", folded_regions[len(calm_regions):]),  # over the detail cap
+                )
+                if regions
+            },
             "native_ai_handles_routine_builds": True,
             "top_interior_upgrades": [row[-1] for row in top_calm_upgrades[:top_upgrades_limit]],
         }
@@ -427,6 +466,9 @@ def cluster_empire_theaters(
             out = dict(entity)
             out.pop("assault_odds", None)
             return out
+        if odds.get("also"):
+            odds = {**odds, "also": {c: ratio for c, ratio in odds["also"].items() if c in allowed_cqis}}
+            entity = {**entity, "assault_odds": odds}
         if isinstance(odds.get("rally_cqis"), list):
             local_rally = [c for c in odds["rally_cqis"] if c in allowed_cqis]
             if len(local_rally) != len(odds["rally_cqis"]):
@@ -574,7 +616,7 @@ def build_governor_briefing(
     for dip_k in ("allied_with", "defensive_allies_with", "military_allies_with", "vassals", "vassal_of"):
         if our.get(dip_k):
             gov_our[dip_k] = list(our[dip_k])
-    for fin_k in ("income", "expenses", "net_income", "losing_money", "upkeep_pressure", "force_management", "levy_pool", "leader"):
+    for fin_k in ("income", "expenses", "net_income", "losing_money", "upkeep_pressure", "force_management", "leader"):
         if our.get(fin_k) is not None and our.get(fin_k) is not False:
             gov_our[fin_k] = our[fin_k]
     if isinstance(our.get("rally_opportunities"), list):
@@ -738,15 +780,12 @@ def build_governor_prompt(
         rules += "\n" + DIRECTED_MOVEMENT_RULES
     ascii_map = str(gov_briefing.get("ascii_map") or "").strip()
     b_json = {k: v for k, v in gov_briefing.items() if k not in ("ascii_map", "player_faction_key")}
-    if config.COMPACT_NOTABLE_FACTIONS and isinstance(b_json.get("notable_factions"), list):
+    if isinstance(b_json.get("notable_factions"), list):
         b_json["notable_factions"] = _compact_notable_factions_for_prompt(b_json["notable_factions"])
-    elif isinstance(b_json.get("notable_factions"), list):
-        b_json["notable_factions"] = [
-            ({k: v for k, v in fac.items() if k != "is_human_player"} if isinstance(fac, dict) else fac)
-            for fac in b_json["notable_factions"]
-        ]
-    if config.COMPACT_OUR_FACTION and isinstance(b_json.get("our_faction"), dict):
+    if isinstance(b_json.get("our_faction"), dict):
         b_json["our_faction"] = _compact_our_faction_for_prompt(b_json["our_faction"])
+
+    b_json, ascii_map = _shorten(b_json, ascii_map)
 
     ruler_block = format_leader_profile_block(gov_briefing)
     intruder_clause = "assess `home_raid` intruders inside your provinces, " if include_war_initiative else ""
@@ -849,13 +888,8 @@ def build_emperor_prompt(
     emperor_our["armies"] = compact_armies
 
     nfs = briefing.get("notable_factions") or []
-    if config.COMPACT_NOTABLE_FACTIONS and isinstance(nfs, list):
+    if isinstance(nfs, list):
         nfs = _compact_notable_factions_for_prompt(nfs)
-    elif isinstance(nfs, list):
-        nfs = [
-            ({k: v for k, v in fac.items() if k != "is_human_player"} if isinstance(fac, dict) else fac)
-            for fac in nfs
-        ]
 
     payload: dict[str, Any] = {
         "turn": briefing.get("turn"),
@@ -893,9 +927,6 @@ def build_emperor_prompt(
     if briefing.get("directed_movement"):
         emp_rules += "\n" + DIRECTED_MOVEMENT_RULES
         payload["ongoing_marches"] = briefing.get("ongoing_marches") or []
-    if briefing.get("early_diplomacy"):
-        emp_rules += "\n" + EARLY_DIPLOMACY_RULES
-        payload["early_diplomacy"] = briefing["early_diplomacy"]
     ruler_block = format_leader_profile_block(briefing)
     emp_intruder_clause = "address `home_raid` intruders if dangerous, " if emp_war_init else ""
     sections = [
@@ -912,10 +943,10 @@ def build_emperor_prompt(
         emp_rules,
         "",
         "=== YOUR MEMORY FROM PREVIOUS TURNS ===",
-        json.dumps(_prepare_memory_for_turn_prompt(memory, briefing), **_COMPACT_JSON),
+        _memory_json(memory, briefing),
         "",
         f"=== TURN {briefing.get('turn')} IMPERIAL COUNCIL BRIEFING ===",
-        json.dumps(payload, **_COMPACT_JSON),
+        json.dumps(_shorten(payload, "")[0], **_COMPACT_JSON),
     ]
     if chat_recipients:
         recipients = ", ".join(sorted(chat_recipients))

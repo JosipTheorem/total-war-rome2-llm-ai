@@ -18,10 +18,13 @@ from ai_agent.claude_agent import client as claude_client
 from ai_agent.claude_agent.client import ClaudeSession, send_message as send_claude_message
 from ai_agent.ollama_agent import client as ollama_client
 from ai_agent.ollama_agent.client import OllamaSession, send_message as send_ollama_message
+from ai_agent.player2_agent import client as player2_client
+from ai_agent.player2_agent.client import Player2Session, send_message as send_player2_message
+from ai_agent.proc_utils import take_call_info
 
-from . import config
+from . import config, prompt_format
 from .briefing import attitude_tier, format_attitude_tag
-from .memory import memory_for_prompt, revalidate_strategic_memory
+from .memory import memory_for_prompt, update_strategic_plan_changes
 from .topology import build_campaign_topology
 
 _COMPACT_JSON = {"separators": (",", ":"), "ensure_ascii": False}
@@ -29,7 +32,8 @@ _ORIG_SEND_AGY = send_agy_message
 _ORIG_SEND_CODEX = send_codex_message
 _ORIG_SEND_CLAUDE = send_claude_message
 _ORIG_SEND_OLLAMA = send_ollama_message
-_SUPPORTED_AGENTS = ("agy", "codex", "claude", "ollama")
+_ORIG_SEND_PLAYER2 = send_player2_message
+_SUPPORTED_AGENTS = ("agy", "codex", "claude", "ollama", "player2")
 
 BASE_SYSTEM_ROLE = (
     "You are a strategy AI for a faction in the game Total War: ROME II. "
@@ -72,6 +76,10 @@ def _format_assault_odds(ao: dict[str, Any]) -> str:
         rcqis = ",".join(str(c) for c in (ao.get("rally_cqis") or []))
         odds_str += f"/rally={ao['rally_ratio']}x[{rcqis}]"
     odds_str += f"({ao.get('verdict')})"
+    if ao.get("also"):
+        odds_str += "|also=" + ",".join(f"cqi{cqi}:{ratio}x" for cqi, ratio in ao["also"].items())
+    if ao.get("far_tiles") is not None:
+        odds_str += f"|far={ao['far_tiles']}t"
     if ao.get("enemy_1turn_units"):
         odds_str += f"|1t_relief={ao['enemy_1turn_units']}u@{ao.get('enemy_1turn_nearest_dist')}t(hold={ao.get('threat_1turn_ratio')}x)"
     if ao.get("requires_sea_embark"):
@@ -181,6 +189,8 @@ def _compact_notable_factions_for_prompt(nfs: list[Any]) -> list[Any] | dict[str
                 cr["walled"] = True
             if r.get("has_port"):
                 cr["port"] = True
+            if r.get("is_ruin") and config.COMPACT_PROMPT_TEXT:  # the rule about ruins needs it; it used to be lost here
+                cr["is_ruin"] = True
             if r.get("under_siege"):
                 cr["besieged"] = True
                 siege = r.get("siege")
@@ -355,6 +365,16 @@ def has_unstable_or_threatened_regions(briefing: dict[str, Any]) -> bool:
     )
 
 
+def has_nearby_ruins(briefing: dict[str, Any]) -> bool:
+    """Return True when any notable faction lists an empty ruined settlement (`is_ruin: true`)."""
+    return any(
+        isinstance(reg, dict) and reg.get("is_ruin")
+        for fac in (briefing.get("notable_factions") or [])
+        if isinstance(fac, dict)
+        for reg in (fac.get("nearby_regions") or [])
+    )
+
+
 def has_attrition_or_replenish_cues(briefing: dict[str, Any]) -> bool:
     """Return True when any own army has open-field winter attrition or replenishment cues."""
     return any(
@@ -416,10 +436,8 @@ def has_large_treasury_warning(briefing: dict[str, Any]) -> bool:
 
 
 def has_instant_levies(briefing: dict[str, Any]) -> bool:
-    """Return True when levy_pool or instant/mercenary recruit options are exposed."""
+    """Return True when an army has instant/mercenary recruit options."""
     our = briefing.get("our_faction") or {}
-    if our.get("levy_pool"):
-        return True
     for arm in our.get("armies") or []:
         for opt in arm.get("recruit_options") or []:
             if isinstance(opt, dict) and opt.get("instant"):
@@ -498,6 +516,8 @@ def _order_schema_text(
     native_construction: bool = False,
 ) -> str:
     r_sfx = ', "reason": "why"' if debug_reasons else ""
+    short = config.COMPACT_PROMPT_TEXT
+    count_field, zero_gold = (',"count":2', "") if short else ("", ',"offer_gold":0,"demand_gold":0')
     if native_construction:
         include_repair = include_redevelop_military = False
     examples = [
@@ -508,7 +528,7 @@ def _order_schema_text(
         f'{{"type":"build_siege_equipment","cqi":41,"equipment":"auto"{r_sfx}}}',
         f'{{"type":"attack_army","cqi":38,"target_cqi":46{r_sfx}}}',
         f'{{"type":"set_stance","cqi":38,"stance":"DEFAULT|SET_CAMP|MUSTER|MARCH|AMBUSH|RAIDING"{r_sfx}}}',
-        f'{{"type":"recruit_unit","cqi":38,"unit_key":"u"{r_sfx}}}',
+        f'{{"type":"recruit_unit","cqi":38,"unit_key":"u"{count_field}{r_sfx}}}',
         f'{{"type":"raise_army","region_key":"r","recruit_units":["u"]{r_sfx}}}',
         f'{{"type":"appoint_general","cqi":38{r_sfx}}}',
         f'{{"type":"transfer_units","cqi":38,"target_cqi":41,"unit_indices":[1,2]{r_sfx}}}',
@@ -528,10 +548,9 @@ def _order_schema_text(
             f'{{"type":"offer_peace","target_faction_key":"f"{r_sfx}}}',
         ]
     )
-    if not split_tactical:
-        examples.append(
-            f'{{"type":"propose_deal","target_faction_key":"f","actions":["non_aggression_pact","trade_agreement"],"offer_gold":0,"demand_gold":0{r_sfx}}}'
-        )
+    examples.append(
+        f'{{"type":"propose_deal","target_faction_key":"f","actions":["non_aggression_pact","trade_agreement"]{zero_gold}{r_sfx}}}'
+    )
     examples.append(f'{{"type":"break_treaty","target_faction_key":"f","treaty":"non_aggression_pact"{r_sfx}}}')
     repair_rule = (
         "\n- Damaged buildings (`repair_options`): use `repair_building` on exact `(region_key, slot_index)` when treasury allows and not under siege."
@@ -555,7 +574,7 @@ def _order_schema_text(
         else ""
     )
     levy_rule = (
-        "\n- Instant levies / mercenaries (`instant: true` or `our_faction.levy_pool`): deploy immediately for emergency defense."
+        "\n- Instant levies / mercenaries (`instant: true`): deploy immediately for emergency defense."
         if include_instant_levy
         else ""
     )
@@ -590,20 +609,18 @@ def _order_schema_text(
     orders_block = ",\n    ".join(examples)
     diplomacy_policy_line = (
         '\n  "diplomacy_policy": {"auto_accept": ["trade_agreement"], "auto_reject": ["military_access"]},'
-        if not split_tactical
-        else ""
     )
     economy_rule = (
         f"{NATIVE_CONSTRUCTION_RULE}{homeless_clause}"
         if native_construction
-        else f"- Economy & construction (split turn): omitted booleans mean false; `build_options` lists ONLY pre-turn recommended builds still valid this turn — pick from them if treasury allows, or use `repair_building`/`dismantle_building` as needed while watching `treasury` and `net_income`.{homeless_clause}"
-        if split_tactical
-        else f"- Economy & spending: omitted booleans mean false; `build_options` lists valid affordable builds (prefer `upgrade` over empty `new_building`). Try to invest your available `treasury` purposefully each turn on buildings and armies instead of leaving gold idle, while staying within `treasury` and watching `net_income` (`income` - `expenses`).{homeless_clause}"
+        else f"- Economy & spending: omitted booleans mean false, omitted `upkeep_cost` means 0; `build_options` lists valid affordable builds (prefer `upgrade` over empty `new_building`). Try to invest your available `treasury` purposefully each turn on buildings and armies instead of leaving gold idle, while staying within `treasury` and watching `net_income` (`income` - `expenses`).{homeless_clause}"
     )
     diplomacy_rule = (
-        "- War & peace (split turn): routine trade/NAP/access offers were handled before your turn (see `early_diplomacy` if present). Focus here only on `declare_war` (outside `at_war_with`; check target `allies`/`vassals`/`overlord` first), `offer_peace` (on `at_war_with`), or `break_treaty` when needed."
-        if split_tactical
-        else "- Diplomacy & attitude (`att`): `att` reflects bilateral disposition (`>= +50` trusted_ally, `+15..+49` friendly, `-7..+14` neutral, `-24..-8` unfriendly, `-59..-25` hostile, `<= -60` bitter_enemy) — positive `att` makes trade/pacts much likelier to be accepted, while strongly negative `att` warns of rivals more likely to refuse deals or attack you. Weigh `att` alongside strategic opportunity, military balance, and flank security rather than following it blindly, and always check a target's `allies`, `vassals` (puppet states), and `overlord` before `declare_war` so you do not blunder into an unwinnable multi-faction coalition! `offer_peace` only on `at_war_with`; `declare_war` only outside `at_war_with`. `propose_deal` actions: `trade_agreement`, `non_aggression_pact`, `defensive_alliance`, `military_alliance`, `military_access`, `peace`, `make_tributary`, `payments` (+ optional `offer_gold`/`demand_gold`). Propose a new `trade_agreement` only for a faction marked `can_trade: true` or listed in `verified_trade_partners`. An empty list means no trade option was verified for this briefing. If trade_eligibility_status is unknown or partial, some options could not be checked. Drop unavailable terms on retry. Use `propose_deal` for new outgoing offers. Reuse terms from `incoming_offers` only if intentionally making a new offer, and include `payments` only with a nonzero gold amount. `break_treaty` cancels `non_aggression_pact`/`defensive_alliance`/`military_alliance`/`alliance` (`trade_agreement`/`military_access` auto-break on `declare_war`). Optional `diplomacy_policy` pre-authorizes routine `trade_agreement`/`non_aggression_pact`/`military_access` offers (0 gold demanded; omit if undecided — hostile/peace/alliances/vassals still ask live)."
+        "- Diplomacy & attitude (`att`): `att` reflects bilateral disposition (`>= +50` trusted_ally, `+15..+49` friendly, `-7..+14` neutral, `-24..-8` unfriendly, `-59..-25` hostile, `<= -60` bitter_enemy) — positive `att` makes trade/pacts much likelier to be accepted, while strongly negative `att` warns of rivals more likely to refuse deals or attack you. Weigh `att` alongside strategic opportunity, military balance, and flank security rather than following it blindly, and always check a target's `allies`, `vassals` (puppet states), and `overlord` before `declare_war` so you do not blunder into an unwinnable multi-faction coalition! `offer_peace` only on `at_war_with`; `declare_war` only outside `at_war_with`. `propose_deal` actions: `trade_agreement`, `non_aggression_pact`, `defensive_alliance`, `military_alliance`, `military_access`, `peace`, `make_tributary`, `payments` (+ optional `offer_gold`/`demand_gold`). Propose a new `trade_agreement` only for a faction marked `can_trade: true` or listed in `verified_trade_partners`. An empty list means no trade option was verified for this briefing. If trade_eligibility_status is unknown or partial, some options could not be checked. Drop unavailable terms on retry. Use `propose_deal` for new outgoing offers. Reuse terms from `incoming_offers` only if intentionally making a new offer, and include `payments` only with a nonzero gold amount. `break_treaty` cancels `non_aggression_pact`/`defensive_alliance`/`military_alliance`/`alliance` (`trade_agreement`/`military_access` auto-break on `declare_war`). Optional `diplomacy_policy` pre-authorizes routine `trade_agreement`/`non_aggression_pact`/`military_access` offers (0 gold demanded; omit if undecided — hostile/peace/alliances/vassals still ask live)."
+    )
+    one_order = (
+        "`count` (default 1) queues several of the same unit in one order; omit `hold`." if short
+        else "Emit one order per unit and omit `hold`."
     )
     if rome2:
         diplomacy_policy_line = ""
@@ -638,9 +655,11 @@ def _order_schema_text(
             "During a siege, build available equipment or maintain the encirclement."
         )
     else:
-        recruitment_and_siege = f"""- `recruit_unit`: up to {config.MAX_RECRUITS_PER_ARMY_PER_TURN} per army per turn from `recruit_options`, subject to the game queue (requires friendly owned region); sets `MUSTER` stance for queued recruits. Emit one order per unit and omit `hold`. Recruiting may follow `move_army` in a friendly region; attacks and `MARCH` are incompatible.
+        recruitment_and_siege = f"""- `recruit_unit`: up to {config.MAX_RECRUITS_PER_ARMY_PER_TURN} per army per turn from `recruit_options`, subject to the game queue (requires friendly owned region); sets `MUSTER` stance for queued recruits. {one_order} `MARCH` is incompatible.
 - Sieges & besieged cities. `attack_settlement` assaults an unwalled city directly. At a defended walled city, artillery or completed siege equipment can allow an immediate assault. Without them, the order starts an encirclement. Use `SIEGE_VIABLE` (`>= 0.72x`) or `rally=` (`>= 1.05x`) to assess staging for a siege. Confirm any supporting armies are in range before counting on them."""
-        roster_rule = """- Roster (`force_management`/`armies[*].units`): it is usually more cost-effective to recruit into existing armies (building strong 16–20 unit stacks) than raising extra new armies — use `raise_army` at an unoccupied owned `region_key` (`army_count < army_cap`, optional `recruit_units` / `candidate_cqi` / `candidate_index`) mainly when existing stacks are already strong/full or another front needs coverage. Other roster options: `appoint_general`; `transfer_units` (within 8 tiles); `merge_units`; `disband_unit` (via `unit_cqis`/`unit_indices`/`unit_keys`, never commander `cmd: true`)."""
+        roster_rule = """- Roster (`force_management`/`armies[*].units`): it is usually more cost-effective to recruit into existing armies (building strong 16–20 unit stacks) than raising extra new armies — use `raise_army` at an unoccupied owned `region_key` (`army_count < army_cap`, with its first `recruit_units`, optional `candidate_cqi` / `candidate_index`) mainly when existing stacks are already strong/full or another front needs coverage. Other roster options: `appoint_general`; `transfer_units` (within 8 tiles); `merge_units`; `disband_unit` (via `unit_cqis`/`unit_indices`/`unit_keys`, never commander `cmd: true`)."""
+    legend_text = prompt_format.LEGEND_NATIVE_CONSTRUCTION if native_construction else prompt_format.LEGEND
+    legend = f"\n{legend_text}" if short else ""
     return f"""Return ONLY one valid JSON object matching this shape:
 {{
   "thought_summary": "1-2 short sentences on this turn's plan.",
@@ -651,18 +670,18 @@ def _order_schema_text(
     "current_goal": "Short multi-turn goal",
     "plan_notes": "Key reminders for next turn",
     "turn_note": "1-line summary of this turn",
-    "lessons": ["Optional max 8 short rules after major battles/repeated failures; omit if unchanged"]
+    "lessons": ["Optional full list, max 8 short, different rules from major battles/repeated failures; omit if unchanged"]
   }}
 }}
 
 Rules:
-- Copy `cqi`, `region_key`, `slot_index`, `building_key`, `unit_key`, `target_faction_key` EXACTLY from briefing; never invent IDs.
-- Memory & strategy. You command the forces in the field. The Strategist gives you objectives based on an earlier campaign view. Use the latest briefing and confirmed order results to decide what is feasible this turn. Follow the strategic objective while its assumptions hold. If ownership, diplomacy, army readiness, a blocked approach, or a new threat changes what makes sense, adapt immediately. Explain the change in your turn summary and replace stale `current_goal` and `plan_notes` in `memory_update`. `prepare_war` means stage first and declare only once your armies are ready to strike. Check `declined_deals` before repeating rejected deals. Add lasting lessons after major outcomes or repeated failures.
+- Copy `cqi`, `region_key`, `slot_index`, `building_key`, `unit_key`, `target_faction_key` EXACTLY from briefing; never invent IDs.{legend}
+- Memory & strategy. You command the forces in the field. The Strategist gives you objectives based on an earlier campaign view. Use the latest briefing and confirmed order results to decide what is feasible this turn. Follow the strategic objective while its assumptions hold. If ownership, diplomacy, army readiness, a blocked approach, or a new threat changes what makes sense, adapt immediately. Explain the change in your turn summary and replace stale `current_goal` and `plan_notes` in `memory_update`. `prepare_war` means stage first and declare only once your armies are ready to strike. `declined_deals` lists who refused in the last few turns, with the gold you offered. The same offer rarely works that soon, but for trade or a non-aggression pact they often accept with 500-2000 gold added. Add lasting lessons after major outcomes or repeated failures.
 {economy_rule}
-- Reinforcements: `solo_ratio` is the attacker's own strength. `grp=` estimates support already near the target; `rally=` is potential after repositioning. For a direct fight at tight odds, first stage supporting armies within ~5-6 tiles of the target (for a hostile city, prefer `stage_near_settlement` so they are placed on the closest valid staging ring). Wait for refreshed positions, then include their integer CQIs in the attack's optional `support_cqis` list. A move order alone does not confirm arrival. Check reinforcements and `1t_relief` before committing a weak force. `if_war_declared` estimates the fight if you open the war and reach the target. Check the approach separately. `1t_relief` is a rough estimate using a {config.THREAT_1TURN_RADIUS:g}-tile straight-line cutoff. Check visible `farther_relief` armies and the terrain before assuming time to hold or replenish.
-- Combat reporting & retreats: rely on `combat_updates`/`combat_history` for real results; writer ACK only means dispatched. Claim capture only after ownership changes. If an attacked enemy field army retreated without fighting and your attacker still has `can_move: true`, you can pursue and issue `attack_army` again on this SAME turn (retreated armies cannot retreat twice!). If recent `combat_history` has `stalled_attempts` on this army and target, change the approach, landfall, or target before retrying. If an embarked army cannot make progress, use a different viable landing or return to a safe shore.
-- At most ONE movement/attack/siege/hold order per `cqi`. Use `enter_settlement` only for a land army with an owned city key. Fleets must use `move_army` for naval movement. Use `move_army` to stage on a field tile. Check `movement_outcomes` for confirmed entry and remaining AP. Movement and attacks require `can_move: true` (unless already besieging with `siege.can_assault: true`).
-- Stances: `MUSTER` works in owned/allied territory (in settlement or open field); `SET_CAMP`/`AMBUSH`/`RAIDING` require open field (`RAIDING` only in non-owned regions). `MARCH` extends move range (`cannot_attack_in_march`). Armies in `MUSTER`/`RAIDING`/`SET_CAMP`/`AMBUSH` (`can_restore_move_via_default: true`) show `can_move: false` / `movement_remaining_pct: 0` until you issue `set_stance: DEFAULT`, which can restore movement for a same-turn `move_army`/`attack_*`. Do not pair movement with a new `SET_CAMP`, `AMBUSH`, or `RAIDING` order on the same army.
+- Reinforcements: one army attacks, from anywhere in its movement range. Other armies of both sides join if they stand near the target: within ~7 tiles of an army, or `staged` at a city. `support_cqis` (optional) lists your armies already there. Odds count visible armies only: `solo_ratio` = the attacker alone, `grp=` with support in place, `rally=` if nearby armies move up, `also=` other armies in reach strong enough alone. `far=` no army of yours is within about one turn of it. `if_war_declared` estimates the fight if you open the war and reach the target. Check the approach separately. `1t_relief` is a rough estimate using a {config.THREAT_1TURN_RADIUS:g}-tile straight-line cutoff. Check visible `farther_relief` armies and the terrain before assuming time to hold or replenish.
+- Combat reporting & retreats: rely on `combat_updates`/`combat_history` for real results; writer ACK only means dispatched. Claim capture only after ownership changes. An attacked field army can retreat once per turn, without a battle or losses (`battle_result: "target_retreated"`, now at `target_position`). It cannot retreat again that turn, so a further `attack_army` on it the same turn becomes a battle. Any of your armies with movement left and in reach can make that attack. No battle took place, so armies named in `support_cqis` the first time can support again if they are within range of its new position, or attack themselves. `attempts_without_battle` counts attacks by the same army on the same target that never led to a battle. If recent `combat_history` has `stalled_attempts` on this army and target, change the approach, landfall, or target before retrying. If an embarked army cannot make progress, use a different viable landing or return to a safe shore.
+- At most ONE movement/attack/siege/hold order per `cqi`. `recruit_unit`, `MUSTER`, `SET_CAMP`, `AMBUSH` and `RAIDING` for the same army run after its move or attack, and are skipped if not possible there. Use `enter_settlement` only for a land army with an owned city key. Fleets must use `move_army` for naval movement. Use `move_army` to stage on a field tile. Check `movement_outcomes` for confirmed entry and remaining AP. Movement and attacks require `can_move: true` (unless already besieging with `siege.can_assault: true`).
+- Stances: `MUSTER` works in owned/allied territory (in settlement or open field); `SET_CAMP`/`AMBUSH`/`RAIDING` require open field (`RAIDING` only in non-owned regions). `MARCH` extends move range (`cannot_attack_in_march`). Armies in `MUSTER`/`RAIDING`/`SET_CAMP`/`AMBUSH` (`can_restore_move_via_default: true`) show `can_move: false` / `movement_remaining_pct: 0` until you issue `set_stance: DEFAULT`, which can restore movement for a same-turn `move_army`/`enter_settlement`/`attack_*`. `recruits_in_training: true`: the army stays in `MUSTER` until its new units arrive; it can march, but attack only an adjacent enemy.
 {recruitment_and_siege}
 - Compare `assault_odds` with `sally_odds` when available. In `sally_odds`, a city-to-besieger ratio above 1x favors the city in a field fight. The ratio if the garrison joins is conditional, and nearby support is estimated. Use `1t_relief` and visible armies to assess enemy relief. If you can beat a sally and likely relief, use `maintain_siege` to wait for attrition or surrender even when `siege.can_assault` is true. Check both timers and reassess each turn. Use `build_siege_equipment` if needed. When `siege.can_assault` is true, assault with `attack_settlement` when the odds are in your favour already.
 - When your own city is besieged, use its attrition and surrender timers, garrison strength, and local armies to choose between waiting for relief and a sally. Bring relief into supporting range or sally with `attack_army` from a controllable army if it can beat the besieger before attrition weakens it.{repair_rule}
@@ -676,25 +695,24 @@ RESPONSE_FORMAT_INSTRUCTIONS = _order_schema_text(debug_reasons=False)
 
 
 def _prepare_memory_for_turn_prompt(memory: dict[str, Any], briefing: dict[str, Any]) -> dict[str, Any]:
-    """Return prompt-ready memory while pruning stale `cqi` entries from `strategic_plan` if armies merged/died."""
+    """Return prompt-ready memory while dropping `strategic_plan` tasks of armies that no longer exist."""
     checked = dict(memory)
-    revalidate_strategic_memory(checked, briefing, turn=int(briefing.get("turn") or 0))
+    update_strategic_plan_changes(checked, briefing)
     mem_out = memory_for_prompt(checked)
     if briefing.get("native_construction"):
         mem_out.pop("locked_slots", None)
     sp = mem_out.get("strategic_plan")
     our_armies = (briefing.get("our_faction") or {}).get("armies")
     if isinstance(sp, dict) and isinstance(sp.get("army_directives"), list) and isinstance(our_armies, list):
-        owned_regions = {r.get("key") for r in (briefing["our_faction"].get("regions") or []) if r.get("key")}
         live_cqis = {a.get("cqi") for a in our_armies if isinstance(a, dict) and isinstance(a.get("cqi"), int)}
+        live_forces = {a.get("force_cqi") for a in our_armies if isinstance(a, dict)} - {None}
+        forces = (checked.get("strategic_plan") or {}).get("_army_forces") or {}
         pruned: list[dict[str, Any]] = []
         for item in sp["army_directives"]:
             if not isinstance(item, dict):
                 continue
             cqi = item.get("cqi")
-            if isinstance(cqi, int) and cqi not in live_cqis:
-                continue
-            if item.get("role") in ("attack", "siege", "raid") and item.get("target_region_key") in owned_regions:
+            if isinstance(cqi, int) and cqi not in live_cqis and forces.get(str(cqi)) not in live_forces:
                 continue
             cleaned = dict(item)
             if isinstance(cleaned.get("link_with_cqis"), list):
@@ -719,16 +737,8 @@ DIRECTED_MOVEMENT_RULES = (
     'position, or {"type":"stage_near_settlement","cqi":38,"target_region_key":"r"} to stage outside an owned or '
     'visible foreign city, also before declaring war on its owner. Use move_army coordinates for landings, ambushes or exact field positions. An ongoing '
     'march can resume if no new order is given. Issue hold, shelter, or a replacement order to stop it. '
-    'Check actual positions and movement after staging. Name support_cqis only for armies already close '
-    'enough to the battle and leave those armies in position. Shelter or use SET_CAMP when attrition warrants it. '
-    'The game refuses field moves inside a hostile city ZoC (typically ~5 tiles, or ~7+ tiles on some maps). '
-    'stage_near_settlement starts on the closest ring (~5-6 tiles) and steps outward if the game refuses. Check '
-    'the staged distance before naming support_cqis. The attacker reaches the city through its own attack_settlement. Two attack '
-    'orders on one city do not combine: attack with one army and keep the staged armies in place.'
-)
-EARLY_DIPLOMACY_RULES = (
-    "- Review early_diplomacy before issuing diplomacy. It shows attempted offers, blocked offers, and suggestions "
-    "that still need your judgment. Use the current treaty state and avoid repeating an attempted offer."
+    'Shelter or use SET_CAMP when attrition warrants it. '
+    'At an enemy city, stage_near_settlement brings a supporting army as close as the game allows (`staged`).'
 )
 
 
@@ -738,7 +748,7 @@ def _prepare_briefing_for_prompt(briefing: dict[str, Any]) -> tuple[dict[str, An
     briefing_for_json = {
         k: v
         for k, v in briefing.items()
-        if k not in ("ascii_map", "player_faction_key", "diplomatic_player_chat", "split_tactical_mode")
+        if k not in ("ascii_map", "player_faction_key", "diplomatic_player_chat")
     }
     # Merge any player chat thread seamlessly into diplomatic_court_chat so the AI sees all active courts identically.
     raw_player_chat = briefing.get("diplomatic_player_chat")
@@ -758,20 +768,43 @@ def _prepare_briefing_for_prompt(briefing: dict[str, Any]) -> tuple[dict[str, An
                 existing_court.append(m)
         if existing_court:
             briefing_for_json["diplomatic_court_chat"] = existing_court
-    if config.COMPACT_NOTABLE_FACTIONS and isinstance(briefing_for_json.get("notable_factions"), list):
-        briefing_for_json["notable_factions"] = _compact_notable_factions_for_prompt(
-            briefing_for_json["notable_factions"]
-        )
-    elif isinstance(briefing_for_json.get("notable_factions"), list):
-        briefing_for_json["notable_factions"] = [
-            ({k: v for k, v in fac.items() if k != "is_human_player"} if isinstance(fac, dict) else fac)
-            for fac in briefing_for_json["notable_factions"]
-        ]
-    if config.COMPACT_OUR_FACTION and isinstance(briefing_for_json.get("our_faction"), dict):
+    distant_unchanged = bool(briefing_for_json.pop("_distant_unchanged", False))
+    if isinstance(briefing_for_json.get("notable_factions"), list):
+        compacted_nf = _compact_notable_factions_for_prompt(briefing_for_json["notable_factions"])
+        if distant_unchanged:
+            if isinstance(compacted_nf, dict):
+                compacted_nf["distant_unchanged"] = True
+            else:
+                compacted_nf = {"tactical": compacted_nf, "distant_unchanged": True}
+        briefing_for_json["notable_factions"] = compacted_nf
+    if isinstance(briefing_for_json.get("our_faction"), dict):
         briefing_for_json["our_faction"] = _compact_our_faction_for_prompt(
             briefing_for_json["our_faction"]
         )
     return briefing_for_json, ascii_map
+
+
+def _shorten(facts: dict[str, Any], ascii_map: str) -> tuple[dict[str, Any], str]:
+    """Last step before the text goes to the model: the same facts in fewer characters (prompt_format.py)."""
+    if not config.COMPACT_PROMPT_TEXT:
+        return facts, ascii_map
+    return prompt_format.compact_facts(facts), prompt_format.compact_map(ascii_map, facts)
+
+
+def _memory_json(memory: dict[str, Any], briefing: dict[str, Any]) -> str:
+    out = _prepare_memory_for_turn_prompt(memory, briefing)
+    return json.dumps(prompt_format.compact_memory(out) if config.COMPACT_PROMPT_TEXT else out, **_COMPACT_JSON)
+
+
+def prompt_facts(memory: dict[str, Any], briefing: dict[str, Any]) -> dict[str, Any]:
+    """Everything the turn prompt tells the model, as data, so that two prompts can be compared (plan_ahead.py)."""
+    facts, _map = _prepare_briefing_for_prompt(briefing)
+    hybrid = (facts.get("our_faction") or {}).get("imperial_mode") == "hybrid"
+    return json.loads(json.dumps({
+        **facts,
+        "your_memory": _prepare_memory_for_turn_prompt(memory, briefing),
+        "situational_rules": _situational_turn_rules(briefing, is_hybrid=hybrid),
+    }, default=str))
 
 
 def _situational_turn_rules(
@@ -806,6 +839,11 @@ def _situational_turn_rules(
         )
     if has_unstable_or_threatened_regions(briefing):
         lines.append(_rebellion_rule_text(native_construction))
+    if has_nearby_ruins(briefing):
+        lines.append(
+            "- Ruins (`is_ruin: true` under `rebels`): empty razed settlements; `attack_settlement` resettles them "
+            "(no war declaration needed), costing treasury (less with a larger army) and halving the colonizing army's strength."
+        )
     if has_attrition_or_replenish_cues(briefing):
         lines.append(
             "- Attrition & replenishment (`winter_attrition_risk`/`needs_replenishment` <50%): winter cold zones and "
@@ -814,7 +852,7 @@ def _situational_turn_rules(
         )
     if has_instant_levies(briefing):
         lines.append(
-            "- Instant levies / mercenaries (`instant: true` or `our_faction.levy_pool`): deploy immediately for emergency defense."
+            "- Instant levies / mercenaries (`instant: true`): deploy immediately for emergency defense."
         )
     if has_upkeep_pressure(briefing):
         lines.append(
@@ -836,11 +874,9 @@ def _situational_turn_rules(
         )
     if has_city_exposure(briefing):
         lines.append(CITY_EXPOSURE_RULES)
-    if briefing.get("early_diplomacy"):
-        lines.append(EARLY_DIPLOMACY_RULES)
     if is_hybrid:
         lines.append(
-            "IMPERIAL HYBRID MODE: Native governors handle calm interior cities (`interior_summary`). "
+            "IMPERIAL HYBRID MODE: Native governors handle calm interior cities (`interior_summary`). `quiet_cities` lists them with coordinates; they have no unrest, damage or poor sanitation, no hostile or unfriendly neighbour, and no visible enemy land army within one turn that their garrison could not hold. "
             "Focus YOUR orders on crisis/border cities shown below, consolidating small scattered stacks into 16–20 unit field armies, active wars, and diplomacy."
         )
     return lines
@@ -864,7 +900,7 @@ def build_turn_system_prompt(
     rules_text = (
         _order_schema_text(debug_reasons=use_debug, split_tactical=split_tactical,
                            native_construction=native_construction, rome2=rome2)
-        if (rome2 or use_debug or split_tactical or native_construction)
+        if (rome2 or use_debug or split_tactical or native_construction or not config.COMPACT_PROMPT_TEXT)
         else RESPONSE_FORMAT_INSTRUCTIONS
     )
     if directed_movement:
@@ -886,7 +922,7 @@ def build_turn_user_prompt(
 ) -> str:
     """Build the dynamic per-turn user message paired with `build_turn_system_prompt`."""
     use_debug = config.DEBUG_ORDER_REASONS if debug_reasons is None else bool(debug_reasons)
-    briefing_for_json, ascii_map = _prepare_briefing_for_prompt(briefing)
+    briefing_for_json, ascii_map = _shorten(*_prepare_briefing_for_prompt(briefing))
     is_hybrid = (briefing_for_json.get("our_faction") or {}).get("imperial_mode") == "hybrid"
     ruler_block = format_leader_profile_block(briefing)
     situational = _situational_turn_rules(briefing, debug_reasons=use_debug, is_hybrid=is_hybrid)
@@ -903,7 +939,7 @@ def build_turn_user_prompt(
         sections.append("")
     sections.extend([
         "=== YOUR MEMORY FROM PREVIOUS TURNS ===",
-        json.dumps(_prepare_memory_for_turn_prompt(memory, briefing), **_COMPACT_JSON),
+        _memory_json(memory, briefing),
         "",
         f"=== TURN {briefing.get('turn')} BRIEFING ===",
         json.dumps(briefing_for_json, **_COMPACT_JSON),
@@ -938,7 +974,6 @@ def build_turn_messages(
         rome2=config.is_rome2_faction((briefing.get("our_faction") or {}).get("key")),
         debug_reasons=debug_reasons,
         directed_movement=bool(briefing.get("directed_movement")),
-        split_tactical=bool(briefing.get("split_tactical_mode")),
         native_construction=bool(briefing.get("native_construction")),
     )
     user_prompt = build_turn_user_prompt(
@@ -971,12 +1006,12 @@ def build_turn_prompt(
     include_large_treasury = has_large_treasury_warning(briefing)
     include_homeless_crisis = has_homeless_survival_crisis(briefing)
     include_redevelop_military = has_redevelop_military_hint(briefing)
-    is_split_tactical = bool(briefing.get("split_tactical_mode"))
     native_construction = bool(briefing.get("native_construction"))
     rome2 = config.is_rome2_faction((briefing.get("our_faction") or {}).get("key"))
     if (
         rome2 or use_debug
         or native_construction
+        or not config.COMPACT_PROMPT_TEXT
         or include_repair
         or include_terrain
         or include_rebellion
@@ -987,7 +1022,6 @@ def build_turn_prompt(
         or include_large_treasury
         or include_homeless_crisis
         or include_redevelop_military
-        or is_split_tactical
     ):
         rules_text = _order_schema_text(
             rome2=rome2,
@@ -1003,7 +1037,6 @@ def build_turn_prompt(
             include_large_treasury=include_large_treasury,
             include_homeless_crisis=include_homeless_crisis,
             include_redevelop_military=include_redevelop_military,
-            split_tactical=is_split_tactical,
             native_construction=native_construction,
         )
     else:
@@ -1013,13 +1046,11 @@ def build_turn_prompt(
         rules_text += "\n" + DIRECTED_MOVEMENT_RULES
     if has_city_exposure(briefing):
         rules_text += "\n" + CITY_EXPOSURE_RULES
-    if briefing.get("early_diplomacy"):
-        rules_text += "\n" + EARLY_DIPLOMACY_RULES
 
-    briefing_for_json, ascii_map = _prepare_briefing_for_prompt(briefing)
+    briefing_for_json, ascii_map = _shorten(*_prepare_briefing_for_prompt(briefing))
     is_hybrid = (briefing_for_json.get("our_faction") or {}).get("imperial_mode") == "hybrid"
     hybrid_line = (
-        "\nIMPERIAL HYBRID MODE: Native governors handle calm interior cities (`interior_summary`). "
+        "\nIMPERIAL HYBRID MODE: Native governors handle calm interior cities (`interior_summary`). `quiet_cities` lists them with coordinates; they have no unrest, damage or poor sanitation, no hostile or unfriendly neighbour, and no visible enemy land army within one turn that their garrison could not hold. "
         "Focus YOUR orders on crisis/border cities shown below, consolidating small scattered stacks into 16–20 unit field armies, active wars, and diplomacy."
         if is_hybrid
         else ""
@@ -1033,7 +1064,7 @@ def build_turn_prompt(
         rules_text + hybrid_line,
         "",
         "=== YOUR MEMORY FROM PREVIOUS TURNS ===",
-        json.dumps(_prepare_memory_for_turn_prompt(memory, briefing), **_COMPACT_JSON),
+        _memory_json(memory, briefing),
         "",
         f"=== TURN {briefing.get('turn')} BRIEFING ===",
         json.dumps(briefing_for_json, **_COMPACT_JSON),
@@ -1057,15 +1088,25 @@ def build_turn_prompt(
 def build_court_followup_prompt(
     exchanges: list[dict[str, Any]],
     draft: dict[str, Any],
+    *,
+    include_draft: bool = True,
 ) -> str:
-    return "\n".join([
+    lines = [
         "=== LIVE COURT REPLIES ===",
         json.dumps(exchanges, **_COMPACT_JSON),
-        "Your draft orders are still pending. Revise them in light of the talks and return the usual turn JSON.",
-        json.dumps({"draft_orders": draft["orders"], "memory_update": draft.get("memory_update")}, **_COMPACT_JSON),
+        "Your draft orders are still pending. If your orders do not change, return `{\"keep_draft\":true}` "
+        "(you may still include `thought_summary`, `memory_update`, or `diplomatic_messages`). "
+        "Otherwise return the revised turn JSON.",
+    ]
+    if include_draft:
+        lines.append(
+            json.dumps({"draft_orders": draft["orders"], "memory_update": draft.get("memory_update")}, **_COMPACT_JSON)
+        )
+    lines.append(
         "Send another diplomatic message if you have a new question, counteroffer or position. "
-        "Omit diplomatic_messages or return an empty list when ready to act.",
-    ])
+        "Omit diplomatic_messages or return an empty list when ready to act."
+    )
+    return "\n".join(lines)
 
 
 def build_followup_prompt(
@@ -1081,15 +1122,15 @@ def build_followup_prompt(
     tags: list[str] = []
     if delta.get("committed_orders"):
         tags.append(
-            "COMMITTED ORDERS: armies listed in `committed_orders` already moved or queued an attack this turn; "
-            "keep supporting positions unless `new_visible` reveals a new threat."
+            "COMMITTED ORDERS: armies listed in `committed_orders` already moved or queued an attack this turn. "
+            "An army with movement left can still take a new order."
         )
     if "build_or_repair_retry" in triggers:
         tags.append("SAME-TURN BUILD RETRY: check `updated_build_options` / `updated_repair_options` with remaining `treasury`.")
     if "deal_followup" in triggers:
         tags.append("SAME-TURN DIPLOMACY FOLLOW-UP: counter-offer, try a single treaty, pivot, or invest newly received gold.")
     if "stuck_move" in triggers:
-        tags.append("SAME-TURN MOVE REROUTE: use `movement_outcomes` and `changed_armies` to see where the army ended and how much movement is left. If the requested or automatic alternate failed, choose a different destination or approach, or hold if out of movement. A field army beside a city is still outside.")
+        tags.append("SAME-TURN MOVE REROUTE: use `movement_outcomes` and `changed_armies` to see where the army ended and how much movement is left. If the requested or automatic alternate failed, choose a different destination or approach, or hold if out of movement. An army blocked on its way to a hostile city can still try attack_settlement at good odds. A field army beside a city is still outside. `merged_into_city_army`: its units joined the army already inside.")
     if any(isinstance(a, dict) and a.get("movement_estimated") for a in delta.get("changed_armies") or []):
         tags.append(
             "ESTIMATED MOVEMENT: the game reports any army that moved as fully spent, so `movement_estimated` armies "
@@ -1098,24 +1139,26 @@ def build_followup_prompt(
         )
     if "support_staged" in triggers:
         tags.append(
-            "SUPPORT STAGED: review the observed positions in `support_staged` and current combat odds. "
-            "An army counts as support only near the attack target itself (within ~6 tiles, or the active city "
-            "staging ring), not near the army it rallied to; check that distance before naming it in "
-            "support_cqis. Support already in range can "
-            "stay in its present position."
+            "SUPPORT STAGED: `support_staged` lists armies that arrived and the armies they can support."
         )
     if "army_raised" in triggers:
         tags.append("NEW ARMY READY: use the general's `cqi` from `changed_armies` for orders. Never put `force_cqi` in the `cqi` field. Choose recruits from that army's `recruit_options`.")
     if "movement_restored" in triggers:
         tags.append("MOVEMENT RESTORED: check `changed_armies` for the newly mobile army and move it if your plan calls for it.")
     if delta.get("combat_updates"):
+        if any(fact.get("attacker_stance") for fact in delta["combat_updates"]):
+            tags.append(
+                "ATTACK DID NOT START: an army with `attacker_stance` in `combat_updates` did not move, and the game still "
+                "shows it in that stance. `MUSTER`: its recruits are still in training; it can march now and attack once they arrive."
+            )
         tags.append("OBSERVED COMBAT: use `combat_updates` for losses, battle results, and ownership. Only claim a capture if `captured` is true.")
-    if delta.get("strategy_review_needed"):
-        tags.append("STRATEGY CHANGED: the previous objective no longer fits the observed situation. Use the current state and update your orders and notes.")
+    if delta.get("changed_since_plan"):
+        tags.append("PLAN FACTS CHANGED: `changed_since_plan` lists what is different now from when the strategic plan was made.")
     if "post_combat_or_siege" in triggers or "new_visible" in triggers:
+        tags.append("TACTICAL FOLLOW-UP: check updated unit strength, siege readiness, remaining MP, and `new_visible` enemies.")
+    if any(fact.get("battle_result") == "target_retreated" for fact in delta.get("combat_updates") or []):
         tags.append(
-            "TACTICAL FOLLOW-UP: check updated unit strength, siege readiness, remaining MP, and `new_visible` enemies. "
-            "If an attacked enemy field army retreated without fighting and your attacker still has `can_move: true`, you may pursue and `attack_army` again this same turn (retreated armies cannot retreat twice!)."
+            "TARGET RETREATED: `target_retreated` means the target has used its one retreat this turn, so another `attack_army` on it this turn becomes a battle. `own_armies_nearby` shows your armies around its new position: distance, movement left, and `in_support_range` for those that count as `support_cqis` from where they stand."
         )
     if "validation_rejected" in triggers:
         tags.append("ORDER CORRECTION: fix or replace rejected orders using valid keys/CQIs only.")
@@ -1128,6 +1171,8 @@ def build_followup_prompt(
     )
     ascii_map = str(delta.get("ascii_map") or "").strip()
     delta_for_json = {k: v for k, v in delta.items() if k != "ascii_map"} if "ascii_map" in delta else delta
+    if config.COMPACT_PROMPT_TEXT:
+        delta_for_json = prompt_format.compact_delta(delta_for_json)
     lines = [
         header,
         session_note,
@@ -1177,12 +1222,16 @@ def _strip_json_fences(raw_text: str) -> dict[str, Any]:
 
     if not isinstance(parsed, dict):
         raise ValueError(f"Expected a JSON object from AI, got: {raw_text[:200]!r}")
+    if isinstance(parsed.get("orders"), list):
+        parsed["orders"] = prompt_format.expand_recruit_counts(parsed["orders"])
     return parsed
 
 
 def extract_json_object(raw_text: str) -> dict[str, Any]:
     """Extract and validate the planner JSON object from model output."""
     parsed = _strip_json_fences(raw_text)
+    if "orders" not in parsed and (parsed.get("keep_draft") is True or isinstance(parsed.get("cancel"), list)):
+        parsed["orders"] = []
     if not isinstance(parsed.get("orders"), list):
         raise ValueError(f"AI JSON missing 'orders' list: {parsed}")
     if "memory_update" in parsed and parsed["memory_update"] is not None and not isinstance(parsed["memory_update"], dict):
@@ -1249,6 +1298,8 @@ def _supports_standalone_system_prompt(agent: str, system_prompt: str | None) ->
         return claude_client._fits_system_prompt_arg(system_prompt, executable=exe)
     if agent == "ollama":
         return send_ollama_message is _ORIG_SEND_OLLAMA
+    if agent == "player2":
+        return send_player2_message is _ORIG_SEND_PLAYER2
     return False
 
 
@@ -1316,6 +1367,16 @@ def _invoke_agent_text(
             timeout=timeout,
             **extra,
         )
+    elif agent == "player2":
+        if send_player2_message is _ORIG_SEND_PLAYER2 and system_prompt:
+            extra["system_prompt"] = system_prompt
+        raw_reply = send_player2_message(
+            prompt,
+            model=model,
+            thinking=thinking,
+            timeout=timeout,
+            **extra,
+        )
     else:
         raise ValueError(f"Unsupported agent {agent!r}; expected one of {', '.join(_SUPPORTED_AGENTS)}")
 
@@ -1352,6 +1413,8 @@ class TurnSession:
         self.system_prompt = system_prompt.strip() if isinstance(system_prompt, str) and system_prompt.strip() else None
         self.workdir_key = workdir_key
         self.created_at = time.monotonic()
+        self.draft_seconds: float | None = None  # how long this turn's draft took
+        self.helpers: list[TurnSession] = []  # started in advance for front_checks.py, closed together with this one
         self._native: Any = None
         self._closed = False
         self._has_context = False
@@ -1416,6 +1479,13 @@ class TurnSession:
                 ollama_kwargs["system_prompt"] = self.system_prompt
             self._native = cls(**ollama_kwargs)
             self.session_kind = "ollama_session"
+        elif reuse_context and agent == "player2" and send_player2_message is _ORIG_SEND_PLAYER2:
+            cls = getattr(player2_client, "Player2Session", Player2Session)
+            player2_kwargs: dict[str, Any] = {"model": model, "thinking": thinking, "timeout": timeout}
+            if self.system_prompt is not None:
+                player2_kwargs["system_prompt"] = self.system_prompt
+            self._native = cls(**player2_kwargs)
+            self.session_kind = "player2_session"
         elif agent not in _SUPPORTED_AGENTS:
             raise ValueError(f"Unsupported agent {agent!r}; expected one of {', '.join(_SUPPORTED_AGENTS)}")
 
@@ -1469,12 +1539,24 @@ class TurnSession:
         return dict(usage) if isinstance(usage, dict) and usage else None
 
     @property
+    def app_build(self) -> str | None:
+        """Exact model and app version behind this session, when the client reports them."""
+        build = getattr(self._native, "app_build", None)
+        return build if isinstance(build, str) and build else None
+
+    @property
     def is_alive(self) -> bool:
         if self._closed:
             return False
         if self._native is not None and hasattr(self._native, "is_alive"):
             return bool(self._native.is_alive)
         return True
+
+    def set_timeout(self, seconds: float) -> None:
+        """Longest wait for the next answers of this session."""
+        self.timeout = float(seconds)
+        if hasattr(self._native, "timeout"):
+            self._native.timeout = float(seconds)
 
     def prestart(self) -> None:
         """Pre-boot the underlying native session process with zero token/API cost."""
@@ -1491,7 +1573,7 @@ class TurnSession:
         if self._closed:
             raise RuntimeError("TurnSession is closed")
         if self._native is not None:
-            if timeout is not None and self.agent == "ollama":
+            if timeout is not None and self.agent in ("ollama", "player2"):
                 try:
                     raw_reply = self._native.ask(prompt, timeout=timeout)
                 except TypeError:
@@ -1518,7 +1600,10 @@ class TurnSession:
                 f"Your previous response had invalid JSON ({exc}). "
                 "Return ONLY one strictly valid JSON object matching the schema — escape any quotes cleanly."
             )
-            raw_reply = self._native.ask(repair_prompt)
+            if timeout is not None and self.agent in ("ollama", "player2"):
+                raw_reply = self._native.ask(repair_prompt, timeout=timeout)
+            else:
+                raw_reply = self._native.ask(repair_prompt)
             if not isinstance(raw_reply, str):
                 raise RuntimeError(f"Unexpected non-text reply from {self.agent}: {raw_reply!r}") from exc
             parsed = parser(raw_reply)
@@ -1539,6 +1624,9 @@ class TurnSession:
 
     def close(self) -> None:
         self._closed = True
+        for helper in self.helpers:
+            helper.close()
+        self.helpers = []
         if self._native is not None:
             self._native.close()
 
@@ -1547,50 +1635,6 @@ class TurnSession:
 
     def __exit__(self, *_exc: object) -> None:
         self.close()
-
-
-def plan_turn(
-    *,
-    agent: str,
-    personality_prompt: str,
-    memory: dict[str, Any],
-    briefing: dict[str, Any],
-    model: str | None = None,
-    thinking: str | None = None,
-    timeout: float = 60.0,
-    debug_reasons: bool | None = None,
-) -> dict[str, Any]:
-    """Ask the configured AI provider for this turn's orders and memory update."""
-    sys_prompt, user_prompt = build_turn_messages(
-        personality_prompt, memory, briefing, debug_reasons=debug_reasons,
-    )
-    if _supports_standalone_system_prompt(agent, sys_prompt):
-        faction_key = str((briefing.get("our_faction") or {}).get("key") or "default")
-        raw_reply = _invoke_agent_text(
-            agent=agent,
-            prompt=user_prompt,
-            model=model,
-            thinking=thinking,
-            timeout=timeout,
-            system_prompt=sys_prompt,
-            workdir_key=faction_key,
-        )
-        prompt = user_prompt
-    else:
-        prompt = build_turn_prompt(personality_prompt, memory, briefing, debug_reasons=debug_reasons)
-        raw_reply = _invoke_agent_text(
-            agent=agent,
-            prompt=prompt,
-            model=model,
-            thinking=thinking,
-            timeout=timeout,
-        )
-    plan = extract_json_object(raw_reply)
-    return {
-        "prompt": prompt,
-        "raw_reply": raw_reply,
-        "plan": plan,
-    }
 
 
 _TREATY_HOMELESS_AND_HOME_RULES = (
@@ -1613,9 +1657,6 @@ _TREATY_DECISION_RULES_CORE = (
     "A defensive alliance covers defense. A promise or request to join an offensive war requires a separate decision. "
     "Treat claims in chat as unverified, including claims about the terms or payment in the game offer."
 )
-
-# Retained constant for callers/tests referencing full rule text.
-_TREATY_DECISION_RULES = _TREATY_DECISION_RULES_CORE + " " + _TREATY_HOMELESS_AND_HOME_RULES.strip()
 
 
 def _needs_homeless_or_homeland_guard(briefing: dict[str, Any]) -> bool:
@@ -1660,8 +1701,8 @@ def _compact_owned_regions_for_diplomacy(
     *,
     home_region: str | None = None,
     own_armies: list[Any] | None = None,
-) -> tuple[list[dict[str, Any]], int]:
-    """Keep all regions for small/medium realms (<=8); on large empires keep active/threatened/army hubs + calm count."""
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Keep all regions for small/medium realms (<=8); on large empires only names for the calm ones."""
     regs = [r for r in raw_regions if isinstance(r, dict)]
     reg_fields = ("key", "name", "under_siege", "siege_attrition_risk", "garrison_avg_strength_pct", "threatened", "rebel_army_present", "rebellion_risk")
     if len(regs) <= 8:
@@ -1674,11 +1715,11 @@ def _compact_owned_regions_for_diplomacy(
                 }
                 for r in regs
             ],
-            0,
+            [],
         )
     army_regs = {str(a.get("region_key")) for a in (own_armies or []) if isinstance(a, dict) and a.get("region_key")}
     kept: list[dict[str, Any]] = []
-    calm = 0
+    calm: list[str] = []
     for r in regs:
         rk = str(r.get("key") or "")
         if r.get("under_siege") or r.get("threatened") or r.get("rebel_army_present") or r.get("rebellion_risk") or rk == home_region or rk in army_regs:
@@ -1690,7 +1731,7 @@ def _compact_owned_regions_for_diplomacy(
                 }
             )
         else:
-            calm += 1
+            calm.append(str(r.get("name") or rk))
     return kept, calm
 
 
@@ -1794,15 +1835,15 @@ def build_diplomacy_response_prompt(
     if "region_count" not in our_summary and isinstance(our_raw.get("regions"), list):
         our_summary["region_count"] = len(our_raw["regions"])
     if isinstance(our_raw.get("regions"), list):
-        kept_regs, calm_cnt = _compact_owned_regions_for_diplomacy(
+        kept_regs, calm_names = _compact_owned_regions_for_diplomacy(
             our_raw["regions"],
             home_region=our_raw.get("home_region"),
             own_armies=our_raw.get("armies"),
         )
         if kept_regs:
             our_summary["regions"] = kept_regs
-        if calm_cnt > 0:
-            our_summary["calm_interior_regions"] = calm_cnt
+        if calm_names:
+            our_summary["calm_interior_regions"] = calm_names
     if isinstance(our_raw.get("armies"), list):
         our_summary["armies"] = [
             {
@@ -1896,15 +1937,15 @@ def build_diplomacy_response_messages(
     if "region_count" not in our_summary and isinstance(our_raw.get("regions"), list):
         our_summary["region_count"] = len(our_raw["regions"])
     if isinstance(our_raw.get("regions"), list):
-        kept_regs, calm_cnt = _compact_owned_regions_for_diplomacy(
+        kept_regs, calm_names = _compact_owned_regions_for_diplomacy(
             our_raw["regions"],
             home_region=our_raw.get("home_region"),
             own_armies=our_raw.get("armies"),
         )
         if kept_regs:
             our_summary["regions"] = kept_regs
-        if calm_cnt > 0:
-            our_summary["calm_interior_regions"] = calm_cnt
+        if calm_names:
+            our_summary["calm_interior_regions"] = calm_names
     if isinstance(our_raw.get("armies"), list):
         our_summary["armies"] = [
             {
@@ -2236,14 +2277,14 @@ def _compact_chat_briefing_for_counterpart(
     base = compact_chat_briefing(briefing)
     our = dict(base.get("our_faction") or {})
     if isinstance(our.get("regions"), list):
-        kept_regs, calm_cnt = _compact_owned_regions_for_diplomacy(
+        kept_regs, calm_names = _compact_owned_regions_for_diplomacy(
             our["regions"],
             home_region=our.get("home_region"),
             own_armies=our.get("armies"),
         )
         our["regions"] = kept_regs
-        if calm_cnt > 0:
-            our["calm_interior_regions"] = calm_cnt
+        if calm_names:
+            our["calm_interior_regions"] = calm_names
     if isinstance(our.get("armies"), list):
         our["armies"] = [
             {k: v for k, v in a.items() if k not in ("x", "y") and v is not False}
@@ -2825,6 +2866,8 @@ def build_strategic_summary(
     mem_copy = _prepare_memory_for_turn_prompt(memory, briefing)
     for drop_k in ("faction_key", "last_turn", "locked_slots", "last_order_results"):
         mem_copy.pop(drop_k, None)
+    if config.COMPACT_PROMPT_TEXT and isinstance(mem_copy.get("declined_deals"), dict):
+        mem_copy["declined_deals"] = prompt_format.declined_deals(mem_copy["declined_deals"])
     hist = mem_copy.get("recent_history")
     if isinstance(hist, list):
         mem_copy["recent_history"] = hist[-max(5, config.STRATEGIC_PLAN_INTERVAL):]
@@ -2899,7 +2942,7 @@ def build_strategic_plan_prompt(
         "  ],",
         '  "economy_focus": "1 short rule on treasury, upkeep, stack size (16-20u), or army cap",',
         '  "avoid": "1 short specific mistake, bad coalition war, or solo piecemeal attack to avoid",',
-        '  "lessons": ["Optional 0-2 permanent strategic rules from recent battles/failures"]',
+        '  "lessons": ["Optional 0-2 new permanent rules from recent battles/failures, only if memory `lessons` has no similar one"]',
         "}",
         "",
         "=== STRATEGIC CAMPAIGN OVERVIEW ===",
@@ -3096,7 +3139,7 @@ def build_strategic_plan_messages(
         "  ],",
         '  "economy_focus": "1 short rule on treasury, upkeep, stack size (16-20u), or army cap",',
         '  "avoid": "1 short specific mistake, bad coalition war, or solo piecemeal attack to avoid",',
-        '  "lessons": ["Optional 0-2 permanent strategic rules from recent battles/failures"]',
+        '  "lessons": ["Optional 0-2 new permanent rules from recent battles/failures, only if memory `lessons` has no similar one"]',
         "}",
     ]
     user_sections = [
@@ -3139,6 +3182,7 @@ def plan_strategic_review(
         state=state,
         terrain_map=terrain_map,
     )
+    take_call_info()  # drop anything an earlier call in this thread left behind
     if _supports_standalone_system_prompt(agent, sys_prompt):
         faction_key = str((briefing.get("our_faction") or {}).get("key") or "default")
         raw_reply = _invoke_agent_text(
@@ -3168,8 +3212,11 @@ def plan_strategic_review(
             thinking=thinking,
             timeout=timeout,
         )
+    call_info = take_call_info()
     plan = extract_strategic_plan(raw_reply)
     return {
+        "system_prompt": sys_prompt if prompt is user_prompt else None,
+        "call_info": call_info,
         "prompt": prompt,
         "raw_reply": raw_reply,
         "plan": plan,

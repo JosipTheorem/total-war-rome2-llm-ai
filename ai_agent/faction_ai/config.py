@@ -10,25 +10,26 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-# Which AI app runs the factions: "agy", "codex", "claude" (Claude Code) or "ollama" (local models)
+# Which AI app runs the factions: "agy", "codex", "claude" (Claude Code), "ollama" (local models)
+# or "player2" (free Player2 desktop app)
 AGENT: str = "agy"
 
-# Model name passed to the CLI (e.g. "gemini-4-hydrogen-low", "gpt-5.4-mini", or None for CLI default)
-MODEL: str | None = "gemini-4-hydrogen-low"
+# Model name passed to the CLI (e.g. "gemini-helium-low", "gpt-5.4-mini", or None for CLI default)
+MODEL: str | None = "gemini-helium-low"
 
 # Thinking / reasoning effort ("low", "medium", "high", or None for CLI default)
 THINKING: str | None = "low"
 # Optional thinking/model upgrade when at war (None keeps fast THINKING/MODEL defaults).
 WAR_THINKING: str | None = None
 WAR_MODEL: str | None = None
-# Periodic higher-thinking grand strategy review cadence (Feature #34).
+# Periodic grand strategy review cadence (Feature #34).
 STRATEGIC_PLAN_INTERVAL: int = 3
 STRATEGIC_PLAN_SHOCK_COOLDOWN: int = 2
-STRATEGIC_THINKING: str | None = "high"
+STRATEGIC_THINKING: str | None = "low"
 # None auto-aligns agy -low/-medium/-high suffix from active MODEL to STRATEGIC_THINKING.
 # You can also pin an explicit model here (e.g. "gemini-4-argon-high" or "gemini-3.8-flash-high").
 STRATEGIC_MODEL: str | None = None
-STRATEGIC_TIMEOUT_S: float = 90.0
+STRATEGIC_TIMEOUT_S: float = 300.0
 # True (recommended): inside watch_turns, compute the high-thinking strategic review
 # asynchronously between turns so AI factions think while the human player takes their turn.
 STRATEGIC_PLAN_ASYNC: bool = True
@@ -55,14 +56,28 @@ UNIVERSAL_PROMPT_NAME: str = "archetype_legend_of_total_war.txt"
 INCLUDE_FACTION_LORE: bool = True
 
 # Additional factions are opt-in. Use --also-watch mk_fact_wales with the watcher.
-FACTION_PROMPTS: dict[str, str] = {
-    "mk_fact_austria": "austria_alpine_survivor.txt",
-    "rom_fact_erebor": "lotr_erebor.txt",
-}
+FACTION_PROMPTS: dict[str, str] = {}
 
 
-# Every supported provider: three official CLIs plus a local Ollama server.
-AGENTS: tuple[str, ...] = ("agy", "codex", "claude", "ollama")
+# Every supported provider: three official CLIs, a local Ollama server and the Player2 app.
+AGENTS: tuple[str, ...] = ("agy", "codex", "claude", "ollama", "player2")
+
+# Player2 (free desktop app, each player signs in with their own account). See
+# ai_agent/player2_agent/client.py. The Game Client ID identifies this project (not a secret).
+PLAYER2_GAME_CLIENT_ID: str = "01a27ad6-0f1a-75ac-a99e-839e0a9c3a4e"
+# Feature name sent as `player2-resource` (only effective once Player2 registers it for this game).
+PLAYER2_RESOURCE: str | None = "campaign-planning"
+# Ping /health this often while the AI plays; stop after this long without a Player2 call.
+PLAYER2_HEARTBEAT_S: float = 60.0
+PLAYER2_HEARTBEAT_IDLE_S: float = 1800.0
+# Estimated tokens of conversation resent per call; older steps are dropped beyond it (credits).
+PLAYER2_HISTORY_TOKENS: int = 48000
+# Waits before retrying a busy Player2 AI service (HTTP 429/500/502/503), within the call's timeout.
+PLAYER2_RETRY_DELAYS_S: tuple[float, ...] = (10.0, 30.0, 60.0)
+# Retry only failures that came back within this many seconds (slow failures were likely billed).
+PLAYER2_RETRY_MAX_FAILED_S: float = 30.0
+# A retry is only sent when at least this much of the call's timeout is left after the wait.
+PLAYER2_RETRY_MIN_ATTEMPT_S: float = 120.0
 
 # Ollama (local models, free, no login). See ai_agent/ollama_agent/client.py.
 # None = the OLLAMA_HOST environment variable, else http://127.0.0.1:11434.
@@ -112,64 +127,68 @@ MAX_HISTORY: int = 10
 MAX_MILESTONES: int = 15
 MAX_LESSONS: int = 8
 MAX_TURN_STEPS: int = 3
-TURN_PLANNING_MODES = ("current", "building_shortlist", "split_turn")
 MAX_RECRUITS_PER_ARMY_PER_TURN: int = 3
 MAX_COMBAT_HISTORY: int = 8
 MAX_DIPLOMACY_NOTES: int = 8
 MAX_COURT_ROUNDS: int = 8
 CHAT_HISTORY_TURNS: int = 2
 
-# Straight-line planning hint only. The game decides battle reinforcement eligibility (~5-6 tiles in Attila).
-REINFORCEMENT_CANDIDATE_RADIUS: float = 6.0
-# Hostile settlement staging uses a 2-tier adaptive ring so it works across mods with different ZoC sizes:
-# - Inner ring (default): 5.10-5.80 tiles (verified on Dawnless Days Minas Morgul, 7 Dec 2026: 5.10 reached and
-#   joined the assault for a 4.16x decisive victory, whereas 7.21/7.28 failed to join).
-# - Outer ring (auto-promoted on blocked/refused inner moves): 7.28-7.62 tiles (verified on MK 1212 Philippopolis,
-#   1 Dec 2026: 7.07 refused, 7.28 reached and joined the assault).
-HOSTILE_SETTLEMENT_STAGING_RING: tuple[float, float] = (5.10, 5.80)
-HOSTILE_SETTLEMENT_STAGING_RING_OUTER: tuple[float, float] = (7.28, 7.62)
-SETTLEMENT_SUPPORT_RADIUS: float = 6.0
-SETTLEMENT_SUPPORT_RADIUS_OUTER: float = 7.62
-_OUTER_STAGING_CAMPAIGNS: set[str] = set()
+# Straight-line planning hint for field battles; the game decides who joins. MK 1212, 28 Dec 2026: an enemy army
+# 7.3 tiles from the target joined, our own army at 8.6 did not.
+REINFORCEMENT_CANDIDATE_RADIUS: float = 7.5
+# Live probes (1 Dec 2026): ~37 open-ground tiles per turn at action_points_per_turn 3168.
+TILE_AP_COST: float = 86.0
+# At a city whose closest tile is not known yet: at Minas Morgul (Dawnless Days) armies 7.2 tiles away did not join.
+DEFAULT_CITY_SUPPORT_RADIUS: float = 6.0
+# How close a field army may stand to a hostile city differs per city, and an army on the closest tile the game
+# accepts joins the assault (live 28 Dec 2026: 4.1 tiles at Isengard, 10.8 at Sinope). Learned from observed marches.
+MAX_CITY_STAGING_TILES: float = 11.0
+_CLOSEST_STAGING: dict[tuple[str, str], float] = {}
 
 
-def _staging_campaign_key(campaign_name: str | None) -> str:
-    return str(campaign_name or "default").strip().lower() or "default"
+def closest_staging(campaign_name: str | None, region_key: str | None) -> float | None:
+    """Distance at which an army stands as close to this city as the game allows, or None if not seen yet."""
+    return _CLOSEST_STAGING.get((str(campaign_name or ""), str(region_key or "")))
 
 
-def active_hostile_staging_ring(campaign_name: str | None = None) -> tuple[float, float]:
-    """Return the active (low, high) staging ring for this campaign (inner by default, outer if promoted)."""
-    if _staging_campaign_key(campaign_name) in _OUTER_STAGING_CAMPAIGNS:
-        return HOSTILE_SETTLEMENT_STAGING_RING_OUTER
-    return HOSTILE_SETTLEMENT_STAGING_RING
+def learn_closest_staging(campaign_name: str | None, region_key: str, distance: float) -> None:
+    """Remember a refused further approach. Sides of a city differ, so the widest accepted one counts."""
+    key = (str(campaign_name or ""), region_key)
+    _CLOSEST_STAGING[key] = max(distance, _CLOSEST_STAGING.get(key, 0.0))
 
 
-def active_settlement_support_radius(campaign_name: str | None = None) -> float:
-    """Return the active settlement support radius matching the campaign's staging ring."""
-    if _staging_campaign_key(campaign_name) in _OUTER_STAGING_CAMPAIGNS:
-        return SETTLEMENT_SUPPORT_RADIUS_OUTER
-    return SETTLEMENT_SUPPORT_RADIUS
+def settlement_support_radius(campaign_name: str | None, region_key: str | None) -> float:
+    """How near a city an army must stand to count as support for an assault on it."""
+    learned = closest_staging(campaign_name, region_key)
+    return DEFAULT_CITY_SUPPORT_RADIUS if learned is None else learned + 0.1
 
 
-def promote_hostile_staging_ring(campaign_name: str | None = None) -> tuple[float, float]:
-    """Promote a campaign from the inner ring to the outer ring after the engine refuses an inner-ring move."""
-    _OUTER_STAGING_CAMPAIGNS.add(_staging_campaign_key(campaign_name))
-    return HOSTILE_SETTLEMENT_STAGING_RING_OUTER
+def reset_closest_staging() -> None:
+    _CLOSEST_STAGING.clear()
 
 
-def reset_hostile_staging_ring(campaign_name: str | None = None) -> None:
-    """Reset adaptive staging-ring promotion (for tests or fresh campaigns)."""
-    if campaign_name is None:
-        _OUTER_STAGING_CAMPAIGNS.clear()
-    else:
-        _OUTER_STAGING_CAMPAIGNS.discard(_staging_campaign_key(campaign_name))
 # Re-run the native trade-eligibility probe at most this often while trade inputs are unchanged.
 TRADE_PROBE_INTERVAL_TURNS: int = 5
-# Speculative Step-1 pre-planning & warm replan while earlier factions take their turns.
-# Off by default: the speculative draft rarely matches the final turn state, so it mostly adds tokens.
-SPECULATIVE_PREPLAN_ENABLED: bool = False
+# Plan the turn early, then let the same session review the draft against the real turn start (plan_ahead.py):
+#   "off"         -> plan only when the faction is held.
+#   "early"       -> every LLM faction drafts its whole turn shortly before it: the first one during the player's turn,
+#                    the others while the LLM faction before them plays, or from the End Turn click if that
+#                    leaves too little time (draft_timing.py). At its own turn buildings and diplomacy are
+#                    sent as drafted (impossible ones are skipped) and only army orders can still be changed (default).
+PLAN_AHEAD_MODES = ("off", "early")
+PLAN_AHEAD: str = "early"
+# Longest wait for one front agent. They answered in 2-18 s in the recorded runs; twice one hung until the full timeout.
+# Then the question goes to a new process or to the drafting session. The limit is the time this turn's draft took, at
+# least FRONT_AGENT_MIN_TIMEOUT_S, so that slow models and high thinking levels get more.
+FRONT_AGENT_TIMEOUT_S: float = 60.0
+FRONT_AGENT_MIN_TIMEOUT_S: float = 25.0
+# "early" mode: a draft that takes three times as long as the faction's usual one, and at least this long, hangs. It is
+# asked again in a new session with the normal timeout. (150 Terra drafts: one hung for 300 s, the others took up to 68 s.)
+DRAFT_MIN_TIMEOUT_S: float = 75.0
 # Instant (<1ms) policy fast-path for free routine trade/NAP/access offers without waking the LLM.
 FAST_POLICY_DIPLOMACY_ENABLED: bool = True
+# A refused deal is shown to the model for this many turns. Asking again sooner almost never works; waiting longer does not help.
+DECLINED_DEAL_TURNS: int = 5
 # When a free peace offer is refused, Python sends one paid peace offer of this size without another model
 # call (0 = off). It is skipped if the treasury would fall below the reserve, if the model already offered
 # gold to that faction this turn, or if a paid offer of at least this size was refused in the last few turns.
@@ -186,23 +205,35 @@ NEUTRAL_THREAT_MAX_ATTITUDE: int = 5
 LLM_CONTROLLED_FACTIONS: set[str] = set()
 # Named multi-turn land movement goals (enter_settlement, rally_with, stage_near_settlement).
 DIRECTED_MOVEMENT_ENABLED: bool = True
-# Straight-line screening radius for potential relief. Terrain and movement determine actual reach.
-THREAT_1TURN_RADIUS: float = 30.0
+# Straight-line radius within which an army counts as one turn away: a full turn on open ground (action points 3168,
+# about 86 per tile). In the 100-turn WRE/ERE run 82% of 354 attacks on us came from within it, 68% from within 30.
+THREAT_1TURN_RADIUS: float = 37.0
 
-# Timeout in seconds for each AI CLI call, including a follow-up call.
-TIMEOUT_S: float = 60.0
+# Timeout in seconds for each AI call, including a follow-up call. 300 s since 15 Dec 2026: Player2's
+# default model needed 113 s for one real turn prompt (9k tokens in), and 60-180 s limits timed out.
+TIMEOUT_S: float = 300.0
 
 # Map distance radius for nearby enemy/neutral regions & armies included in the briefing
 NEARBY_RADIUS: float = 65.0
 # Extended scouting radius for factions we are actively at war with (shows reserves behind border towns)
 WAR_NEARBY_RADIUS: float = 90.0
 
-# Compact prompt representations (set False to revert to full uncompacted JSON).
-COMPACT_NOTABLE_FACTIONS: bool = True
-COMPACT_OUR_FACTION: bool = True
+# Shorter text for the same facts (prompt_format.py) and shorter model answers ("count" for equal recruits).
+# False gives the longer prompt from before 26 December 2026. Restart the app after a change.
+COMPACT_PROMPT_TEXT: bool = True
 
-# Campaign & tactical map rendering mode ("standard" = clean sea/land Map 1 + larger target-aware 1:1 Map 2).
-TERRAIN_MAP_MODE: str = "standard"
+# After orders, ask the game whether the armies are finished (settle.py) instead of always pausing 0.85-3.5 s.
+# In any doubt the full pause stays. False: always the full pause. Restart the app after a change.
+SETTLE_CHECKS: bool = True
+
+# Rolling multi-turn main sessions (rolling_session.py): keep a faction's main planning session warm for up to
+# K consecutive turns (with a safe diff briefing) to reuse provider prompt caches.
+# Measured 27 Dec 2026: Antigravity needs about as many tokens either way, but drafts of turns 2-3 are 3-4 s faster. Codex
+# gained neither: the same new input for a big faction, 27,000-51,000 re-read tokens on top, and drafts no faster.
+# Claude (Sonnet, turns 2-3): 17 % cheaper drafts with a new conversation, the same speed.
+# Automatically disabled (1) for Codex, Claude, Player2 (billed per resent token) and for multi-faction Ollama (KV-cache eviction).
+# Set to 1 to disable rolling sessions everywhere.
+ROLLING_SESSION_TURNS: int = 3
 
 # Wider distance radius for strategic/diplomatic-only neighbors (no regions/armies included)
 DIPLOMACY_RADIUS: float = 180.0

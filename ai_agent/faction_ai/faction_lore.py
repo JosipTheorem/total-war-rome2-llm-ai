@@ -12,7 +12,6 @@ import os
 from pathlib import Path
 import re
 import struct
-from typing import Any
 
 from game_controler.rome2_paths import default_game_root
 from game_controler.start_game_continue.launch_continue import parse_used_mods

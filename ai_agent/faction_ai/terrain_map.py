@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import array
 from dataclasses import dataclass
+from functools import lru_cache
 import hashlib
 import heapq
 import math
@@ -26,7 +27,6 @@ CGT_MARSH = 3
 CGT_LIGHT_FOREST = 4
 CGT_JUNGLE = 5
 CGT_HILLY_LIGHT_FOREST = 6
-CGT_HILLS = 7
 CGT_MOUNTAIN = 8
 CGT_GRASSLAND = 9
 CGT_DESERT = 10
@@ -107,6 +107,7 @@ class TerrainMap:
     source_path: str = ""
     _tundra_min_y_cached: int | None = None
     _tundra_scanned: bool = False
+    _landmass_labels_cached: array.array | None = None
 
     def tundra_min_y(self) -> int | None:
         """Return lowest map Y coordinate containing CGT_TUNDRA tiles, or None if absent."""
@@ -1064,10 +1065,7 @@ def render_briefing_maps(
     max_patches: int = 2,
 ) -> str:
     """Render clean land/sea strategic theater + larger merged 1:1 tactical patch(es) when needed."""
-    from . import config as _cfg
-
-    mode = str(getattr(_cfg, "TERRAIN_MAP_MODE", "standard") or "standard").strip().lower()
-    if mode == "off" or tmap.width <= 0 or tmap.height <= 0:
+    if tmap.width <= 0 or tmap.height <= 0:
         return ""
     labels_by_pt: dict[tuple[int, int], list[tuple[int, str]]] = {}
     markers, own_armies_by_cqi = _entity_overlays(
@@ -1104,7 +1102,7 @@ def render_briefing_maps(
         and patches[0][2] <= min(pt[1] for pt in in_bbox_pts)
         and patches[0][4] >= max(pt[1] for pt in in_bbox_pts)
     )
-    if mode != "tactical_only" and (span_x > 46 or span_y > 24 or not patches) and not single_patch_covers_all:
+    if (span_x > 46 or span_y > 24 or not patches) and not single_patch_covers_all:
         ov = _render_overview_block(
             tmap,
             markers,
@@ -1429,6 +1427,60 @@ def check_cross_sea_embark(
     return True, best_water
 
 
+@lru_cache(maxsize=2)
+def _landmass_labels(width: int, height: int, tile_bytes: bytes) -> array.array:
+    """Number every connected piece of walkable land (0 = not walkable).
+
+    Takes about half a second on a full map. Keyed by map content, because the map file is
+    loaded again every turn.
+    """
+    tiles = array.array("H")
+    tiles.frombytes(tile_bytes)
+    kinds = sorted(set(tiles))
+    one_of_each = TerrainMap(width=len(kinds), height=1, tiles=array.array("H", kinds))
+    walkable_kinds = {raw for i, raw in enumerate(kinds) if _is_walkable_land(one_of_each, i, 0, frozenset())}
+    walkable = bytearray(raw in walkable_kinds for raw in tiles)
+    size = width * height
+    labels = array.array("I", bytes(array.array("I").itemsize * size))
+    count = 0
+    for first in range(size):
+        if not walkable[first]:
+            continue
+        count += 1
+        walkable[first] = 0  # cleared once labelled
+        labels[first] = count
+        stack = [first]
+        while stack:
+            i = stack.pop()
+            x = i % width
+            # Four neighbours are enough: A* only steps diagonally when both side tiles are walkable.
+            for j in (i - 1 if x else -1, i + 1 if x < width - 1 else -1, i - width, i + width):
+                if 0 <= j < size and walkable[j]:
+                    walkable[j] = 0
+                    labels[j] = count
+                    stack.append(j)
+    return labels
+
+
+def _on_separate_landmasses(tmap: TerrainMap, start: tuple[int, int], goal: tuple[int, int]) -> bool:
+    """True only when no land path can exist between two points, whatever stands in the way."""
+    if max(abs(start[0] - goal[0]), abs(start[1] - goal[1])) <= 2:
+        return False
+    labels = tmap._landmass_labels_cached
+    if labels is None:
+        labels = tmap._landmass_labels_cached = _landmass_labels(
+            tmap.width, tmap.height, array.array("H", tmap.tiles).tobytes()
+        )
+
+    def nearby(point: tuple[int, int]) -> set[int]:
+        # A* may start or end on a tile that is not walkable itself (port, coast), so look around it.
+        x, y = point
+        cells = ((x, y), (x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1))
+        return {labels[b * tmap.width + a] for a, b in cells if 0 <= a < tmap.width and 0 <= b < tmap.height} - {0}
+
+    return not nearby(start) & nearby(goal)
+
+
 def find_land_path(
     tmap: TerrainMap,
     start: tuple[int, int],
@@ -1453,6 +1505,8 @@ def find_land_path(
     allowed = {s_pt, g_pt}
     if _segment_clear(tmap, s_pt, g_pt, blocked, zoc, allowed):
         return [s_pt, g_pt]
+    if _on_separate_landmasses(tmap, s_pt, g_pt):
+        return None
 
     path, hit_limit = _run_land_astar(
         tmap,
@@ -1593,54 +1647,30 @@ def is_cached_route_detour(
     return length > ROUTE_DETOUR_RATIO * straight and length - straight >= ROUTE_DETOUR_MIN_EXTRA_TILES
 
 
-def snap_outside_hostile_ring(
-    tmap: TerrainMap,
-    briefing: dict[str, Any],
-    faction_key: str,
-    start: tuple[int, int],
-    destination: tuple[int, int],
-    hostile_cities: list[tuple[str, tuple[int, int]]],
-    ring: tuple[float, float],
-) -> tuple[tuple[int, int], str] | None:
-    """Move a field destination the game would refuse (too close to an at-war city) out to the staging ring.
+def city_approach_tiles(
+    tmap: TerrainMap, start: tuple[int, int], center: tuple[int, int], taken: set[tuple[int, int]],
+) -> list[tuple[int, int]]:
+    """Land tiles in a straight line towards a city, far to near, to send as one queued march.
 
-    Returns `(tile, region_key)` or None when nothing should change: the destination is outside
-    every ring, sits on the city tile itself, or the army already stands closer than the ring (it was
-    allowed there, e.g. after a battle). An army standing on the ring band gets its own tile back, so
-    the caller can refuse the move instead of bouncing it along the ring.
+    How close a field army may stand differs per city (4.5 to 11 tiles in the live probes of 28 Dec 2026).
+    The game skips the tiles it refuses, so the army ends on the closest one it accepts.
     """
-    low, high = ring
-    inside = sorted(
-        (math.dist(destination, xy), key, xy) for key, xy in hostile_cities
-        if 0 < math.dist(destination, xy) < low
-    )
-    if not inside:
-        return None
-    _, city_key, center = inside[0]
-    start_dist = math.dist(start, center)
-    if start_dist < low:
-        return None
-    if start_dist <= high:
-        return start, city_key
-    blocked, zoc = collect_astar_obstacles(briefing, faction_key)
-    city_tiles = {xy for _, xy in hostile_cities}
-    span = math.ceil(high)
-    candidates = [
-        (center[0] + dx, center[1] + dy)
-        for dx in range(-span, span + 1) for dy in range(-span, span + 1)
-        if low * low <= dx * dx + dy * dy <= high * high
-    ]
-    free = [
-        p for p in candidates
-        if p not in zoc and p not in city_tiles and p != start and _is_walkable_land(tmap, p[0], p[1], blocked)
-    ]
-    if not free:
-        return None
-    best = min(
-        free,
-        key=lambda p: (exposed_move_tile(tmap, briefing, p), math.dist(p, destination), math.dist(p, start), p),
-    )
-    return best, city_key
+    distance = math.dist(start, center)
+    radius = 13.0 if distance > 18 else distance - 0.5
+    tiles: list[tuple[int, int]] = []
+    closest = distance
+    while radius >= 3.0:
+        aim = [c + (s - c) * radius / distance for s, c in zip(start, center)]
+        near = [
+            tile for dx in range(-3, 4) for dy in range(-3, 4)
+            if 3.0 <= math.dist(tile := (round(aim[0]) + dx, round(aim[1]) + dy), center) <= closest - 0.2
+            and _is_walkable_land(tmap, *tile, taken) and all(math.dist(tile, other) >= 2 for other in taken)
+        ]
+        if near:
+            tiles.append(min(near, key=lambda tile: math.dist(tile, aim)))
+            closest = math.dist(tiles[-1], center)
+        radius -= 0.5
+    return tiles
 
 
 def route_move_waypoints(
