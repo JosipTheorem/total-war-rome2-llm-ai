@@ -1378,3 +1378,22 @@ start) and state read work, 115 factions. Attack on an own city answers "target 
 attack on a city at peace answers "not at war with the owner of rom_thracia_thracia". All user saves unchanged.
 Uninstall was tried on a copy of the bridge folder only: logs stay, Lua and DLLs go.
 Not tried in game: an LLM turn with the new briefing, an offer to the human player, Simple mode with real mods.
+
+## 2026-12-29 14:39-15:05 - Forced march, dropped routes, turn notes (in-game)
+
+Follow-up to a review of the 5-turn match of 2026-12-28. All on copies of its `autosave_after_turn_004.save`.
+That review also found that the old resume let the native AI replay turn 3, so its turns 3-4 mix two timelines.
+
+- **DOUBLE_TIME:** armies the native AI leaves in this stance were shown as `can_move: false`. Live: fleet 10 moved 8 tiles
+  straight from it, army 9 after DEFAULT. It is now read as MARCH. Attacking from it was not tried.
+- **Dropped route:** army 5 got 16 queued tiles and stopped on the first with 81% movement left, twice in the same way.
+  Sending the rest once more made it walk on. The retry step now does that when at least half the movement is left.
+  Why the game drops the queue is unknown.
+- **Turn notes:** "Not done: 3x recruit_unit (reason)" and "Planned: ..." replace "Validation blocked" and "Unverified
+  planner note". The dispatch sentence is gone.
+- **3 turns, Helium low (`agy`/`gemini-helium-low`), Rome and Carthage, turns 4-6:** 46 valid orders, 4 rejected, no model
+  errors. Carthage put 9 and 10 in DEFAULT on turn 4 and both sailed on turns 5 and 6. Rome took Ariminum on turn 5.
+  No route was dropped, so the automatic resend itself was only covered by a unit test and the manual live resend.
+- **Building protection seen live for the first time:** turn 6, native AI wanted to dismantle `rom_slum_0` in Picenum,
+  cancelled, 500 refunded.
+- User saves unchanged after every launch.

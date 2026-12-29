@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 import uuid
+from collections import Counter
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,7 +36,7 @@ from .executor import (
     submit_batches,
     validate_orders,
 )
-from .movement import MOVEMENT_ACTIONS, move_readback, read_move_positions, recovery_order
+from .movement import MOVEMENT_ACTIONS, move_readback, read_move_positions, recovery_order, rest_of_route, stance_name
 from .faction_lore import get_faction_description, inject_faction_lore
 from .imperial import (
     build_hybrid_briefing,
@@ -1081,11 +1082,14 @@ def _order_receipt_summary(
         locations = f" (affected slots: {', '.join(failed_slots)})" if failed_slots else ""
         summaries.append(f"{label} results — {', '.join(counts)}{locations}.")
     if rejected_orders:
-        labels = dict.fromkeys(
-            str((item["order"] if isinstance(item.get("order"), dict) else {}).get("type") or "invalid order")
+        refused = Counter(
+            (str((item["order"] if isinstance(item.get("order"), dict) else {}).get("type") or "invalid order"),
+             str(item.get("reason") or "refused").removeprefix("not sent: ")[:90])
             for item in rejected_orders
         )
-        summaries.append(f"Validation blocked {len(rejected_orders)} ({', '.join(list(labels)[:5])}).")
+        summaries.append("Not done: " + "; ".join(
+            f"{n}x {kind} ({why})" for (kind, why), n in refused.most_common(3)
+        ) + (f"; {len(refused) - 3} more" if len(refused) > 3 else "") + ".")
 
     other_failures = dict.fromkeys(
         str(result.get("type") or "unknown")
@@ -1100,17 +1104,6 @@ def _order_receipt_summary(
     )
     if confirmed:
         summaries.append(f"Verified in writer state for {', '.join(confirmed)}.")
-
-    dispatched = dict.fromkeys(
-        str(result["type"]) for result in results
-        if result.get("ok") is True and result.get("confirmed") is not True
-        and result.get("type") in (
-            "move_to", "attack", "force_declare_war", "force_make_peace",
-            "faction_offers_peace_to_other_faction", "instantly_dismantle_building",
-        )
-    )
-    if dispatched:
-        summaries.append(f"Dispatch acknowledgments for {', '.join(dispatched)}. Check game state for outcomes.")
 
     for fact in combat_updates[-3:]:
         target = fact.get("target") or fact.get("target_region") or fact.get("target_cqi") or "target"
@@ -2732,7 +2725,7 @@ def _read_and_recover_moves(
             if cqi not in before_by_cqi and isinstance(before.get("movement_percent"), (int, float)):
                 before_by_cqi[cqi] = {
                     **armies.get(cqi, {}), "x": before.get("x"), "y": before.get("y"),
-                    "stance": str(before.get("stance") or "").removeprefix("MILITARY_FORCE_ACTIVE_STANCE_TYPE_"),
+                    "stance": stance_name(before.get("stance")),
                     "movement_remaining_pct": 100 - before["movement_percent"],
                     "unit_count": before.get("unit_count"),
                 }
@@ -2757,7 +2750,13 @@ def _read_and_recover_moves(
     reserved_retries: set[tuple[int, int]] = set()
     for cqi, order in moves.items():
         if order.get("approach_region_key"):
-            note_closest_staging(order, outcomes[cqi], briefing)
+            rest = [] if cqi in retries_used or cqi in recruiting else rest_of_route(outcomes[cqi])
+            if rest:
+                retries.append({**order, "x": rest[0][0], "y": rest[0][1], "waypoints": rest})
+                retries_used.add(cqi)
+                methods[cqi] = "rest_of_route"
+            else:
+                note_closest_staging(order, outcomes[cqi], briefing)
             continue  # the march already tried every closer tile
         if order.get("terrain_fallback"):
             retries_used.add(cqi)
@@ -2820,6 +2819,8 @@ def _read_and_recover_moves(
                 retry, before_by_cqi.get(cqi, armies.get(cqi, {})), retry_positions.get(cqi),
                 dispatched=cqi in retry_dispatches, sent=retry_sent, retry_method=methods[cqi],
             )
+            if retry.get("approach_region_key"):
+                note_closest_staging(retry, last, briefing)
             last["first_attempt"] = first
             outcomes[cqi] = last
 
@@ -4522,7 +4523,7 @@ def run_faction_turn(
     if receipt_summary or (isinstance(planner_note, str) and planner_note.strip()):
         final_memory_update = dict(final_memory_update or {})
         final_memory_update["turn_note"] = (
-            f"{receipt_summary} Unverified planner note — {planner_note}".strip()
+            f"{receipt_summary} Planned: {planner_note}".strip()
             if isinstance(planner_note, str) and planner_note.strip() else receipt_summary
         )
 

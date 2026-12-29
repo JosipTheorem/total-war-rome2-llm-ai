@@ -421,7 +421,7 @@ def _order_batch(batch: Any) -> Any:
 
 
 _HISTORY_PHRASES = (
-    ("Unverified planner note — ", "Unverified: "),
+    ("Unverified planner note — ", "Planned: "),  # memories from before 29 Dec 2026
     ("(confirmed by the game; `treasury` already includes it)", "(confirmed, already in `treasury`)"),
 )
 

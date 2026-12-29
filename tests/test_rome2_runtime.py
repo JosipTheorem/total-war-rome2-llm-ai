@@ -316,6 +316,36 @@ class Rome2RuntimeTests(unittest.TestCase):
                 "return_value": {"accepted": True, "target_faction_key": "rom_rome"}}]}], [order])
             self.assertEqual((out[0]["accepted"], out[0]["dispatched_to_human"]), (accepted, not accepted))
 
+    def test_army_left_in_double_time_by_the_native_ai_can_move(self):
+        from ai_agent.faction_ai import briefing, movement
+        raw = "MILITARY_FORCE_ACTIVE_STANCE_TYPE_DOUBLE_TIME"
+        self.assertEqual((briefing.STANCE_LABELS[raw], movement.stance_name(raw)), ("MARCH", "MARCH"))
+
+    def test_rest_of_a_dropped_route_is_sent_once(self):
+        from ai_agent.faction_ai import run_turn as rt
+        from ai_agent.faction_ai.telemetry import TurnTiming
+        route = [(305, 402), (308, 402), (313, 411)]
+        order = {"type": "move_army", "cqi": 5, "x": 305, "y": 402, "requested_xy": [313, 411],
+                 "waypoints": route, "approach_region_key": "rom_italia_picenum"}
+        army = {"cqi": 5, "x": 300, "y": 406, "stance": "DEFAULT", "movement_remaining_pct": 100}
+        view = {"campaign_name": "main_rome", "our_faction": {"key": "rom_rome", "armies": [army], "at_war_with": []}}
+        batch = rt.build_state_writer_batches([order], "rom_rome", mid_turn=True)
+        ack = [{"status": "executed", "actions": [{"type": "move_to", "ok": True, "index": i + 1} for i in range(3)]}]
+        def position(x, y, spent):
+            return {5: {"cqi": 5, "x": x, "y": y, "movement_percent": spent, "in_settlement": False}}, "receipt"
+        for first, expected in ((position(305, 402, 19), route[1:]), (position(305, 402, 90), None)):
+            sent = []
+            with tempfile.TemporaryDirectory() as tmp, \
+                 mock.patch.object(rt, "read_move_positions", side_effect=[first, position(310, 408, 100)]), \
+                 mock.patch.object(rt, "submit_batches", side_effect=lambda b, **_: sent.extend(b) or ack):
+                outcomes, _ = rt._read_and_recover_moves(
+                    faction_key="rom_rome", turn=3, step=1, briefing=view, orders=[order], batches=list(batch), acks=list(ack),
+                    memory_path=Path(tmp) / "m.json", terrain_map=None, retries_used=set(), attempted_moves=set(),
+                    timing=TurnTiming(), before_order_write=None, after_execute_fn=None, check_cancel=None)
+            tiles = [(a["x"], a["y"]) for b in sent for a in b["actions"] if a["type"] == "move_to"]
+            self.assertEqual(tiles, expected or [])
+            self.assertEqual(outcomes[0]["to_xy"], (310, 408) if expected else (305, 402))
+
     def test_building_categories_know_rome2_names(self):
         from ai_agent.faction_ai.briefing import classify_building_category as category
         for key, expected in (("greek_religious_poseidon_2", "public_order"), ("east_tax_2", "economy"),

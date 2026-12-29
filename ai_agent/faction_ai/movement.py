@@ -55,6 +55,19 @@ def _xy(character: dict[str, Any]) -> tuple[int, int] | None:
     return None
 
 
+def stance_name(raw: Any) -> str:
+    name = str(raw or "").removeprefix("MILITARY_FORCE_ACTIVE_STANCE_TYPE_")
+    return "MARCH" if name == "DOUBLE_TIME" else name
+
+
+def rest_of_route(observed: dict[str, Any]) -> list[tuple[int, int]]:
+    """Tiles left when the game dropped a queued route early. Sent once more, the army walks on (live 29 Dec 2026)."""
+    if observed["status"] != "moved" or (observed.get("movement_left_pct") or 0) < 50:
+        return []
+    sent, end = [tuple(tile) for tile in observed["dispatched_xy"]], tuple(observed["to_xy"])
+    return sent[sent.index(end) + 1:] if end in sent else sent
+
+
 def move_readback(
     order: dict[str, Any],
     before: dict[str, Any],
@@ -87,7 +100,7 @@ def move_readback(
     raw_spent = after.get("movement_percent")
     left = max(0, min(100, 100 - raw_spent)) if isinstance(raw_spent, (int, float)) else None
     previous = record["movement_before_pct"]
-    stance = str(after.get("stance") or "").removeprefix("MILITARY_FORCE_ACTIVE_STANCE_TYPE_")
+    stance = stance_name(after.get("stance"))
     stance_changed = bool(stance and before.get("stance") and stance != before["stance"])
     record.update(
         to_xy=end, inside_settlement=after.get("in_settlement"),

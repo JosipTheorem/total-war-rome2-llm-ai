@@ -1597,10 +1597,9 @@ class TestRunTurn(unittest.TestCase):
             {"type": "instantly_dismantle_building", "ok": False, "message": "has_building=true"},
         ]}]
         results = rt._extract_immediate_results(acks)
-        note = rt._order_receipt_summary(results, [{"order": {"type": "recruit_unit"}}])
-        self.assertIn("Validation blocked 1 (recruit_unit)", note)
+        note = rt._order_receipt_summary(results, [{"order": {"type": "recruit_unit"}, "reason": "not sent: the target retreated"}] * 3)
+        self.assertIn("Not done: 3x recruit_unit (the target retreated).", note)
         self.assertIn("Writer reported failure for instantly_dismantle_building", note)
-        self.assertIn("Dispatch acknowledgments for move_to, force_declare_war", note)
         compact, = mem._compact_order_results([{"immediate_results": results}])
         self.assertNotIn("succeeded", compact)
         self.assertEqual(len(compact["dispatched"]), 2)
@@ -1960,7 +1959,7 @@ class TestMidTurnAndWatchTurns(unittest.TestCase):
             receipt = "Construction results — 1 started, 1 rejected by ROME II (affected slots: att_reg_eildon:1)."
             self.assertEqual(out["thought_summary"], f"{receipt} Model plan — Queued industry in slot 1")
             saved_mem = mem.load_memory(mem_path, "mk_fact_scotland")
-            self.assertTrue(saved_mem["recent_history"][-1].endswith(f"{receipt} Unverified planner note — Queued industry Later: Queued both projects"))
+            self.assertTrue(saved_mem["recent_history"][-1].endswith(f"{receipt} Planned: Queued industry Later: Queued both projects"))
             self.assertEqual(saved_mem["locked_slots"].get("att_reg_eildon:1"), "mk_bld_weskingdoms_castle_1")
 
     def _run_two_step_build_turn(self, *, live_refresh: bool) -> tuple[dict, list[str]]:
