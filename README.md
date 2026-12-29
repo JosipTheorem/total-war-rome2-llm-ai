@@ -72,7 +72,9 @@ More help: [Getting Started](docs/humans/GETTING_STARTED.md) · [User Guide](doc
 
 ## Source and build
 
-See `BUILD_COMMANDS.txt` for the Windows release build. To run from source: `python attila_llm_ai.py`.
+See `BUILD_COMMANDS.txt` for the Windows release build. To run from source, build the native helper once
+with `python bridge/native/build.py` (needs Visual Studio C++ Build Tools and a Windows SDK), then start
+`python attila_llm_ai.py`. The ROME II folder is found through Steam; set `ROME2_GAME_ROOT` to override it.
 
 ## Docs
 
