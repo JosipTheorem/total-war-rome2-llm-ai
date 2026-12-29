@@ -247,13 +247,13 @@ class ClientsAndToolsFixTests(unittest.TestCase):
 
     def test_run_live_test_accepts_tagged_ollama_ai(self) -> None:
         args = run_live_test.parse_args([
-            "--world", "vanilla", "--fresh",
-            "--factions", "att_fact_western_roman_empire",
-            "--ai", "att_fact_western_roman_empire=ollama:qwen3.5:9b:none",
+            "--world", "grand", "--fresh",
+            "--factions", "rom_rome",
+            "--ai", "rom_rome=ollama:qwen3.5:9b:none",
             "--plan-ahead", "early",
         ])
         plan = run_live_test.build_plan(args, save_dir=Path("."), game_root=Path("."))
-        ai = plan.ai_by_faction.get("att_fact_western_roman_empire")
+        ai = plan.ai_by_faction.get("rom_rome")
         self.assertIsNotNone(ai)
         self.assertEqual((ai.agent, ai.model, ai.thinking), ("ollama", "qwen3.5:9b", "none"))
 

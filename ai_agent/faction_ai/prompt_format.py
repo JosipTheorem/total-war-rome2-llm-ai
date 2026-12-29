@@ -34,7 +34,7 @@ LEGEND = (
     '`slots` "slot_index:type:building_key[@health%]". '
     + _BUILD_LEGEND +
     '`units` "unit_indices:unit_key[@strength%]", `*` = commander (`cmd: true`). '
-    '`recruit_options` "unit_key:cost g/turns t[/upk upkeep_cost][|muster][|instant]". '
+    '`recruit_options` "unit_key:cost g/turns t[/upk upkeep_cost][|muster][|instant][|stock n]", stock = mercenaries for hire here. '
     '`adjacent` "region_key" = yours, "region_key(name):owner" = foreign. '
     '`candidates` "candidate_index:cost g[:cqi]". '
     "`notable_factions`: `distant` and `f` = \"faction_key|relation|regions r|d=distance|dir|rk=power rank|att|trade "
@@ -106,7 +106,9 @@ def recruit_option(option: Any) -> Any:
     if option.get("upkeep_cost"):
         text += f"/upk{option['upkeep_cost']}"
     flags = [name for field, name in (("needs_muster", "muster"), ("instant", "instant")) if option.get(field)]
-    known = ("unit_key", "cost", "create_time", "upkeep_cost", "needs_muster", "instant")
+    known = ("unit_key", "cost", "create_time", "upkeep_cost", "needs_muster", "instant", "mercenary", "stock")
+    if option.get("stock"):
+        flags.append(f"stock {option['stock']}")
     return "|".join([text, *flags, *_extras(option, known)])
 
 

@@ -72,6 +72,26 @@ def land_units(data):
             if not row[4] and row[5] and row[14] > 0 and row[18] >= 0}
 
 
+def ships(data):
+    """Price, upkeep and turns of the ships, in the same columns as land_units."""
+    return {row[17]: (row[14], row[18], row[3])
+            for row in _records(data, 14, "oisibsiiioiiiiioosioiobbiqboso") if row[4] and row[14] > 0 and row[18] >= 0}
+
+
+def building_levels(packs: PackSet) -> dict[str, tuple]:
+    """Chain, level (from 0), price, turns and walls of every building.
+
+    The game builds a wall for the hidden effects rom_hidden_walls_8m and _15m, whatever the building is called.
+    """
+    effects = packs.table("building_effects_junction", lambda data: list(_records(data, 3, "sssfff")))
+    walled = {row[0] for row in effects if row[1].startswith("rom_hidden_walls")}
+    levels = {}
+    for row in packs.table("building_levels", lambda data: list(
+            _records(data, 7, "ssibb" + "i" * 17 + "b" * 8 + "oo" + "sibosbb"))):
+        levels.setdefault(row[0], (row[1], row[2], row[6], row[5], row[0] in walled))
+    return levels
+
+
 def active_land_units(packs: PackSet) -> dict:
     units = {}
     for key, row in packs.table("main_units", lambda data: land_units(data).items()):
@@ -131,6 +151,12 @@ def recruitment_lua(packs: PackSet) -> str:
         denied = sequence(k for k, v in exclusive[key].items() if not v)
         lines.append(f"[{quote(key)}]={{recruitment_cost={cost},upkeep_cost={upkeep},create_time={turns},"
                      f"groups={sequence(permissions[key])},allowed={allowed},denied={denied}}},")
+    lines.append("}, ships = {")
+    for key, row in dict(reversed(packs.table("main_units", lambda data: list(ships(data).items())))).items():
+        lines.append(f"[{quote(key)}]={{{row[0]},{row[1]},{row[2]}}},")
+    lines.append("}, levels = {")
+    for key, (chain, level, cost, turns, walls) in sorted(building_levels(packs).items()):
+        lines.append(f"[{quote(key)}]={{{quote(chain)},{level},{cost},{turns}{',true' if walls else ''}}},")
     return "\n".join(lines + ["}}", ""])
 
 

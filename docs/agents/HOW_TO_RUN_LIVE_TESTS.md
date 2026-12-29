@@ -1,4 +1,35 @@
-# How to Run Live Tests in Total War: ATTILA (Canonical Guide)
+# How to Run Live Tests (ROME II)
+
+`campaign_data/live_test/run_live_test.py` does the whole procedure in one process: backup, disposable save, silent launch,
+`watch_turns`, End Turns with popup answers, logs, snapshots, checkpoints and the restore, also after an error.
+
+```powershell
+# Check the plan first - launches nothing
+python campaign_data/live_test/run_live_test.py --world grand --fresh --turns 2 --dry-run
+python campaign_data/live_test/run_live_test.py --world grand --fresh --turns 2 --agent agy --model gemini-helium-low --thinking low
+# Continue from the latest checkpoint
+python campaign_data/live_test/run_live_test.py --world grand --restore-latest --turns 5
+```
+
+- The preset `grand` uses `Arverni_test.save` (observer `rom_arverni`). Use `--base-save`, `--player-faction` and `--factions` for others.
+- `--native` lets the game's own AI play everything, as a baseline. `--help` lists the rest.
+- Mods come from the last `python bridge/install.py --install`, not from the runner. After editing Lua, run it with `--lua-only`.
+- The runner refuses to start while ROME II is open and closes only the game it started.
+- Checkpoints are autosaves: they resume inside the AI round of the turn that was ended.
+- **Do not run unit tests during a live run.** Some write to the same command file and overwrite the runner's orders.
+- The observer must stay at peace. Once it has no regions left, the game shows its defeat screen and the scripts stop answering.
+- After the run, `last_block_summary.json`, `turn_logs.jsonl`, `turn-audit.jsonl` and `snapshots/` hold the results. Verify orders
+  by readback, never by the acknowledgement alone.
+- `campaign_data/live_test/slot_harness.py` checks that each campaign keeps its own AI memory.
+- `game_controler/end_turn/observer_turn.py` holds the End Turn loop. ATTILA's `run_end_turn` cannot click ROME II's popups.
+
+Never use Computer Use, screenshots, mouse clicks or `.bat` files. Never replace the models with hand-written plans unless asked.
+
+---
+
+The rest of this file is the original ATTILA guide. Its general advice still holds; its commands, saves and `Attila.exe` steps do not.
+
+## How to Run Live Tests in Total War: ATTILA (Canonical Guide)
 
 This is the **single source of truth** for running live in-game LLM tests in **Total War: ATTILA** (Medieval Kingdoms 1212 AD, Vanilla ATTILA, and Dawnless Days / LotR).
 

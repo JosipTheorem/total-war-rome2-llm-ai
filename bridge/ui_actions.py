@@ -382,7 +382,12 @@ def dismiss_battle_results() -> str | None:
     if "popup_battle_results" not in _visible_top():
         return None
     result = (dump("tx_battle_results") or {}).get("text")
-    click("popup_battle_results/button_dismiss")
+    # After a victory with captives the game shows release, enslave and kill in place of the dismiss button.
+    captives = dump("popup_battle_results/button_set_win", depth=0)
+    if captives and captives.get("visible"):
+        click("popup_battle_results/button_set_win/button_release")
+    else:
+        click("popup_battle_results/button_dismiss")
     return result
 
 

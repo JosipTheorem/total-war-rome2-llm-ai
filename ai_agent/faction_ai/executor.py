@@ -21,7 +21,7 @@ from . import config, settle
 from .prompt_format import MAX_RECRUIT_COUNT, expand_recruit_counts
 from .terrain_map import (
     TerrainMap, check_cross_sea_embark, city_approach_tiles, collect_astar_obstacles,
-    nearby_land_move, nearest_boarding_tile, route_move_waypoints,
+    nearby_land_move, nearest_boarding_tile, route_move_waypoints, snap_passable_tile,
 )
 from .telemetry import TurnTiming
 
@@ -459,6 +459,13 @@ def _step_aside(army: dict[str, Any], briefing: dict[str, Any], terrain_map: Ter
         )):
             return tile
     return None
+
+
+def _recruit_place(army: dict[str, Any], own_regions: dict[str, Any], mercenary: bool) -> tuple[bool, Any]:
+    """What armies must share to compete for the same recruits: the province, or for ships the port."""
+    region = army.get("region_key")
+    ships = bool(army.get("is_navy")) and not mercenary
+    return ships, region if ships else (own_regions.get(region) or {}).get("province") or region
 
 
 def validate_orders(
@@ -1018,7 +1025,9 @@ def validate_orders(
                 continue
             reg_key = army.get("region_key")
             is_horde_army = bool(army.get("is_horde")) or not own_regions
-            if not is_horde_army and reg_key not in own_regions:
+            offers = army.get("recruit_options") if isinstance(army.get("recruit_options"), list) else []
+            mercenary = next((o for o in offers if o.get("unit_key") == unit_key and o.get("mercenary")), None)
+            if not is_horde_army and reg_key not in own_regions and not mercenary:
                 rejected.append({"order": order, "reason": f"army {cqi} is not in a friendly owned region (region={reg_key!r})"})
                 continue
             if army.get("is_at_sea") and not army.get("in_port"):
@@ -1028,11 +1037,25 @@ def validate_orders(
                 rejected.append({"order": order, "reason": f"recruit_unit count must be a whole number from 1 to {MAX_RECRUIT_COUNT}"})
                 continue
             rec_done = recruit_counts.get(cqi, 0)
-            recruit_limit = config.MAX_RECRUITS_PER_ARMY_PER_TURN
-            if rec_done + (recruits_already_queued or {}).get(cqi, 0) >= recruit_limit:
+            # Armies in one province share its free places and its mercenaries. Fleets share the places of their port.
+            taken = sum(1 for v in valid if v["type"] == "recruit_unit" and bool(v.get("mercenary")) == bool(mercenary)
+                        and (not mercenary or v["unit_key"] == unit_key)
+                        and _recruit_place(own_armies[v["cqi"]], own_regions, bool(mercenary))
+                        == _recruit_place(army, own_regions, bool(mercenary)))
+            if mercenary:
+                if taken >= mercenary["stock"]:
+                    rejected.append({"order": order, "reason": f"only {mercenary['stock']} {unit_key} for hire here"})
+                    continue
+                recruit_limit = None
+            elif army.get("recruit_slots"):  # free places in the province's queue, read from the engine
+                recruit_limit = army["recruit_slots"]
+            else:
+                recruit_limit = config.MAX_RECRUITS_PER_ARMY_PER_TURN
+                taken = rec_done + (recruits_already_queued or {}).get(cqi, 0)
+            if recruit_limit is not None and taken >= recruit_limit:
                 rejected.append({"order": order, "reason": f"army {cqi} already reached max {recruit_limit} recruit orders this turn"})
                 continue
-            cur_units = int(army.get("unit_count") or 0)
+            cur_units = int(army.get("unit_count") or 0) + (recruits_already_queued or {}).get(cqi, 0)
             max_units = int(army.get("max_units") or 20)
             if cur_units + rec_done >= max_units:
                 rejected.append({"order": order, "reason": f"army {cqi} is already at unit cap ({cur_units}/{max_units})"})
@@ -1067,6 +1090,7 @@ def validate_orders(
                         and cqi not in muster_cqis
                     ),
                     "instant": is_instant,
+                    **({"mercenary": True} if mercenary else {}),
                     "reason": order.get("reason", ""),
                 }
             )
@@ -1489,8 +1513,13 @@ def validate_orders(
             land_army = not (army.get("is_navy") or army.get("is_at_sea"))
             if otype == "enter_settlement":
                 key = order.get("target_region_key")
-                if not land_army or not isinstance(key, str) or key not in own_regions:
-                    rejected.append({"order": order, "reason": "enter_settlement requires a land army and an owned settlement. Land first if embarked."})
+                own_city = isinstance(key, str) and key in own_regions
+                into_port = bool(own_city and army.get("is_navy") and own_regions[key].get("has_port")
+                                 and config.is_rome2_faction(own_key))
+                if not own_city or not (land_army or into_port):
+                    rejected.append({"order": order, "reason": (
+                        "a fleet can only enter an owned city that has a port" if army.get("is_navy")
+                        else "enter_settlement requires a land army and an owned settlement. Land first if embarked.")})
                     continue
                 target_city = key
                 x, y = own_regions[key].get("x"), own_regions[key].get("y")
@@ -1540,6 +1569,20 @@ def validate_orders(
                     f"({ix}, {iy}) is open sea: moving a land army there boards ships.{hint} "
                     'Resend with "embark": true if you mean to embark.')})
                 continue
+            if (
+                land_army and terrain_map is not None and config.is_rome2_faction(own_key)
+                and not army.get("is_at_sea") and not terrain_map.is_open_sea(ix, iy)
+                and _is_number(army.get("x")) and _is_number(army.get("y"))
+            ):
+                # Live 29 Dec 2026: sent from Carthage straight to Sicily, Hannibal walked west along Africa instead.
+                here = (int(round(army["x"])), int(round(army["y"])))
+                # On a mountain tile, the land beside it decides.
+                cross_sea, board = check_cross_sea_embark(terrain_map, here, snap_passable_tile(terrain_map, (ix, iy)))
+                if cross_sea and board:
+                    rejected.append({"order": order, "reason": (
+                        f"({ix}, {iy}) lies across the sea with no land route, and the game does not board ships by itself. "
+                        f'To cross, send move_army with "embark": true to ({board[0]}, {board[1]}), then sail on from there.')})
+                    continue
             if target_city is None and land_army:
                 target_city = city_at.get((ix, iy))
             # Only our own goal translation may supply these; the model's fields are ignored.
@@ -1584,7 +1627,7 @@ def validate_orders(
                     rejected.append({"order": order, "reason": f"cannot enter {target_city} while it is besieged. Stage nearby or lift the siege."})
                     continue
                 holder = city_holder.get(target_city)
-                if holder is not None and holder != cqi:
+                if holder is not None and holder != cqi and land_army:
                     rejected.append({"order": order, "reason": (
                         f"army {holder} is already inside {target_city} and a city holds one army; entering would move your "
                         "units into it. Use move_army to a tile beside the city, or merge_units/transfer_units when close.")})
@@ -1597,12 +1640,12 @@ def validate_orders(
                 rejected.append({"order": order, "reason": f"army {cqi} is already at {destination}"})
                 continue
             join_city = bool(target_city and start and math.dist(start, destination) <= 6)
-            if join_city and config.is_rome2_faction(own_key):
+            if join_city and land_army and config.is_rome2_faction(own_key):
                 occupant = next((other for other, info in own_armies.items()
                                  if other != cqi and info.get("in_settlement") and not info.get("is_navy")
                                  and info.get("region_key") == target_city and other not in moved_cqis), None)
                 if occupant is not None or any(v.get("join_settlement") and v.get("target_region_key") == target_city
-                                               for v in valid):
+                                               and not own_armies[v["cqi"]].get("is_navy") for v in valid):
                     rejected.append({"order": order, "reason": f"{target_city} already has a field army. Stage nearby."})
                     continue
             routed_waypoints: list[tuple[int, int]] | None = None
@@ -1650,7 +1693,8 @@ def validate_orders(
                 # The game's own "enter this city" order, from any distance. Aimed at coordinates, an army stops
                 # beside the city and can jump from one side to the other every turn (Salona, WRE/ERE run T13-25).
                 valid_move["target_region_key"] = target_city
-                city_holder[target_city] = cqi
+                if land_army:
+                    city_holder[target_city] = cqi
                 valid_move["join_settlement"] = True
             if routed_waypoints and routed_waypoints != [(ix, iy)]:
                 valid_move["requested_xy"] = [ix, iy]
@@ -2218,6 +2262,8 @@ def build_state_writer_batches(
                 }
                 if order.get("prefer_naval_garrison"):
                     atk_act["prefer_naval_garrison"] = True
+                if siege_action == "initiate":
+                    atk_act["encircle"] = True  # ROME II storms the walls on arrival unless told otherwise
                 if mid_turn:
                     atk_act["enable_faction_movement"] = False
                     immediate_actions.append(atk_act)

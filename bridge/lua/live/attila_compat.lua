@@ -116,6 +116,13 @@ function CM:join_garrison(who, address)
     local region = address:match("^settlement:([%w_]+)$")
     if region then address = self:rome2_settlement_address(region) end
     if not address then return false end
+    local model = B.game_interface:model()
+    local id = tonumber(tostring(who):match("character_cqi:(%d+)"))
+    local ch = id and model:character_for_command_queue_index(id)
+    if ch and ch:has_military_force() and ch:military_force():is_navy() then
+        local native, home = rawget(_G, "STATE_WRITER_NATIVE_MOCK"), model:world():region_manager():region_by_key(region)
+        return native ~= nil and native.enter_port ~= nil and native.enter_port(model, ch, home:garrison_residence()) ~= nil
+    end
     return B.game_interface:join_garrison(who, address)
 end
 
@@ -168,7 +175,11 @@ local POLYFILLS = {
         active_stance = function(mf)
             local native = rawget(_G, "STATE_WRITER_NATIVE_MOCK")
             if native and native.army_stance and mf:has_general() then
-                return native.army_stance(mf:general_character())
+                local key = native.army_stance(mf:general_character())
+                if key == "MILITARY_FORCE_ACTIVE_STANCE_TYPE_ASSEMBLE_FLEET" then
+                    return "MILITARY_FORCE_ACTIVE_STANCE_TYPE_MUSTER"
+                end
+                return key
             end
         end,
         -- ROME II forces have no cqi; use the general's cqi (unique, and what commands address anyway).

@@ -133,6 +133,9 @@ def resolve_orders(
             translated.append(order)
             continue
         army = armies.get(cqi) if type(cqi) is int else None
+        if kind == "enter_settlement" and army and army.get("is_navy"):
+            translated.append(order)  # into port: one order from any distance, no goal to keep
+            continue
         if not army or army.get("is_navy") or army.get("is_at_sea") or army.get("is_besieging"):
             rejected.append({"order": order, "reason": _not_a_land_army(order, army, regions, armies)})
             continue

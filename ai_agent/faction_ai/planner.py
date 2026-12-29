@@ -603,6 +603,7 @@ def _order_schema_text(
         if include_redevelop_military
         else ""
     )
+    fleet_port = ", or for a fleet if the city has a port (ships are recruited only in port)" if rome2 else ""
     if rome2:
         examples = [example.replace('"non_aggression_pact","trade_agreement"', '"trade_agreement"')
                     for example in examples]
@@ -644,11 +645,11 @@ def _order_schema_text(
             "on the same faction. Both orders may go in the same turn."
         )
         recruitment_and_siege = (
-            f"- Recruit up to three listed local units per army per turn in a friendly province. {one_order} "
+            f"- Recruit listed local units in a friendly province, up to `recruit_slots` free places per province per turn. Units with `stock` are mercenaries: they join at once, abroad too, and need no muster or place. {one_order} "
             "Use the listed prices. Keep the army stationary while recruiting; `MARCH` is incompatible.\n"
             "- Sieges & besieged cities. `attack_settlement` assaults an unwalled city directly. At a defended walled city, "
-            "artillery or completed siege equipment can allow an immediate assault. Without them, the order starts an "
-            "encirclement. Use `SIEGE_VIABLE` (`>= 0.72x`) or `rally=` (`>= 1.05x`) to assess staging for a siege. "
+            "an army with artillery assaults at once. Without it, the order starts an encirclement. "
+            "Ladders are ready from the start, so another `attack_settlement` on the besieged city storms it. Use `SIEGE_VIABLE` (`>= 0.72x`) or `rally=` (`>= 1.05x`) to assess staging for a siege. "
             "Confirm any supporting armies are in range before counting on them. Acknowledgement alone "
             "does not establish a siege: check the next position and ownership before repeating."
         )
@@ -687,7 +688,7 @@ Rules:
 {economy_rule}
 - Reinforcements: one army attacks, from anywhere in its movement range. Other armies of both sides join if they stand near the target: within ~7 tiles of an army, or `staged` at a city. `support_cqis` (optional) lists your armies already there. Odds count visible armies only: `solo_ratio` = the attacker alone, `grp=` with support in place, `rally=` if nearby armies move up, `also=` other armies in reach strong enough alone. `far=` no army of yours is within about one turn of it. `if_war_declared` estimates the fight if you open the war and reach the target. Check the approach separately. `1t_relief` is a rough estimate using a {config.THREAT_1TURN_RADIUS:g}-tile straight-line cutoff. Check visible `farther_relief` armies and the terrain before assuming time to hold or replenish.
 - Combat reporting & retreats: rely on `combat_updates`/`combat_history` for real results; writer ACK only means dispatched. Claim capture only after ownership changes. An attacked field army can retreat once per turn, without a battle or losses (`battle_result: "target_retreated"`, now at `target_position`). It cannot retreat again that turn, so a further `attack_army` on it the same turn becomes a battle. Any of your armies with movement left and in reach can make that attack. No battle took place, so armies named in `support_cqis` the first time can support again if they are within range of its new position, or attack themselves. `attempts_without_battle` counts attacks by the same army on the same target that never led to a battle. If recent `combat_history` has `stalled_attempts` on this army and target, change the approach, landfall, or target before retrying. If an embarked army cannot make progress, use a different viable landing or return to a safe shore.
-- At most ONE movement/attack/siege/hold order per `cqi`. `recruit_unit`, `MUSTER`, `SET_CAMP`, `AMBUSH` and `RAIDING` for the same army run after its move or attack, and are skipped if not possible there. Use `enter_settlement` only for a land army with an owned city key. Fleets must use `move_army` for naval movement. Use `move_army` to stage on a field tile. Check `movement_outcomes` for confirmed entry and remaining AP. Movement and attacks require `can_move: true` (unless already besieging with `siege.can_assault: true`).
+- At most ONE movement/attack/siege/hold order per `cqi`. `recruit_unit`, `MUSTER`, `SET_CAMP`, `AMBUSH` and `RAIDING` for the same army run after its move or attack, and are skipped if not possible there. Use `enter_settlement` only for a land army with an owned city key{fleet_port}. Fleets must use `move_army` for naval movement. Use `move_army` to stage on a field tile. Check `movement_outcomes` for confirmed entry and remaining AP. Movement and attacks require `can_move: true` (unless already besieging with `siege.can_assault: true`).
 - Stances: `MUSTER` works in owned/allied territory (in settlement or open field); `SET_CAMP`/`AMBUSH`/`RAIDING` require open field (`RAIDING` only in non-owned regions). `MARCH` extends move range (`cannot_attack_in_march`). Armies in `MUSTER`/`RAIDING`/`SET_CAMP`/`AMBUSH` (`can_restore_move_via_default: true`) show `can_move: false` / `movement_remaining_pct: 0` until you issue `set_stance: DEFAULT`, which can restore movement for a same-turn `move_army`/`enter_settlement`/`attack_*`. `recruits_in_training: true`: the army stays in `MUSTER` until its new units arrive; it can march, but attack only an adjacent enemy.
 {recruitment_and_siege}
 - Compare `assault_odds` with `sally_odds` when available. In `sally_odds`, a city-to-besieger ratio above 1x favors the city in a field fight. The ratio if the garrison joins is conditional, and nearby support is estimated. Use `1t_relief` and visible armies to assess enemy relief. If you can beat a sally and likely relief, use `maintain_siege` to wait for attrition or surrender even when `siege.can_assault` is true. Check both timers and reassess each turn. Use `build_siege_equipment` if needed. When `siege.can_assault` is true, assault with `attack_settlement` when the odds are in your favour already.

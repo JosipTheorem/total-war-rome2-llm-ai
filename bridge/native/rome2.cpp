@@ -279,9 +279,11 @@ bool transfer(uintptr_t base, uintptr_t src, uintptr_t dst, Units units) {
     using Validate = bool(__thiscall*)(uintptr_t,ExchangeList*,ExchangeList*);
     auto capacity = reinterpret_cast<Validate>(base + 0x8532c0);
     auto agents = reinterpret_cast<Validate>(base + 0x8531f0);
+    // The check for agents on board refuses every fleet, and no agents move here.
+    const bool naval = read<unsigned char>(src + 0x4a8) != 0;
     if (!compatible(src,dst) || !compatible(dst,src) ||
         !capacity(src,exchange+4,exchange+1) || !capacity(dst,exchange+1,exchange+4) ||
-        !agents(src,exchange+3,exchange) || !agents(dst,exchange,exchange+3)) return false;
+        (!naval && (!agents(src,exchange+3,exchange) || !agents(dst,exchange,exchange+3)))) return false;
     reinterpret_cast<void(__cdecl*)(uintptr_t*,uintptr_t*,ExchangeList*)>(
         base + 0x8556c0)(&src, &dst, exchange);
     return true;
@@ -327,6 +329,8 @@ extern "C" __declspec(dllexport) int army_order(void* L) {
 // CCQ_BUILD_SIEGE_ITEM uses the active siege's own available records.
 // CCQ_MAINTAIN_SIEGE resolves a pending decision. An established siege
 // without a pending decision continues without creating another encounter.
+// Returns queued, completed, pre-battle state, buildable keys, turns besieged, "c=key,q=key," and the turn the
+// city can no longer hold out (0 = unknown).
 extern "C" __declspec(dllexport) int siege_order(void* L) {
     static const uintptr_t base = engine();
     if (!base) return 0;
@@ -369,7 +373,8 @@ extern "C" __declspec(dllexport) int siege_order(void* L) {
         }
         if (available.data) reinterpret_cast<void(__cdecl*)(void*)>(base+0xff7f0)(available.data);
         if (!strcmp(op,"assault")) {
-            if (!completed || (state && state != 12)) return 0;
+            // CCQ's own check (D3360) always allows it: without equipment the attackers burn the gates.
+            if (state && state != 12) return 0;
             ordered = true;
             reinterpret_cast<void(__thiscall*)(uintptr_t,uintptr_t,uintptr_t,int)>(
                 base+0x78f1e0)(model,ch,gar,0);
@@ -398,7 +403,24 @@ extern "C" __declspec(dllexport) int siege_order(void* L) {
         push(L,float(read<unsigned>(pending+0x38)));
         reinterpret_cast<void(__cdecl*)(void*,const char*)>(base+0xf4b2f0)(L,result);
         push(L,float(turns));
-        return 5;
+        char items[1024]{};
+        used = 0;
+        for (int done = 1; done >= 0; --done) {
+            auto n = read<unsigned>(mgr + (done ? 0x38 : 0x2c));
+            auto list = read<uintptr_t>(mgr + (done ? 0x3c : 0x30));
+            for (unsigned i = 0; list && n <= 8 && i < n && used + 110 < sizeof(items); ++i) {
+                auto rec = read<uintptr_t>(list + i*4);
+                if (rec && !done) rec = read<uintptr_t>(rec + 0x10);
+                if (!rec) continue;
+                auto len = read<unsigned>(rec + 4);
+                auto key = read<const char*>(rec + 12);
+                if (len && len < 100 && key && strnlen(key,len+1) == len)
+                    used += snprintf(items+used,sizeof(items)-used,"%c=%s,",done ? 'c' : 'q',key);
+            }
+        }
+        reinterpret_cast<void(__cdecl*)(void*,const char*)>(base+0xf4b2f0)(L,items);
+        push(L,float(read<unsigned>(siege + 0x5c)));
+        return 7;
     } __except(EXCEPTION_EXECUTE_HANDLER) {
         // State 101: the order was sent, but its objects are gone.
         if (!ordered) return 0;
@@ -412,6 +434,8 @@ extern "C" __declspec(dllexport) int siege_order(void* L) {
 
 // Same immediate path as game_interface:attack (7E2950), with an actual
 // garrison interface. The script binding resolves both strings as characters.
+// attack(model, character, garrison | character [, "encircle"]). An AI army storms a city on arrival, walls or not.
+// With "encircle" it only starts the siege: the arrival code (9C0FE7) skips the assault for that order flag.
 extern "C" __declspec(dllexport) int attack_garrison(void* L) {
     static const uintptr_t base = engine();
     if (!base) return 0;
@@ -435,16 +459,45 @@ extern "C" __declspec(dllexport) int attack_garrison(void* L) {
         } else {
             auto issue = reinterpret_cast<bool(__thiscall*)(
                 uintptr_t,uintptr_t*,uintptr_t,int,int,int,int,int,int)>(base+0x98b0a0);
-            if (!issue(orders,actor,gar,0,0,0,0,6,0)) return 0;
+            auto mode = reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0)(L,4,nullptr);
+            const int encircle = mode && !strcmp(mode,"encircle");
+            if (!issue(orders,actor,gar,encircle,0,0,0,6,0)) return 0;
         }
         reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0)(L,1);
         return 1;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
 
-// Land recruitment for the faction's share of the current province.
+// Sends a fleet into its own faction's port. game_interface:join_garrison (7E2590) issues the same order (98C430)
+// with the port flag off, and the engine then refuses every ship.
+extern "C" __declspec(dllexport) int enter_port(void* L) {
+    static const uintptr_t base = engine();
+    if (!base) return 0;
+    __try {
+        auto model = object(base,L,1,"MODEL_SCRIPT_INTERFACE");
+        auto ch = object(base,L,2,"CHARACTER_SCRIPT_INTERFACE");
+        auto gar = object(base,L,3,"GARRISON_RESIDENCE_SCRIPT_INTERFACE");
+        if (!model || !ch || !gar) return 0;
+        auto faction = read<uintptr_t>(read<uintptr_t>(ch+0x1dc));
+        auto holder = read<uintptr_t>(ch+0x1e4);
+        auto force = holder ? read<uintptr_t>(holder) : 0;
+        if (!faction || read<unsigned char>(faction+0x730) || !force || !read<unsigned char>(force+0x4a8)) return 0;
+        // The engine's own check for entering a port: owner, a free berth and room.
+        if (!reinterpret_cast<bool(__thiscall*)(uintptr_t,uintptr_t)>(base+0x94c270)(gar,ch)) return 0;
+        uintptr_t actor[2]{};
+        reinterpret_cast<void(__thiscall*)(uintptr_t*,uintptr_t)>(base+0x73aa80)(actor,ch);
+        if (actor[0] != ch || actor[1]) return 0;
+        reinterpret_cast<bool(__thiscall*)(uintptr_t,uintptr_t*,uintptr_t,int,int,int,int)>(
+            base+0x98c430)(read<uintptr_t>(model+0x1b9c),actor,gar,1,1,0,0);
+        reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0)(L,1);
+        return 1;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+
+// recruit(character, region, "land" | "naval" [, unit key]) -> pool, queued, slots per turn.
+// Land units queue in the province. Ships queue in the port's own share.
 // Use the same pool and queue as CCQ_ORDER_RECRUITMENT_ITEM.
-extern "C" __declspec(dllexport) int recruit_land(void* L) {
+extern "C" __declspec(dllexport) int recruit_unit(void* L) {
     static const uintptr_t base = engine();
     if (!base) return 0;
     __try {
@@ -452,24 +505,22 @@ extern "C" __declspec(dllexport) int recruit_land(void* L) {
         auto region = object(base,L,2,"REGION_SCRIPT_INTERFACE");
         if (!ch || !region) return 0;
         auto faction = read<uintptr_t>(read<uintptr_t>(ch+0x1dc));
-        auto province = read<uintptr_t>(read<uintptr_t>(region+0x360));
-        if (!province || !faction || read<unsigned char>(faction+0x730)) return 0;
-        auto parts = read<Units>(province+0x54);
-        if (!parts.data || parts.count > 128 || parts.count > parts.capacity) return 0;
-        uintptr_t mgr = 0;
-        for (unsigned i=0; i<parts.count; ++i) {
-            auto owner = read<uintptr_t>(parts.data[i]+0x78);
-            if (owner && read<uintptr_t>(owner)==faction) {
-                mgr = read<uintptr_t>(parts.data[i]+0x90);
-                break;
-            }
-        }
-        if (!mgr || read<uintptr_t>(mgr)!=base+0x17f9db0 || read<uintptr_t>(mgr+0x40)!=faction) return 0;
-        auto wanted = reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(
-            base+0xf4b9d0)(L,3,nullptr);
+        if (!faction || read<unsigned char>(faction+0x730)) return 0;
+        auto string = reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0);
+        auto kind = string(L,3,nullptr);
+        if (!kind) return 0;
+        const bool naval = !strcmp(kind,"naval");
+        // The owner's share of the province, or of the port's coast. A region without a port has no naval share.
+        auto share = reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t)>(base+(naval ? 0x8af6a0 : 0x8af5b0))(region);
+        if (!share) return 0;
+        auto owner = read<uintptr_t>(share+(naval ? 0x48 : 0x78));
+        auto mgr = read<uintptr_t>(share+(naval ? 0x5c : 0x90));
+        if (!owner || read<uintptr_t>(owner)!=faction || !mgr ||
+            read<uintptr_t>(mgr)!=base+(naval ? 0x17f9e48 : 0x17f9db0) || read<uintptr_t>(mgr+0x40)!=faction) return 0;
+        auto wanted = string(L,4,nullptr);
         Units pool{};
         reinterpret_cast<Units*(__thiscall*)(uintptr_t,Units*,uintptr_t)>(
-            base+0x85cc20)(mgr,&pool,ch);
+            base+(naval ? 0x85cd30 : 0x85cc20))(mgr,&pool,ch);
         char result[8192]{};
         size_t used=0;
         uintptr_t selected=0;
@@ -495,8 +546,67 @@ extern "C" __declspec(dllexport) int recruit_land(void* L) {
             if (!item || read<unsigned>(mgr+0x38)!=n+1) return 0;
         }
         reinterpret_cast<void(__cdecl*)(void*,const char*)>(base+0xf4b2f0)(L,result);
-        reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0)(L,float(read<unsigned>(mgr+0x38)));
-        return 2;
+        auto push = reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0);
+        push(L,float(read<unsigned>(mgr+0x38)));
+        push(L,float(reinterpret_cast<int(__thiscall*)(uintptr_t)>(base+(naval ? 0x85db80 : 0x85db00))(mgr)));
+        return 3;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+
+// mercenaries(character, region) -> "pool:entry:key:stock:cost:flags,..." for the province and faction pools
+// and the levies of subjects. mercenaries(character, region, key) hires one through the call of
+// CCQ_RECRUIT_*_MERCENARY_UNIT. The engine checks land or sea, stock, room and price, bills and adds the unit.
+extern "C" __declspec(dllexport) int mercenaries(void* L) {
+    static const uintptr_t base = engine();
+    if (!base) return 0;
+    __try {
+        auto ch = object(base,L,1,"CHARACTER_SCRIPT_INTERFACE");
+        auto region = object(base,L,2,"REGION_SCRIPT_INTERFACE");
+        if (!ch) return 0;
+        auto faction = read<uintptr_t>(read<uintptr_t>(ch+0x1dc));
+        auto holder = read<uintptr_t>(ch+0x1e4);
+        if (!faction || read<unsigned char>(faction+0x730) || !holder || !read<uintptr_t>(holder)) return 0;
+        auto province = region ? read<uintptr_t>(read<uintptr_t>(region+0x360)) : 0;
+        auto levies = read<uintptr_t>(faction+0xd78);
+        uintptr_t pools[3] = { province ? province+0x60 : 0, faction+0xd60,
+            levies ? reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t,uintptr_t)>(base+0x9011f0)(levies,ch) : 0 };
+        const uintptr_t kinds[3] = { 0x17ff9dc, 0x17ff9b4, 0x17ffa04 };
+        auto wanted = reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0)(L,3,nullptr);
+        char result[8192]{};
+        size_t used=0;
+        for (int p=0;p<3;++p) {
+            if (!pools[p] || read<uintptr_t>(pools[p])!=base+kinds[p]) continue;
+            auto vt = read<uintptr_t>(pools[p]);
+            auto count = read<unsigned>(pools[p]+0xc);
+            auto data = read<uintptr_t>(pools[p]+0x10);
+            if (count>256 || !data) continue;
+            float rate = reinterpret_cast<float(__thiscall*)(uintptr_t,uintptr_t)>(read<uintptr_t>(vt+0x10))(pools[p],ch);
+            for (unsigned i=0;i<count && used+200<sizeof(result);++i) {
+                auto entry = data+i*0x2c;
+                auto record = read<uintptr_t>(entry+4);
+                if (!record) continue;
+                auto len = read<unsigned>(record+4);
+                auto key = read<const char*>(record+12);
+                if (!len || len>=128 || !key || strnlen(key,len+1)!=len) continue;
+                unsigned already[3]{};
+                auto flags = reinterpret_cast<unsigned(__thiscall*)(uintptr_t,uintptr_t,uintptr_t,unsigned*)>(
+                    read<uintptr_t>(vt+4))(pools[p],ch,entry,already);
+                auto id = read<unsigned>(entry);
+                if (wanted) {
+                    if (flags || strcmp(key,wanted)) continue;
+                    auto refused = reinterpret_cast<unsigned(__thiscall*)(uintptr_t,uintptr_t,unsigned)>(
+                        base+0x902bc0)(pools[p],ch,id);
+                    if (refused) return 0;
+                    reinterpret_cast<void(__cdecl*)(void*,const char*)>(base+0xf4b2f0)(L,"hired");
+                    return 1;
+                }
+                used += snprintf(result+used,sizeof(result)-used,"%d:%u:%s:%u:%d:%u,",p,id,key,
+                    read<unsigned>(entry+8),int(read<int>(record+0x4c)*rate+0.5f),flags);
+            }
+        }
+        if (wanted) return 0;
+        reinterpret_cast<void(__cdecl*)(void*,const char*)>(base+0xf4b2f0)(L,result);
+        return 1;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
 

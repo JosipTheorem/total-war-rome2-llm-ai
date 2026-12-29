@@ -30,14 +30,17 @@ Allowed statuses: `works live`, `offline only`, `missing`, `older version`, `stu
 
 ## Gaps found by the 2026-12-29 audit
 
-"works live" above means the feature ran. These parts of ATTILA are still missing or weaker here:
+"works live" above means the feature ran. State after the second round on the same day:
 
-| Gap | ATTILA | ROME II | Why it is not a simple copy |
+| Gap | ATTILA | ROME II | Evidence and what is left |
 |---|---|---|---|
-| Fleets: recruit, disband, merge, transfer | native helper | land armies only | needs the naval functions of ROME II's engine |
-| Mercenaries | `twase.levy_pool` | none | the mercenary pool has not been located in ROME II |
-| Assault with artillery or an existing breach | engine's own check | needs completed equipment | the matching engine check has not been located |
-| Siege equipment names and timers | full lists | counts only | list layout in memory is unknown |
-| Building upkeep, chain and level | engine tables | `db_buildings` is empty | must be read from the packs instead |
-| Wall detection | building keys | level-1 province capitals and Roman `city` count as unwalled | different keys, needs the pack tables |
+| Fleets: recruit, disband, merge, transfer | native helper | works live | 2026-12-29: ships recruited and billed once, a fleet entered port, disband and transfer. Merging damaged ships was not tried. A fleet sent at a walled city it did not reach stayed where it was, with or without the new order flag |
+| Mercenaries | `twase.levy_pool` | works live | hired once, paid once, stock respected, also in foreign regions |
+| Recruits per turn | 3 per army | free places of the province or port, read from the engine | 6 queued in one turn, the 7th refused. The limit of 3 stays only when the engine gives no number |
+| Assault with artillery or an existing breach | engine's own check | no equipment needed | ROME II's check always allows it, because ladders are ready from the first turn of a siege. ATTILA's refusal therefore never applies here |
+| Encirclement without assault | default of the attack order | works live | needs an own order flag, otherwise an AI army storms the walls on arrival |
+| Siege equipment names and timers | full lists | works live | names of ready and queued items, turns until surrender. At 0 the city passes to the besieger (seen twice). ROME II has no attrition countdown |
+| Building chain, level, price, walls | engine tables | read from the packs | 47 buildings compared with the game: turns all equal, prices equal except for faction and port discounts. No gold upkeep in ROME II |
+| Wall detection | building keys | hidden effects `rom_hidden_walls_8m` / `_15m` | 11 of 11 battles used the expected settlement type |
+| Moves across the sea | not checked | refused with the boarding tile named | the engine does not board ships from a direct order |
 | Battles vs you | selectable | menu disabled | needs a live check |

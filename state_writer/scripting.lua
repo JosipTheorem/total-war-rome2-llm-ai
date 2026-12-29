@@ -1677,7 +1677,7 @@ local function run_single_action(cm, model, world, action)
                             if ok_gr and safe_interface_exists(gar) and ok_c and safe_interface_exists(ch_obj) then
                                 local lookup, resolved_fkey = resolve_char_lookup(action, ch_before)
                                 toggle_movement_around_order(cm, action, lookup, resolved_fkey, true)
-                                local ok_ag, ag_ok, ag_msg = pcall(nat.attack_garrison, model, ch_obj, gar)
+                                local ok_ag, ag_ok, ag_msg = pcall(nat.attack_garrison, model, ch_obj, gar, action.encircle == true)
                                 toggle_movement_around_order(cm, action, lookup, resolved_fkey, false)
                                 if ok_ag and ag_ok == true then
                                     ok_call = true
@@ -1742,7 +1742,7 @@ local function run_single_action(cm, model, world, action)
                     ok_a, ret, reason = pcall(function()
                         local region = world:region_manager():region_by_key(action.target_region_key)
                         local actor = model:character_for_command_queue_index(cqi)
-                        return native.attack_garrison(model, actor, region:garrison_residence())
+                        return native.attack_garrison(model, actor, region:garrison_residence(), action.encircle == true)
                     end)
                 else
                     ok_a, ret = pcall(cm.attack, cm, lookup, target_lookup, queued)
@@ -2617,7 +2617,13 @@ local function run_single_action(cm, model, world, action)
             detail = "cannot end turn: button_end_turn current_state=" .. tostring(btn_snap.current_state)
         else
             local ok_sf, click_fn = pcall(function() return btn_comp.SimulateLClick end)
-            if not ok_sf or type(click_fn) ~= "function" then
+            if (not ok_sf or type(click_fn) ~= "function") and _G.LLM_BRIDGE and type(cm.end_turn) == "function" then
+                -- ROME II's buttons cannot be clicked from Lua. Its script order ends the player's turn.
+                local ok_e, err = pcall(cm.end_turn, cm)
+                ok_call = ok_e
+                detail = ok_e and "ended the turn by script" or ("end_turn error: " .. tostring(err))
+                res.return_value = { clicked = ok_e, method = "end_turn", button_end_turn = btn_snap }
+            elseif not ok_sf or type(click_fn) ~= "function" then
                 detail = "cannot end turn: button_end_turn.SimulateLClick unavailable"
             else
                 local ok_c, ret_c = pcall(click_fn, btn_comp)
@@ -4556,6 +4562,7 @@ local function collect_faction_prep_data(cm, model, world, target_fk, prep)
                                     end
                                     local ok_hr, is_horde = pcall(mf.is_horde, mf)
                                     local can_recruit_here = (reg_name and own_regs[reg_name]) or (ok_hr and is_horde == true) or (next(own_regs) == nil and reg_name ~= nil)
+                                        or (_G.LLM_BRIDGE ~= nil and reg_name ~= nil) -- ROME II hires mercenaries abroad too
                                     if can_recruit_here and unit_cnt < 20 and ((not ok_nv or not is_nv) or in_port) then
                                         local ok_pr, pr_res = pcall(run_single_action, cm, model, world, {
                                             type = "probe_character_recruit", faction_key = target_fk, character_cqi = ccqi,

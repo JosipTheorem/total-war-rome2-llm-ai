@@ -56,7 +56,8 @@ def _detect_walled(reg: dict[str, Any]) -> bool | None:
             bld = slot.get("building") if isinstance(slot.get("building"), dict) else {}
             bkey = str(slot.get("building_key") or bld.get("key") or "")
             chain = str(slot.get("chain") or bld.get("chain") or "")
-            if _slot_indicates_walls(bkey, chain):
+            walls = bld.get("walls")  # ROME II's own data, where names do not tell
+            if walls if isinstance(walls, bool) else _slot_indicates_walls(bkey, chain):
                 return True
         elif isinstance(slot, str):
             parts = slot.split(":", 2)

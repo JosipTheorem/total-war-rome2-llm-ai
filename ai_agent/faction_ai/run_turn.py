@@ -2114,7 +2114,8 @@ def _filter_followup_orders(
 def _count_recruits(acks: list[dict[str, Any]], queued: dict[int, int]) -> None:
     for ack in acks:
         for action in ack.get("actions") or []:
-            if action.get("type") == "recruit_unit" and action.get("ok") is True:
+            if (action.get("type") == "recruit_unit" and action.get("ok") is True
+                    and "mercenaries hired" not in str(action.get("message") or "")):  # those have joined already
                 cqi = ((action.get("after") or {}).get("character") or {}).get("cqi")
                 if isinstance(cqi, int):
                     queued[cqi] = queued.get(cqi, 0) + 1
@@ -2540,7 +2541,8 @@ def _assess_step_and_build_delta(
                 entry["move_blocked"] = True
             if queued := (recruits_queued or {}).get(cqi, 0):
                 entry["recruits_queued"] = queued
-                if (queued >= config.MAX_RECRUITS_PER_ARMY_PER_TURN
+                full = not entry.get("recruit_slots") and not any(o.get("stock") for o in entry.get("recruit_options") or [])
+                if ((full and queued >= config.MAX_RECRUITS_PER_ARMY_PER_TURN)
                         or int(entry.get("unit_count") or 0) + queued >= int(entry.get("max_units") or 20)):
                     entry.pop("recruit_options", None)
             changed_armies.append(entry)

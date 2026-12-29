@@ -1412,6 +1412,30 @@ def nearest_boarding_tile(
     return None
 
 
+def _land_reaches(tmap: TerrainMap, start: tuple[int, int], target: tuple[int, int]) -> bool:
+    """Whether land joins two points without an absurd detour. Backs up A*, which gives up early.
+    From Carthage to Sicily land leads only through Egypt and the Bosporus, so that counts as no land route.
+    """
+    walkable: dict[int, bool] = {}
+    seen, edge = {start}, [start]
+    for _ in range(int(3 * math.dist(start, target)) + 20):
+        reached = []
+        for x, y in edge:
+            for tile in ((x + dx, y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+                if tile in seen or not (0 <= tile[0] < tmap.width and 0 <= tile[1] < tmap.height):
+                    continue
+                if tile == target:
+                    return True
+                seen.add(tile)
+                raw = tmap.tile_raw(*tile)
+                if raw not in walkable:
+                    walkable[raw] = _is_walkable_land(tmap, *tile, frozenset())
+                if walkable[raw]:
+                    reached.append(tile)
+        edge = reached
+    return False
+
+
 def check_cross_sea_embark(
     tmap: TerrainMap,
     start_xy: tuple[int, int],
@@ -1433,7 +1457,7 @@ def check_cross_sea_embark(
         return False, None
     start = snap_passable_tile(tmap, start_xy, max_radius=1)
     target = snap_passable_tile(tmap, target_xy, max_radius=1)
-    if find_land_path(tmap, start, target) is not None:
+    if find_land_path(tmap, start, target) is not None or _land_reaches(tmap, start, target):
         return False, None
 
     best_water = None

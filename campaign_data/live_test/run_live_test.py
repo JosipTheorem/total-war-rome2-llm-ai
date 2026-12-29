@@ -1,23 +1,21 @@
-"""Run a real, silent, resumable live test of LLM factions in Total War: ATTILA.
+"""Run a real, silent, resumable live test of LLM factions in Total War: ROME II.
 
 One Python process does everything (no .bat files, no screenshots, no mouse):
-  1. backs up auto_save.save, Quick Save.save and used_mods.txt (SHA-256 checked),
-  2. copies a base save to a disposable save and launches Attila.exe in the background,
-  3. lets real AI models play the LLM factions through `watch_turns`,
-  4. ends the observer's turns with `end_turn` (popups answered automatically),
-  5. writes logs, campaign snapshots and checkpoints for analysis,
-  6. closes Attila and restores the backed-up files, even after errors.
+  1. `launch_rome2.launch_campaign` backs up the saves and scripts and loads a disposable copy of the base save,
+  2. lets real AI models play the LLM factions through `watch_turns`,
+  3. ends the observer's turns and answers its popups (`observer_turn.py`),
+  4. writes logs, campaign snapshots and checkpoints for analysis,
+  5. closes the game it started and restores the backup (`restore_user_data`), even after errors.
 
-Follows docs/agents/HOW_TO_RUN_LIVE_TESTS.md. Based on the harness used for the 50-turn
-evaluation runs in docs/agents/experiment-log.md (Dec 2026).
+Follows docs/agents/HOW_TO_RUN_LIVE_TESTS.md.
 
 Examples:
-  python campaign_data/live_test/run_live_test.py --world vanilla --fresh --turns 5 --dry-run
-  python campaign_data/live_test/run_live_test.py --world vanilla --fresh --turns 5
-  python campaign_data/live_test/run_live_test.py --world vanilla --restore-latest --turns 5
-  python campaign_data/live_test/run_live_test.py --world mk1212 --fresh --turns 2 --agent ollama --model qwen3.5:9b --thinking none
-  # Baseline: same procedure, Attila's own AI plays everything; --factions are only tracked in snapshots
-  python campaign_data/live_test/run_live_test.py --world vanilla --native --label wre_native --factions att_fact_western_roman_empire --fresh --turns 5
+  python campaign_data/live_test/run_live_test.py --world grand --fresh --turns 2 --dry-run
+  python campaign_data/live_test/run_live_test.py --world grand --fresh --turns 2
+  python campaign_data/live_test/run_live_test.py --world grand --restore-latest --turns 5
+  python campaign_data/live_test/run_live_test.py --world grand --fresh --turns 2 --agent agy --model gemini-helium-low --thinking low
+  # Baseline: same procedure, ROME II's own AI plays everything; --factions are only tracked in snapshots
+  python campaign_data/live_test/run_live_test.py --world grand --native --label rome_native --factions rom_rome --fresh --turns 5
 
 Outputs (campaign_data/live_test/runs/<label>/):
   turn_logs.jsonl       one row per faction turn: plan summary, accepted/rejected orders, receipts, errors
@@ -32,7 +30,6 @@ Outputs (campaign_data/live_test/runs/<label>/):
 from __future__ import annotations
 
 import argparse
-import ctypes
 import hashlib
 import json
 import shutil
@@ -55,11 +52,12 @@ for _sub in (
     if str(_sub) not in sys.path:
         sys.path.insert(0, str(_sub))
 
-import end_turn as et_mod  # noqa: E402
 import launch_continue as lc_mod  # noqa: E402
 import write as sw_write  # noqa: E402
 from ai_agent.faction_ai import config  # noqa: E402
 from ai_agent.faction_ai import watch_turns as wt  # noqa: E402
+from game_controler import launch_rome2, rome2_paths  # noqa: E402
+from game_controler.end_turn.observer_turn import clear_popups, end_observer_turn, turn_status  # noqa: E402
 
 RUNS_ROOT = Path(__file__).resolve().parent / "runs"
 PROMPT_DIR = REPO_ROOT / "ai_agent" / "faction_ai" / "prompts"
@@ -74,28 +72,13 @@ class WorldPreset:
     base_save: str
     player_faction: str  # the observer: kept at peace, its turns are ended automatically
     factions: tuple[str, ...]  # played by the LLM
-    used_mods: str  # "empty" (vanilla), or "keep" (your current mod list, e.g. MK 1212 / Dawnless Days)
 
 
 WORLDS: dict[str, WorldPreset] = {
-    "vanilla": WorldPreset(
-        base_save="AI_VANILLA_AKSUM.save",
-        player_faction="att_fact_axum",
-        factions=("att_fact_western_roman_empire", "att_fact_eastern_roman_empire",
-                  "att_fact_sassanid_empire", "att_fact_visigothi"),
-        used_mods="empty",
-    ),
-    "mk1212": WorldPreset(
-        base_save="AI_TEST.save",
-        player_faction="mk_fact_england",
-        factions=("mk_fact_france", "mk_fact_ayyubids", "mk_fact_nicaea", "mk_fact_denmark"),
-        used_mods="keep",
-    ),
-    "lotr": WorldPreset(
-        base_save="AI_LOTR_TEST.save",
-        player_faction="rom_fact_rhurim",
-        factions=("rom_fact_mordor", "rom_fact_gondor", "rom_fact_rohan", "rom_fact_erebor"),
-        used_mods="keep",
+    "grand": WorldPreset(
+        base_save="Arverni_test.save",
+        player_faction="rom_arverni",
+        factions=("rom_rome", "rom_carthage", "rom_macedon", "rom_suebi"),
     ),
 }
 
@@ -105,13 +88,11 @@ class Plan:
     world: str
     label: str
     base_save: Path
-    disposable_save: Path
     source_save: Path
     player_faction: str
     factions: tuple[str, ...]
     ai: config.AISettings
     prompt_file: Path
-    used_mods: str
     game_root: Path
     run_dir: Path
     turns: int
@@ -150,8 +131,8 @@ def _latest_checkpoint(checkpoints_dir: Path) -> Path | None:
 def build_plan(args: argparse.Namespace, *, save_dir: Path | None = None, game_root: Path | None = None) -> Plan:
     """Resolve the preset plus overrides into a concrete plan and list every problem found (no side effects)."""
     preset = WORLDS[args.world]
-    save_dir = lc_mod.default_save_dir() if save_dir is None else save_dir
-    game_root = lc_mod.DEFAULT_GAME_ROOT if game_root is None else game_root
+    save_dir = rome2_paths.save_dir() if save_dir is None else save_dir
+    game_root = rome2_paths.default_game_root() if game_root is None else game_root
     label = args.label or args.world
     run_dir = RUNS_ROOT / label
     factions = tuple(f.strip() for f in args.factions.split(",") if f.strip()) if args.factions else preset.factions
@@ -165,9 +146,9 @@ def build_plan(args: argparse.Namespace, *, save_dir: Path | None = None, game_r
         source = _latest_checkpoint(run_dir / "checkpoints") or base_save
     plan = Plan(
         world=args.world, label=label, base_save=base_save,
-        disposable_save=save_dir / f"AI_TEST_LIVE_{label.upper()}.save", source_save=source,
+        source_save=source,
         player_faction=args.player_faction or preset.player_faction, factions=factions, ai=ai,
-        prompt_file=prompt_file, used_mods=args.used_mods or preset.used_mods, game_root=game_root,
+        prompt_file=prompt_file, game_root=game_root,
         run_dir=run_dir, turns=args.turns, target_turn=args.target_turn, fresh=args.fresh,
         max_steps=args.max_steps, timeout=args.timeout,
         end_turn_timeout=args.end_turn_timeout, native=args.native, imperial_mode=args.imperial_mode,
@@ -200,10 +181,8 @@ def build_plan(args: argparse.Namespace, *, save_dir: Path | None = None, game_r
         plan.problems.append(f"--memory-from folder not found: {plan.memory_from}")
     if not label or label in (".", "..") or Path(label).name != label or ":" in label:
         plan.problems.append("--label must be a plain folder name")
-    if plan.disposable_save.exists():
-        plan.problems.append(f"Disposable save already exists. Choose a different --label: {plan.disposable_save}")
-    if not (game_root / "Attila.exe").is_file():
-        plan.problems.append(f"Attila.exe not found in {game_root}")
+    if not (game_root / rome2_paths.GAME_EXE_NAME).is_file():
+        plan.problems.append(f"{rome2_paths.GAME_EXE_NAME} not found in {game_root}")
     if not base_save.is_file():
         plan.problems.append(f"Base save not found: {base_save} (copy a save there or pass --base-save)")
     if not prompt_file.is_file():
@@ -219,8 +198,6 @@ def build_plan(args: argparse.Namespace, *, save_dir: Path | None = None, game_r
         plan.problems.append(f"The observer {plan.player_faction} cannot also be an LLM faction")
     if not factions:
         plan.problems.append("No LLM factions given")
-    if plan.used_mods not in ("keep", "empty") and not Path(plan.used_mods).is_file():
-        plan.problems.append(f"--used-mods file not found: {plan.used_mods}")
     return plan
 
 
@@ -228,9 +205,9 @@ def _describe(plan: Plan) -> str:
     lines = [
         f"world={plan.world} label={plan.label} turns={plan.turns} target_turn={plan.target_turn} fresh={plan.fresh}",
         f"game_root={plan.game_root}",
-        f"source save={plan.source_save.name} -> disposable {plan.disposable_save.name}",
+        f"source save={plan.source_save.name} (a disposable copy is loaded)",
         f"observer (kept at peace)={plan.player_faction}",
-        (f"NATIVE BASELINE: Attila's own AI plays every faction; tracked factions={', '.join(plan.factions)}"
+        (f"NATIVE BASELINE: ROME II's own AI plays every faction; tracked factions={', '.join(plan.factions)}"
          if plan.native else f"LLM factions={', '.join(plan.factions)}"),
         ("AI=none (native baseline)" if plan.native else
          f"AI={plan.ai.agent} / {plan.ai.model or 'CLI default'} / {plan.ai.thinking or 'CLI default'} "
@@ -243,7 +220,7 @@ def _describe(plan: Plan) -> str:
         f"| strategist thinking={plan.strategic_thinking} | memory from={plan.memory_from or 'this run'}"
         f" | player turn={plan.player_seconds:g}s",
         f"export final save={plan.export_final_save or 'no'}",
-        f"personality={plan.prompt_file.name} | used_mods={plan.used_mods}",
+        f"personality={plan.prompt_file.name}",
         f"output={plan.run_dir}",
     ]
     return "\n".join(lines)
@@ -272,66 +249,47 @@ def _log(label: str, msg: str) -> None:
     print(f"[live_test:{label} {time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
-def _kill_attila() -> None:
+def _close_game(pid: int | None) -> None:
+    """Close only the game process this run started."""
+    if pid is None:
+        return
+    subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=15)
+    deadline = time.monotonic() + 15.0
+    while rome2_paths.is_rome2_running() and time.monotonic() < deadline:
+        time.sleep(0.3)
+
+
+def _launch(save_name: str, game_root: Path) -> dict[str, Any]:
+    """`launch_campaign`, but a launch that breaks off halfway still tells which backup and process are ours."""
+    root = launch_rome2.BACKUP_ROOT
+    before, started = set(root.glob("*/manifest.json")), time.time()
+    launched: dict[str, Any] = {}
     try:
-        if lc_mod.is_attila_running():
-            subprocess.run(["taskkill", "/IM", "Attila.exe", "/F"], capture_output=True, timeout=15)
-            deadline = time.monotonic() + 15.0
-            while lc_mod.is_attila_running() and time.monotonic() < deadline:
-                time.sleep(0.3)
-    except Exception:  # noqa: BLE001
-        pass
+        launched = launch_rome2.launch_campaign(game_root, save_name, wait=240.0)
+        if not launched.get("ready"):
+            raise RuntimeError(f"ROME II did not load the campaign: {launched.get('reason') or 'no answer from the bridge'}")
+        return launched
+    except BaseException as exc:
+        made = sorted(set(root.glob("*/manifest.json")) - before)
+        note = game_root / launch_rome2.IPC_DIR_NAME / launch_rome2.LAST_LAUNCH_FILE
+        last = json.loads(note.read_text(encoding="utf-8")) if note.is_file() else {}
+        exc.launched = {  # type: ignore[attr-defined]
+            "backup": str(made[-1].parent) if made else None,
+            "pid": last.get("pid") if float(last.get("time") or 0) >= started else None,
+        }
+        raise
 
 
-def _backup_protected(save_dir: Path, game_root: Path, backup_dir: Path, label: str) -> dict[str, str]:
-    backup_dir.mkdir(parents=True, exist_ok=True)
-    hashes: dict[str, str] = {}
-    for name in ("auto_save.save", "Quick Save.save"):
-        src, bak = save_dir / name, backup_dir / name
-        if src.is_file():
-            shutil.copy2(src, bak)
-            hashes[name] = _sha256(bak)
-    um_path, um_bak = game_root / "used_mods.txt", backup_dir / "used_mods.orig.txt"
-    if um_path.is_file():
-        shutil.copy2(um_path, um_bak)
-        hashes["used_mods.txt"] = _sha256(um_bak)
-    _log(label, f"Protected backups ready: { {k: v[:10] for k, v in hashes.items()} }")
-    return hashes
-
-
-def _restore_protected(save_dir: Path, game_root: Path, backup_dir: Path, hashes: dict[str, str], label: str) -> None:
-    targets = [(backup_dir / n, save_dir / n, n) for n in ("auto_save.save", "Quick Save.save")]
-    targets.append((backup_dir / "used_mods.orig.txt", game_root / "used_mods.txt", "used_mods.txt"))
-    failures = []
-    for bak, dst, name in targets:
-        try:
-            if name not in hashes:
-                dst.unlink(missing_ok=True)
-                _log(label, f"Restored original absence of {name}")
-                continue
-            if _sha256(bak) != hashes[name]:
-                raise RuntimeError("Backup checksum mismatch")
-            shutil.copy2(bak, dst)
-            ok = _sha256(dst) == hashes[name]
-            _log(label, f"Restored {name} (sha256_ok={ok})")
-            if not ok:
-                raise RuntimeError("Restored file checksum mismatch")
-        except (OSError, RuntimeError) as exc:
-            failures.append(f"{name}: {exc}")
-    if failures:
-        raise RuntimeError(f"Recovery required from {backup_dir}: " + ", ".join(failures))
-
-
-def _apply_used_mods(plan: Plan) -> None:
-    um_path = plan.game_root / "used_mods.txt"
-    if plan.used_mods == "empty":
-        um_path.write_text("", encoding="utf-8")
-        _log(plan.label, "Applied an empty used_mods.txt (vanilla ATTILA).")
-    elif plan.used_mods == "keep":
-        _log(plan.label, "Keeping your current used_mods.txt (it must match the save's mods).")
-    else:
-        shutil.copy2(plan.used_mods, um_path)
-        _log(plan.label, f"Applied used_mods from {plan.used_mods}.")
+def _wait_for_resumed_round(start_turn: int, timeout_s: float) -> None:
+    """An autosave resumes inside the AI round. The first ticks still report the observer's turn."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        clear_popups([], start_turn)
+        now = turn_status()
+        if now and now[1] and now[0] > start_turn:
+            return
+        time.sleep(2.0)
+    raise RuntimeError("The resumed AI round did not finish")
 
 
 def _enforce_observer_peace(player_faction: str, label: str, *, lock_war: bool = False,
@@ -357,31 +315,6 @@ def _enforce_observer_peace(player_faction: str, label: str, *, lock_war: bool =
     res = sw_write.wait_for_result(cmd["command_id"], timeout_s=25.0)
     ok_cnt = sum(1 for a in (res.get("actions") or []) if a.get("ok"))
     _log(label, f"Observer peace ({player_faction}): wars={wars}, ok={ok_cnt}/{len(actions)}, lock_war={lock_war}")
-
-
-def _skip_movie_if_paused(label: str) -> None:
-    """Dismiss a possible cutscene with a non-activating Escape (the window is never focused or clicked)."""
-    try:
-        user32 = ctypes.windll.user32
-        hwnd = user32.FindWindowW(None, "Total War: ATTILA")
-        if hwnd:
-            user32.PostMessageW(hwnd, 0x0100, 0x1B, 0)
-            time.sleep(0.08)
-            user32.PostMessageW(hwnd, 0x0101, 0x1B, 0)
-            _log(label, "Sent non-activating Escape to dismiss a possible event_movie_panel.")
-    except Exception as exc:  # noqa: BLE001
-        _log(label, f"Movie-skip attempt failed: {exc}")
-
-
-def _force_end_turn_and_wait(current_turn: int, timeout_s: float) -> dict[str, Any]:
-    cmd_fix = sw_write.build_command(
-        [{"type": "disable_end_turn", "disable": False}, {"type": "force_end_turn", "force": True}],
-        turn_phase="immediate",
-    )
-    sw_write.write_command(cmd_fix)
-    sw_write.wait_for_result(cmd_fix["command_id"], timeout_s=20.0)
-    return et_mod.wait_for_next_turn(start_turn=current_turn, timeout_s=timeout_s, poll_interval_s=0.8,
-                                     auto_diplomacy="decline", auto_battle="autoresolve")
 
 
 def _save_snapshot(state: dict[str, Any], factions: tuple[str, ...], snapshots_dir: Path) -> Path:
@@ -420,7 +353,7 @@ def _save_snapshot(state: dict[str, Any], factions: tuple[str, ...], snapshots_d
 
 
 def _export_final_save(plan: Plan, checkpoints_dir: Path, save_dir: Path) -> str | None:
-    """Copy the latest checkpoint into Attila's save folder so it can be opened in the game.
+    """Copy the latest checkpoint into the ROME II save folder so it can be opened in the game.
 
     Never overwrites a save that already exists: a time suffix is added instead.
     """
@@ -432,7 +365,7 @@ def _export_final_save(plan: Plan, checkpoints_dir: Path, save_dir: Path) -> str
     if target.exists():
         target = save_dir / f"{target.stem}_{time.strftime('%Y%m%d_%H%M%S')}.save"
     shutil.copy2(latest, target)
-    _log(plan.label, f"Exported {latest.name} -> {target} (open it in Attila to compare by hand).")
+    _log(plan.label, f"Exported {latest.name} -> {target} (open it in the game to compare by hand).")
     return str(target)
 
 
@@ -445,24 +378,21 @@ def _action_summary(receipts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def run(plan: Plan, *, kill_running: bool) -> int:
+def run(plan: Plan) -> int:
     label = plan.label
     run_dir = plan.run_dir
-    backup_dir, checkpoints_dir = run_dir / "backups", run_dir / "checkpoints"
+    checkpoints_dir = run_dir / "checkpoints"
     memory_dir, chat_dir, snapshots_dir = run_dir / "memory", run_dir / "chat", run_dir / "snapshots"
     turn_logs_path, timing_path = run_dir / "turn_logs.jsonl", run_dir / "turn-timing.jsonl"
     audit_path, watch_log_path = run_dir / "turn-audit.jsonl", run_dir / "watch.log"
     block_summary_path = run_dir / "last_block_summary.json"
 
     if not lc_mod.is_process_running("steam.exe"):
-        print("Start Steam and sign in before launching ATTILA.", file=sys.stderr)
+        print("Start Steam and sign in before launching ROME II.", file=sys.stderr)
         return 2
-    if lc_mod.is_attila_running():
-        if not kill_running:
-            print("Attila is already running. Close it first (your campaign may have unsaved progress),\n"
-                  "or pass --kill-running to let this test close it.", file=sys.stderr)
-            return 2
-        _kill_attila()
+    if rome2_paths.is_rome2_running():
+        print("ROME II is already running. Close it first (your campaign may have unsaved progress).", file=sys.stderr)
+        return 2
 
     run_dir.mkdir(parents=True, exist_ok=True)
     if plan.fresh:
@@ -480,12 +410,14 @@ def run(plan: Plan, *, kill_running: bool) -> int:
     orig_strategic_thinking = config.STRATEGIC_THINKING
     config.STRATEGIC_THINKING = plan.strategic_thinking
 
-    save_dir = plan.disposable_save.parent
+    save_dir = plan.base_save.parent
+    resume_save: Path | None = None
+    launched: dict[str, Any] = {}
+    own_saves = [save_dir / name for name in ("auto_save.save", "Quick Save.save") if not (save_dir / name).exists()]
     log_fh = watch_log_path.open("a", encoding="utf-8")
     orig_stdout, orig_stderr = sys.stdout, sys.stderr
     sys.stdout, sys.stderr = _Tee(orig_stdout, log_fh), _Tee(orig_stderr, log_fh)
 
-    hashes: dict[str, str] | None = None
     io_lock = threading.Lock()
     watch_id = f"{label}-{int(time.time())}"
     turns_logged: list[dict[str, Any]] = []
@@ -493,20 +425,26 @@ def run(plan: Plan, *, kill_running: bool) -> int:
     w_thread: threading.Thread | None = None
     try:
         _log(label, "Plan:\n" + _describe(plan))
-        hashes = _backup_protected(save_dir, plan.game_root, backup_dir, label)
-        _apply_used_mods(plan)
-        shutil.copy2(plan.source_save, plan.disposable_save)
-        _log(label, f"Copied {plan.source_save.name} -> {plan.disposable_save.name}")
+        save_name = plan.source_save.name
+        if plan.source_save != plan.base_save:  # a checkpoint lives outside the game's save folder
+            resume_save = save_dir / f"llm_resume_{time.strftime('%Y%m%d_%H%M%S')}.save"
+            shutil.copy2(plan.source_save, resume_save)
+            save_name = resume_save.name
 
         sw_write.enable_serialized_writes(True, ack_timeout_s=15.0)
         for stale in ("command.json", "diplomacy_request.json", "diplomacy_response.json"):
             (sw_write.DEFAULT_COMMAND_PATH.parent / stale).unlink(missing_ok=True)
 
-        cmd = lc_mod.build_launch_command(plan.game_root, plan.disposable_save)
-        _log(label, f"Launching Attila.exe in the background: {' '.join(cmd)}")
-        proc = subprocess.Popen(cmd, cwd=str(plan.game_root),
-                                creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
-        ready = lc_mod.wait_for_campaign_ready(timeout_s=240.0, process=proc)
+        if resume_save and not plan.native:  # hold the resumed AI round until the watcher is armed
+            (sw_write.DEFAULT_COMMAND_PATH.parent / "hold_on_load.txt").write_text(
+                "\n".join([str(int(time.time()) + 900), *plan.factions]), encoding="utf-8")
+        _log(label, f"Launching ROME II in the background with a copy of {save_name}")
+        try:
+            launched = _launch(save_name, plan.game_root)
+        except BaseException as exc:
+            launched = getattr(exc, "launched", {})
+            raise
+        ready = lc_mod.wait_for_campaign_ready(timeout_s=240.0)
         sr = ready.get("state_reader") or {}
         start_turn = int(sr.get("turn") or 1)
         player = str(sr.get("player_faction") or "")
@@ -593,7 +531,7 @@ def run(plan: Plan, *, kill_running: bool) -> int:
                 first_armed.set()
 
         if plan.native:
-            _log(label, "Native baseline: no watcher, Attila's own AI plays every faction.")
+            _log(label, "Native baseline: no watcher, ROME II's own AI plays every faction.")
         else:
             w_thread = threading.Thread(target=watcher, daemon=True)
             w_thread.start()
@@ -601,6 +539,12 @@ def run(plan: Plan, *, kill_running: bool) -> int:
                 raise RuntimeError("Timed out waiting for the watcher to arm its turn holds")
             _log(label, f"Watcher armed for {list(plan.factions)}.")
 
+        if resume_save:
+            _wait_for_resumed_round(start_turn, plan.end_turn_timeout)
+            init_state = lc_mod.read_campaign_state(timeout_s=45.0)
+            start_turn = int(init_state.get("turn") or start_turn)
+            _save_snapshot(init_state, plan.factions, snapshots_dir)
+            _log(label, f"Resumed AI round played, now turn {start_turn}.")
         current_turn = start_turn
         end_turn_timings: list[dict[str, Any]] = []
         block_t0 = time.monotonic()
@@ -617,64 +561,26 @@ def run(plan: Plan, *, kill_running: bool) -> int:
                 time.sleep(max(0.0, plan.player_seconds))  # a person needs time for their own turn
             t0 = time.monotonic()
             _log(label, f"--- End Turn {step + 1}/{plan.turns} (from turn {current_turn}) ---")
-            try:
-                res = et_mod.run_end_turn(confirm_warning=True, auto_diplomacy="decline", auto_dilemma="last",
-                                          auto_battle="autoresolve", timeout_s=plan.end_turn_timeout,
-                                          poll_interval_s=0.8)
-            except TimeoutError as exc:
-                _log(label, f"End Turn timed out ({exc}); checking for a cutscene...")
-                _skip_movie_if_paused(label)
-                time.sleep(3.0)
-                try:
-                    post = lc_mod.read_campaign_state(timeout_s=45.0)
-                    if int(post.get("turn") or 0) > current_turn:
-                        res = {"status": "completed", "state_reader": post}
-                    else:
-                        res = _force_end_turn_and_wait(current_turn, plan.end_turn_timeout)
-                except Exception as exc2:  # noqa: BLE001
-                    res = {"status": "timeout", "error": f"{exc} | after_escape: {exc2}"}
+            res = end_observer_turn(current_turn, [], timeout_s=plan.end_turn_timeout)
             status = str(res.get("status") or "")
-            if status == "blocked" and res.get("reason") == "button_end_turn_state_inactive":
-                # Attila / MK 1212 can still be in FactionTurnStart animations or spawning a start-of-turn popup.
-                _log(label, "End Turn button inactive (possible FactionTurnStart transition); waiting 6s and retrying...")
-                _skip_movie_if_paused(label)
-                time.sleep(6.0)
-                res = et_mod.run_end_turn(confirm_warning=True, auto_diplomacy="decline", auto_dilemma="last",
-                                          auto_battle="autoresolve", timeout_s=plan.end_turn_timeout,
-                                          poll_interval_s=0.8)
-                status = str(res.get("status") or "")
-            if status in ("blocked", "blocked_after_click", "turn_did_not_advance_button_state_inactive"):
-                # Known ATTILA edge case: inactive End Turn button with no visible popup.
-                _log(label, f"End Turn returned {status}; recovering with force_end_turn...")
-                _skip_movie_if_paused(label)
-                res = _force_end_turn_and_wait(current_turn, plan.end_turn_timeout)
-                status = str(res.get("status") or "")
-            elif status == "timeout":
-                _skip_movie_if_paused(label)
-                time.sleep(2.0)
-
             elapsed = round(time.monotonic() - t0, 2)
             end_turn_timings.append({"step": step + 1, "from_turn": current_turn, "status": status,
-                                     "elapsed_s": elapsed, "new_turn": (res.get("state_reader") or {}).get("turn")})
+                                     "elapsed_s": elapsed, "new_turn": res.get("turn")})
             _log(label, f"End Turn {step + 1} finished: status={status}, elapsed={elapsed}s")
             if status != "completed":
                 _log(label, f"Stopping on a non-completed End Turn: {res}")
                 break
 
-            state = res.get("state_reader")
-            if not isinstance(state, dict) or not state.get("factions"):
-                try:
-                    state = lc_mod.read_campaign_state(timeout_s=45.0)
-                except TimeoutError:
-                    _skip_movie_if_paused(label)
-                    time.sleep(2.5)
-                    state = lc_mod.read_campaign_state(timeout_s=45.0)
+            state = lc_mod.read_campaign_state(timeout_s=45.0)
             last_state = state
             observed_turn = state.get("turn")
             if not isinstance(observed_turn, int) or observed_turn != current_turn + 1:
                 raise RuntimeError(f"Unexpected turn readback after turn {current_turn}: {observed_turn!r}")
             if state.get("player_faction") != player:
                 raise RuntimeError("The campaign observer changed during the test.")
+            observer = next((f for f in state.get("factions") or [] if f.get("key") == player), {})
+            if not observer.get("regions"):  # the game then shows its defeat screen and the scripts stop answering
+                raise RuntimeError(f"The observer {player} has no regions left, so the campaign is over.")
             current_turn = observed_turn
             end_turn_timings[-1]["new_turn"] = observed_turn
             _save_snapshot(state, plan.factions, snapshots_dir)
@@ -711,18 +617,19 @@ def run(plan: Plan, *, kill_running: bool) -> int:
         watcher_stop.set()
         if w_thread is not None:
             w_thread.join(timeout=45.0)
-        _kill_attila()  # only the test's own Attila: an already-running one was refused or closed above
-        if hashes is not None:
-            _restore_protected(save_dir, plan.game_root, backup_dir, hashes, label)
-        plan.disposable_save.unlink(missing_ok=True)
-        _log(label, f"Cleaned up {plan.disposable_save.name}.")
+        _close_game(launched.get("pid"))
+        if launched.get("backup"):
+            restored = launch_rome2.restore_user_data(Path(launched["backup"]))  # checks the hashes itself
+            _log(label, f"Backup restored ({len(restored)} items, sha256_ok=True).")
+        for path in (*own_saves, *([resume_save] if resume_save else [])):
+            path.unlink(missing_ok=True)  # did not exist before this run
         config.STRATEGIC_THINKING = orig_strategic_thinking
         sys.stdout, sys.stderr = orig_stdout, orig_stderr
         log_fh.close()
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Silent, resumable live test of LLM factions in Total War: ATTILA.")
+    p = argparse.ArgumentParser(description="Silent, resumable live test of LLM factions in Total War: ROME II.")
     p.add_argument("--world", required=True, choices=sorted(WORLDS), help="Preset: base save, observer, LLM factions.")
     p.add_argument("--turns", type=int, default=5, help="End Turns in this block (default 5).")
     p.add_argument("--target-turn", type=int, default=51, help="Never go past this campaign turn (default 51).")
@@ -730,7 +637,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     start.add_argument("--fresh", action="store_true", help="Start from the base save and clear this run's memory and logs.")
     start.add_argument("--restore-latest", action="store_true", help="Continue from this run's latest checkpoint.")
     p.add_argument("--label", help="Run name / output folder (default: the world name).")
-    p.add_argument("--base-save", help="Save file name in your Attila save folder (overrides the preset).")
+    p.add_argument("--base-save", help="Save file name in your ROME II save folder (overrides the preset).")
     p.add_argument("--player-faction", help="Observer faction key of that save (overrides the preset).")
     p.add_argument("--factions", help="Comma-separated LLM faction keys (overrides the preset).")
     p.add_argument("--agent", choices=config.AGENTS, help=f"AI app for all LLM factions (default {config.AGENT}).")
@@ -739,7 +646,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--prompt", help=f"Personality prompt file in ai_agent/faction_ai/prompts (default {DEFAULT_PROMPT}).")
     p.add_argument("--prompt-for", action="append", metavar="FACTION=FILE",
                    help="Personality prompt file for one faction (repeatable); others use --prompt.")
-    p.add_argument("--used-mods", help="'keep' (current mod list), 'empty' (vanilla) or a used_mods.txt file to apply.")
     p.add_argument("--max-steps", type=int, default=config.MAX_TURN_STEPS, help="Re-plans per turn, 1-3 (default 3).")
     p.add_argument("--ai", action="append", metavar="FACTION=agent:model:thinking",
                    help="AI for one faction (repeatable); the others use --agent/--model/--thinking.")
@@ -754,16 +660,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help=f"Per model call timeout in seconds (default {config.TIMEOUT_S:g}).")
     p.add_argument("--end-turn-timeout", type=float, default=900.0, help="Per End Turn timeout in seconds.")
     p.add_argument("--native", action="store_true",
-                   help="Baseline: Attila's own AI plays everything (no LLM); --factions are only tracked in snapshots.")
+                   help="Baseline: ROME II's own AI plays everything (no LLM); --factions are only tracked in snapshots.")
     p.add_argument("--imperial-mode", choices=("auto", "full", "hybrid", "council"),
                    help=f"Large-empire mode for LLM factions (default: config, {config.IMPERIAL_MODE}).")
     p.add_argument("--construction", choices=config.CONSTRUCTION_MODES, default=config.CONSTRUCTION_MODE,
-                   help="Who builds in LLM factions' cities: llm (default) or native (Attila's own AI).")
+                   help="Who builds in LLM factions' cities: llm (default) or native (ROME II's own AI).")
     p.add_argument("--no-directed-movement", action="store_true",
                    help="Turn off multi-turn army movement goals (on by default, like the app).")
     p.add_argument("--export-final-save", metavar="NAME.save",
-                   help="After the block, copy the latest checkpoint into Attila's save folder under this name.")
-    p.add_argument("--kill-running", action="store_true", help="Close an already running Attila instead of refusing.")
+                   help="After the block, copy the latest checkpoint into the ROME II save folder under this name.")
     p.add_argument("--dry-run", action="store_true", help="Only show the plan and problems; launch nothing.")
     return p.parse_args(argv)
 
@@ -777,11 +682,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.dry_run:
         if not lc_mod.is_process_running("steam.exe"):
-            print("Start Steam and sign in before launching ATTILA.", file=sys.stderr)
+            print("Start Steam and sign in before launching ROME II.", file=sys.stderr)
             return 2
         print("\nDry run: everything looks ready. Nothing was launched or changed.")
         return 0
-    return run(plan, kill_running=args.kill_running)
+    return run(plan)
 
 
 if __name__ == "__main__":

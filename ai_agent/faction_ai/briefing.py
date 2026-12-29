@@ -979,6 +979,16 @@ def _annotate_neutral_threats(
             a.setdefault("guards_city", {"region_key": rk, "possible_threat": entries[0]["faction"]})
 
 
+def _note_walls(regions: list[dict[str, Any]], db_buildings: dict[str, dict[str, Any]]) -> None:
+    """Copy what the game's tables say about walls to the buildings of every settlement."""
+    for reg in regions:
+        for slot in reg.get("slots") or []:
+            binfo = slot.get("building")
+            walls = (db_buildings.get(binfo.get("key")) or {}).get("walls") if isinstance(binfo, dict) else None
+            if isinstance(walls, bool):
+                binfo["walls"] = walls
+
+
 def _region_has_walls(reg: dict[str, Any]) -> bool:
     """Return True if a settlement's buildings indicate walls/fortifications requiring siege engines."""
     for slot in reg.get("slots") or []:
@@ -986,6 +996,10 @@ def _region_has_walls(reg: dict[str, Any]) -> bool:
         bkey = str(binfo.get("key") or "").lower()
         chain = str(binfo.get("chain") or "").lower()
         if not bkey or bkey.endswith("_ruins"):
+            continue
+        if isinstance(binfo.get("walls"), bool):  # ROME II's own data (see _note_walls); names do not tell there
+            if binfo["walls"]:
+                return True
             continue
         if (
             "_walled_" in bkey
@@ -1073,14 +1087,18 @@ def _attach_recruit_options(
             army["recruit_options"] = []
             continue
         is_horde_army = bool(army.get("is_horde")) or not own_region_keys
+        entries = recruit_pools_by_cqi.get(cqi) or []
         if (not is_horde_army and army.get("region_key") not in own_region_keys) or (
             army.get("is_at_sea") and not army.get("in_port")
         ):
-            army["recruit_options"] = []
-            continue
+            # ROME II's mercenaries also join abroad; its engine has checked the place.
+            entries = [e for e in entries if e.get("mercenary")]
+        slots = next((e["slots"] for e in entries if e.get("slots")), None)
+        if slots:
+            army["recruit_slots"] = int(slots)
         opts: list[dict[str, Any]] = []
         seen_keys: set[str] = set()
-        for entry in recruit_pools_by_cqi.get(cqi) or []:
+        for entry in entries:
             ukey = entry.get("key")
             if not isinstance(ukey, str) or not ukey or ukey in seen_keys:
                 continue
@@ -1109,6 +1127,8 @@ def _attach_recruit_options(
             }
             if is_instant:
                 opt["instant"] = True
+            if entry.get("mercenary"):
+                opt.update(mercenary=True, stock=int(entry.get("stock") or 1))
             opts.append(opt)
         opts.sort(key=lambda o: (o["cost"], o["unit_key"]))
         army["recruit_options"] = opts
@@ -1152,7 +1172,7 @@ def _extract_mobile_armies(
         # In ATTILA, movement_percent is inverted (0 = full AP, 100 = exhausted).
         spent_pct = int(ch.get("movement_percent") or 0)
         remaining_pct = max(0, min(100, 100 - spent_pct))
-        reg_key = ch.get("region")
+        reg_key = ch.get("region") or (ch.get("garrison_region") if ch.get("in_port") else None)  # a fleet has only its berth's
         reg_info = region_by_key.get(reg_key) if reg_key else None
 
         raw_units = force.get("units") or []
@@ -2242,6 +2262,7 @@ def build_briefing(
         minor_only_chains = cached_entry["minor_only_chains"]
         power_ranks = cached_entry["power_ranks"]
     else:
+        _note_walls(regions, db_buildings_raw)
         region_by_key = {r.get("key"): r for r in regions if r.get("key")}
         governor_cqis = {
             r["governor_cqi"]
@@ -2422,7 +2443,7 @@ def build_briefing(
             reg,
             treasury=treasury,
             db_buildings=db_buildings,
-            by_chain=by_chain,
+            by_chain={} if rome2 else by_chain,  # ROME II offers only what its engine lists for the slot
             faction_secondary_chains=faction_secondary_chains,
             non_secondary_chains=non_secondary_chains,
             locked_slots=locked_slots,
@@ -2449,6 +2470,7 @@ def build_briefing(
             "garrison_unit_count": garrisons[rkey].get("units_with_roster_data", garrisons[rkey]["unit_count"]),
             "slots": slots_summary,
             "build_options": build_options,
+            **({"is_walled": True} if rome2 and _region_has_walls(reg) else {}),
         }
         if isinstance(reg.get("wealth"), (int, float)) and not isinstance(reg.get("wealth"), bool):
             own_reg_entry["wealth"] = int(round(reg["wealth"]))

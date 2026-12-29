@@ -854,6 +854,7 @@ class TestPlannerAndExecutor(unittest.TestCase):
         batches = ex.build_state_writer_batches(v_init, "mk_fact_scotland", mid_turn=True)
         self.assertEqual(len(batches), 2)
         self.assertEqual([a["type"] for a in batches[0]["actions"]], ["attack"])
+        self.assertTrue(batches[0]["actions"][0]["encircle"])  # without it a ROME II army storms the walls on arrival
         self.assertEqual(
             [a["type"] for a in batches[1]["actions"]],
             ["build_siege_equipment", "maintain_siege"],
@@ -896,6 +897,7 @@ class TestPlannerAndExecutor(unittest.TestCase):
         b_art = ex.build_state_writer_batches(v_art, "mk_fact_scotland", mid_turn=True)
         self.assertEqual(len(b_art), 1)
         self.assertEqual([a["type"] for a in b_art[0]["actions"]], ["attack"])
+        self.assertNotIn("encircle", b_art[0]["actions"][0])
 
         # Already besieging army with can_assault=false cannot assault, must use maintain_siege / build_siege_equipment.
         state_besieging = _sample_state()

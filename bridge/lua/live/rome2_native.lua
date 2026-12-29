@@ -22,7 +22,9 @@ if loaded and type(dll) == "string" and dll:match("^rome2_%x+%.dll$") and packag
     negotiate = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "negotiate")
     M.army_stance = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "army_stance")
     M.commanders = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "commanders")
-    recruit = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "recruit_land")
+    recruit = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "recruit_unit")
+    M.mercenaries = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "mercenaries")
+    M.enter_port = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "enter_port")
     attack = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "attack_garrison")
     siege = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "siege_order")
     army = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "army_order")
@@ -46,6 +48,16 @@ end
 _G.twase.unit = function(key)
     local u = db.units[key]
     if u then return { recruitment_cost = u.recruitment_cost, upkeep_cost = u.upkeep_cost, create_time = u.create_time } end
+    local ship = db.ships and db.ships[key]
+    if ship then return { recruitment_cost = ship[1], upkeep_cost = ship[2], create_time = ship[3] } end
+end
+-- ROME II's buildings have no upkeep in gold.
+_G.twase.building_level = function(key)
+    local row = db.levels and db.levels[key]
+    if row then
+        return { chain = row[1], level = row[2], create_cost = row[3], create_time = row[4], upkeep_cost = 0,
+                 walls = row[5] == true }
+    end
 end
 _G.twase.faction_attitude = function(f, other)
     local tick = LLM_BRIDGE.ticks
@@ -283,26 +295,46 @@ local function local_units(f, r)
     return result
 end
 
+-- A fleet in port has no region of its own, only the one of its berth.
+local function local_region(ch)
+    if ch:has_region() then return ch:region() end
+    local force = ch:military_force()
+    if ch:in_port() and force:has_garrison_residence() then return force:garrison_residence():region() end
+end
+
+-- Units this army or fleet can take now, with the free places in the province's queue this turn.
+-- Mercenaries and levies join at once, so they need neither muster nor a place in the queue.
 local function pool(ch)
-    if recruit and not ch:faction():is_human() and ch:has_region() and ch:has_military_force()
-        and not ch:character_type("colonel") and ch:military_force():is_army()
-        and ch:military_force():unit_list():num_items() < 20 and not ch:is_besieging() then
-        local data = recruit(ch, ch:region())
+    if ch:faction():is_human() or not ch:has_military_force()
+        or ch:character_type("colonel") or ch:is_besieging()
+        or ch:military_force():unit_list():num_items() >= 20 then return {} end
+    local r, land = local_region(ch), ch:military_force():is_army()
+    if not r then return {} end
+    local options, left = {}, nil
+    local home = r:owning_faction():name() == ch:faction():name()
+    if recruit and home and (land or ch:in_port()) then
+        local data, queued, slots = recruit(ch, r, land and "land" or "naval")
         if data then
-            local options = {}
+            left = math.max(0, slots - queued)
             for key, cost, flags in data:gmatch("([^:,]+):(%d+):(%d+),") do
                 -- The writer enters muster immediately before submission.
-                if flags == "0" or flags == "16384" then
-                    options[#options+1] = {key=key, cost=tonumber(cost), flags=0, instant=false, native=true}
+                if left > 0 and (flags == "0" or flags == "16384") then
+                    options[#options+1] = {key=key, cost=tonumber(cost), flags=0, instant=false, native=true, slots=left}
                 end
             end
-            return options
         end
     end
-    if not ch:in_settlement() or ch:character_type("colonel") or not ch:has_region()
-        or not ch:has_military_force() or not ch:military_force():is_army()
-        or ch:military_force():unit_list():num_items() >= 20 then return {} end
-    return local_units(ch:faction(), ch:region())
+    if not left and home and land and ch:in_settlement() then options = local_units(ch:faction(), r) end
+    local offers = M.mercenaries and M.mercenaries(ch, r) or ""
+    local seen = {}
+    for _, option in ipairs(options) do seen[option.key] = true end
+    for key, stock, cost, flags in offers:gmatch("%d+:%d+:([^:,]+):(%d+):(%d+):(%d+),") do
+        if flags == "0" and not seen[key] then
+            seen[key] = true
+            options[#options+1] = {key=key, cost=tonumber(cost), flags=0, instant=true, mercenary=true, stock=tonumber(stock)}
+        end
+    end
+    return options
 end
 
 -- Negative treasury_mod is ignored. The pack supplies a non-random incident per
@@ -512,6 +544,9 @@ local STANCE_REFUSALS = {
 function cm:force_character_force_into_stance(lookup, key)
     local cqi = tonumber(tostring(lookup):match("character_cqi:(%d+)"))
     local character = cqi and gi():model():character_for_command_queue_index(cqi)
+    -- Fleets recruit in their own stance. The bridge shows it as MUSTER (attila_compat), so nothing else differs.
+    if key == "MILITARY_FORCE_ACTIVE_STANCE_TYPE_MUSTER" and character and character:has_military_force()
+        and character:military_force():is_navy() then key = "MILITARY_FORCE_ACTIVE_STANCE_TYPE_ASSEMBLE_FLEET" end
     if stance and character and not character:faction():is_human() then
         local ok, code = stance(character, key)
         if ok == 1 then return true end
@@ -688,10 +723,8 @@ end
 
 function M.probe_character_recruit(model, ch)
     local b = LLM_BRIDGE
-    if b.recruit_turn == model:turn_number() and (b.recruits[ch:cqi()] or 0) >= 3 then
-        return true, { status = "local recruitment slots used", pool_json = "[]" }
-    end
-    return true, { status = "rome2_local_land", pool = pool(ch) }
+    local options = pool(ch)
+    return true, { status = "rome2_local", pool = options, pool_json = #options == 0 and "[]" or nil }
 end
 
 local function unit_count(ch, key)
@@ -767,9 +800,9 @@ function M.restore_orders(data)
 end
 
 function M.recruit_unit(model, ch, unit_key)
-    local f, cost, native = ch:faction(), nil, false
+    local f, cost, native, mercenary = ch:faction(), nil, false, false
     for _, entry in ipairs(pool(ch)) do
-        if entry.key == unit_key then cost, native = entry.cost, entry.native end
+        if entry.key == unit_key then cost, native, mercenary = entry.cost, entry.native, entry.mercenary end
     end
     if not cost then return false, "unit unavailable in local recruitment pool" end
     local b = LLM_BRIDGE
@@ -781,17 +814,28 @@ function M.recruit_unit(model, ch, unit_key)
         return false, "still reconciling earlier recruitment"
     end
     if available(f) < cost then return false, "insufficient recruitment budget" end
-    if (b.recruits[id] or 0) + pending.count >= 3 then return false, "three recruits per army this turn" end
     if ch:military_force():unit_list():num_items() + pending.count >= 20 then return false, "army full" end
+    if mercenary then
+        local before, size = f:treasury(), ch:military_force():unit_list():num_items()
+        if not M.mercenaries(ch, local_region(ch), unit_key) then return false, "engine refused the mercenaries" end
+        local spent, joined = before - f:treasury(), ch:military_force():unit_list():num_items() - size
+        if joined ~= 1 or spent ~= cost then
+            return false, "mercenary order mismatch units=" .. joined .. " spent=" .. spent .. ", refresh before retrying"
+        end
+        return true, "mercenaries hired " .. unit_key .. " cost=" .. spent
+    end
     if native then
         local before = f:treasury()
-        local result, queued = recruit(ch, ch:region(), unit_key)
+        local kind = ch:military_force():is_army() and "land" or "naval"
+        local result, queued = recruit(ch, local_region(ch), kind, unit_key)
         if not result then return false, "engine refused native recruitment" end
         b.recruits[id] = (b.recruits[id] or 0) + 1
         local spent = before - f:treasury()
         if spent ~= cost then return false, "queue changed but treasury mismatch, refresh before retrying" end
         return true, "native recruit " .. unit_key .. " cost=" .. spent .. " province queue=" .. queued
     end
+    -- Only the fallback without the engine's own queue has no slot count to ask for.
+    if (b.recruits[id] or 0) + pending.count >= 3 then return false, "three recruits per army this turn" end
     local address = cm:rome2_settlement_address(ch:region():name())
     if not address then return false, "missing settlement address" end
     local row = pending.units[unit_key] or { before = unit_count(ch, unit_key), quantity = 0, billed = 0, cost = cost }
@@ -810,7 +854,7 @@ end
 local function siege_action(model, ch, op)
     if not siege or not ch:is_besieging() then return false, "not besieging or native query unavailable" end
     if op ~= "probe" and ch:faction():is_human() then return false, "AI armies only" end
-    local queued, completed, state, keys, turns = siege(model, ch, op)
+    local queued, completed, state, keys, turns, items, holdout = siege(model, ch, op)
     if not queued then return false, "siege order unavailable" end
     if state == 100 or state == 101 then
         -- The battle has started or already ended. City and army are only
@@ -819,7 +863,13 @@ local function siege_action(model, ch, op)
     end
     local result = {has_siege=true, queued_count=queued, completed_count=completed,
         turns_besieged=turns, pre_battle_state=state, available=json.array(),
-        can_assault = completed > 0 and (state == 0 or state == 12)} -- same rule as siege_order in rome2.cpp
+        completed=json.array(), queued=json.array(),
+        can_assault = state == 0 or state == 12} -- same rule as siege_order in rome2.cpp
+    if holdout and holdout > 0 then result.turns_until_surrender = math.max(0, holdout - turns) end
+    for mark, key in (items or ""):gmatch("(%a)=([^,]+),") do
+        if mark == "c" then result.completed[#result.completed+1] = key
+        else result.queued[#result.queued+1] = {key = key} end
+    end
     for key in keys:gmatch("[^,]+") do result.available[#result.available+1] = key end
     if op == "maintain" then
         result.maintained, result.after_state = ch:is_besieging(), state
@@ -947,12 +997,13 @@ local function army_size(ch)
     if not ch or ch:faction():is_human() or ch:character_type("colonel")
         or not ch:has_military_force() or ch:is_besieging() then return nil end
     local force = ch:military_force()
-    if not force:is_army() or force:general_character():cqi() ~= ch:cqi() then return nil end
-    return force:unit_list():num_items()
+    if not force:has_general() or force:general_character():cqi() ~= ch:cqi() then return nil end
+    return force:unit_list():num_items(), force:is_army()
 end
 
 local function army_order(model, action, ch, target, ...)
-    local before, count = army_size(ch), select("#", ...)
+    local before, land = army_size(ch)
+    local count = select("#", ...)
     if not army or not before or count < 1 or count >= before then return false, "invalid army selection" end
     local key, damaged = nil, 0
     for _, unit in ipairs({...}) do
@@ -967,8 +1018,9 @@ local function army_order(model, action, ch, target, ...)
     if action == "merge" and damaged < 2 then return false, "need two depleted units" end
     local dest, anchor, roster
     if target then
-        dest = army_size(target)
-        if not dest or dest + count > 20 or target:cqi() == ch:cqi()
+        local same
+        dest, same = army_size(target)
+        if not dest or same ~= land or dest + count > 20 or target:cqi() == ch:cqi()
             or target:faction():name() ~= ch:faction():name() then return false, "invalid receiving army" end
         local dx = ch:logical_position_x() - target:logical_position_x()
         local dy = ch:logical_position_y() - target:logical_position_y()
@@ -1005,14 +1057,15 @@ function M.attack_character(model,ch,target,expected)
     return true,"field attack accepted, verify engagement on next read"
 end
 
-function M.attack_garrison(model, ch, gar)
+-- encircle: only start the siege. Without it an AI army storms the city on arrival.
+function M.attack_garrison(model, ch, gar, encircle)
     local f, r = ch:faction(), gar:region()
     if f:is_human() or not ch:has_military_force() or not gar:is_settlement() then
         return false, "invalid settlement target"
     end
     if r:owning_faction():name() == f:name() then return false, "target already belongs to this faction: " .. r:name() end
     if not f:at_war_with(r:owning_faction()) then return false, "not at war with the owner of " .. r:name() end
-    if not attack or not attack(model, ch, gar) then return false, "engine refused garrison attack" end
+    if not attack or not attack(model, ch, gar, encircle and "encircle" or "assault") then return false, "engine refused garrison attack" end
     return true, "garrison attack accepted, verify siege or ownership on next read"
 end
 

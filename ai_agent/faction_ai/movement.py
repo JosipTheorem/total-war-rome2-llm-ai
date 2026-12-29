@@ -113,7 +113,9 @@ def move_readback(
         # Live probes (1 Dec 2026): after a scripted move the engine often reports all movement spent
         # while the army can still walk further (Pal: read 0 left after 12 tiles, then walked 25 more).
         record["movement_left_unreliable"] = True
-    if city and end == goal and after.get("in_settlement") is True:
+    if city and before.get("is_navy") and end != start and after.get("in_port") is True:
+        record["status"] = "entered_settlement"  # a berth lies beside the city tile
+    elif city and end == goal and after.get("in_settlement") is True:
         record["status"] = "entered_settlement"
     elif not city and end == goal:
         record["status"] = "arrived"

@@ -117,7 +117,8 @@ def show_unfinished_orders(memory: dict[str, Any], briefing: dict[str, Any], *, 
             continue
         xy = entry.get("xy")
         there = (
-            bool(xy)
+            bool(army.get("in_port") and entry.get("enter_settlement"))
+            or bool(xy)
             and None not in (army.get("x"), army.get("y"))
             and math.dist(xy, (army["x"], army["y"])) < 1.5
             and (not entry.get("enter_settlement") or bool(army.get("in_settlement")))

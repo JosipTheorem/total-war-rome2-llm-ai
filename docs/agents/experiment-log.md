@@ -1397,3 +1397,46 @@ That review also found that the old resume let the native AI replay turn 3, so i
 - **Building protection seen live for the first time:** turn 6, native AI wanted to dismantle `rom_slum_0` in Picenum,
   cancelled, 500 refunded.
 - User saves unchanged after every launch.
+
+## 2026-12-29 - Second round of ATTILA gaps (in-game, disposable copies)
+
+- **Buildings:** 47 buildings compared with the running game. Turns all equal, prices equal except faction and port
+  discounts (Carthage +2%, Syria -2%). Prompt grew about 0.5%.
+- **Walls:** hidden effects `rom_hidden_walls_8m` / `_15m` decide, not the building name. 11 of 11 battles matched.
+- **Encirclement:** without the new `encircle` flag an AI army storms the walls on arrival. With it, Ardiaei 177,
+  Liguria 298, Tylis 245, Sparta 126 and Lusitani 214 all held a siege. Liguria then assaulted (decisive defeat).
+  Tylis built `gallery_light` and a ladder, then Macedon sallied. Ladders are ready at once, so `can_assault` was always true.
+- **Surrender:** Ardiaei (Dalmatia) and Lusitani (Celtica) maintained from turn 4 with the timer at 3, 2, 1. On turn 7 both
+  cities were theirs (`GarrisonOccupiedEvent`) without an assault order. Sparta's army at Athens was gone by turn 5, cause unknown.
+  An earlier Dalmatia siege ended between turns 8 and 9 without a change of owner, cause unknown.
+- **Fleet against a walled port:** Tylis 248 accepted the order, moved once and then stayed at 533,369, with or without
+  `encircle`. The flag is therefore sent for armies only.
+- **Hannibal's route:** sent from Carthage (277,275) straight to Sicily he does not embark; in the 30-turn match he walked
+  west. Sent first to the sea tile (282,277) he sailed and landed at Lilybaeum next turn. Such a move is now refused with
+  the boarding tile named. The refusal itself is covered by a unit test, not yet by a model turn.
+  Offline check on real matches: the first version would have refused 7 real one-turn army moves (2,384 checked), because the
+  path search gives up early. It now also accepts any land route up to about three times the straight distance. 4 are left:
+  three at Gibraltar, where this check had no land bridge data, and one of 38 tiles whose land route is over 134 tiles.
+- **Fleets, mercenaries, recruit places:** see the gaps table in `rome2/attila_parity.md`. Merging damaged ships not tried.
+- **Runner, `agy`/`gemini-helium-low`, Rome and Macedon, 2 turns:** 33 valid orders, 2 rejected, no model errors,
+  End Turns 57.6 s and 46.9 s, held 9.04 s on average. `--restore-latest` then replayed the open AI round and played one
+  more turn (31.7 s). Rome stormed Velathri on its own.
+- **`slot_harness.py`:** all four scenarios pass (saved id, switch A to B and back, different campaign, bridge failure).
+  First try failed: `Rome Cesar in Gaul.save` crashes the game even without the mod (see 2026-12-20). It now starts a new
+  Caesar in Gaul campaign instead.
+- **Flaky test, not fixed:** `test_either_court_can_negotiate_past_planning_limit_before_orders` failed 30 of 60 runs. Two
+  letters written in the same clock tick get a random order. Real replies take seconds.
+- **Failed first:** the first runner try timed out because unit tests ran at the same time and overwrote `command.json`.
+  Another test campaign was lost because its observer had no peace and no regions by turn 10. The runner now stops in that case.
+- **Popup:** a victory with captives has no dismiss button. The handler now releases the captives.
+- **Independent review of this round:** seven real defects, all fixed.
+  - A fleet has no region of its own, so the model was never offered ships and could not order a fleet into port. Earlier
+    ship tests had used direct writer commands. Now `enter_settlement` works for fleets. Live through the validator and
+    executor: Carthage 10 and Macedon 24 entered port, saw the ships, queued one each and had it next turn (5 to 6, 4 to 5).
+  - Armies in one province each got all its free places and mercenaries. They now share them.
+  - Recruits queued in an earlier step were left out of the 20-unit limit, and hired mercenaries counted as still queued.
+  - A target on a mountain tile could be refused as lying across the sea.
+  - The map text could call a walled city unwalled (58 of 118 walled buildings by name).
+  - The siege item list in the DLL could write past its buffer with very long keys.
+  Only the fleet fix was seen live. The others are covered by tests, except the buffer check.
+- User saves: 11 of 11 hashes unchanged after every launch.

@@ -39,6 +39,9 @@ from ai_agent.faction_ai import config, run_turn as rt_mod, watch_turns as wt  #
 from bridge import client as bridge_client, install as bridge_install, ui_actions  # noqa: E402
 from game_controler import launch_rome2, rome2_paths  # noqa: E402
 from game_controler.end_turn.end_turn import _find_attila_hwnd as _find_game_window  # noqa: E402
+from game_controler.end_turn.observer_turn import (  # noqa: E402
+    clear_popups as _clear_observer_popups, end_observer_turn as _end_observer_turn, turn_status as _turn_status,
+)
 
 OBS_EXE = Path(r"C:\Program Files\obs-studio\bin\64bit\obs64.exe")
 OUT_DIR = REPO_ROOT / "video" / "rome_vs_carthage"
@@ -447,85 +450,6 @@ def _enforce_allies(log: list[dict[str, Any]], state: dict[str, Any] | None) -> 
     _send_immediate(actions, "ally_lock", log, timeout=40.0)
 
 
-def _clear_observer_popups(log: list[dict[str, Any]], turn: int) -> list[str]:
-    """Dismiss any human observer popups via llm_bridge (never touching state_writer/command.json)."""
-    handled: list[str] = []
-    for _ in range(4):
-        if not rome2_paths.is_rome2_running():  # every request below would wait for its full timeout
-            raise RuntimeError("ROME II is no longer running")
-        did = False
-        try:
-            seen = ui_actions.dismiss_info_events(limit=6)
-            if seen:
-                handled.extend(f"info:{s[:40]}" for s in seen)
-                did = True
-        except Exception:
-            pass
-        for extra_btn in (
-            "events/button_tick",
-            "events/button_accept",
-            "advice_interface/button_close",
-        ):
-            try:
-                node = ui_actions.dump(extra_btn, depth=0)
-                if node and node.get("visible"):
-                    ui_actions.click(extra_btn)
-                    handled.append(f"btn:{extra_btn}")
-                    did = True
-            except Exception:
-                pass
-        try:
-            ev = ui_actions.read_event()
-            if ev and ev.get("choices"):
-                opt = ev["choices"][-1]["option"]
-                ui_actions.choose_event(opt)
-                handled.append(f"dilemma:{opt}")
-                did = True
-        except Exception:
-            pass
-        try:
-            war_st = ui_actions.acknowledge_war_declaration()
-            if war_st:
-                handled.append(f"war_ack:{war_st}")
-                did = True
-        except Exception:
-            pass
-        try:
-            if ui_actions.dismiss_diplomacy_reply():
-                handled.append("diplo_reply_ok")
-                did = True
-        except Exception:
-            pass
-        try:
-            if ui_actions.read_diplomacy_offer():
-                ui_actions.respond_diplomacy_offer(False)
-                handled.append("diplo_offer:decline")
-                did = True
-        except Exception:
-            pass
-        try:
-            if ui_actions.read_pre_battle():
-                ui_actions.resolve_pre_battle("autoresolve")
-                handled.append("pre_battle:autoresolve")
-                did = True
-        except Exception:
-            pass
-        try:
-            res_txt = ui_actions.dismiss_battle_results()
-            if res_txt is not None:
-                handled.append(f"battle_results:{res_txt[:30]}")
-                did = True
-        except Exception:
-            pass
-        if not did:
-            break
-        time.sleep(0.6)
-    if handled:
-        print(f"[popups turn {turn}] {handled}", flush=True)
-    log.append({"label": f"popups_turn_{turn}", "handled": handled})
-    return handled
-
-
 # Opened by a click on the map or by the resting cursor. They have no close button, so they are only hidden;
 # the observer is scripted and does not need them.
 HIDE_FOR_PICTURE = ("settlement_panel", "units_panel", "Tooltip", "layout/info_panel_holder")
@@ -807,45 +731,6 @@ def _run_filter_diag(obs: obs_mod.OBSWebSocketClient, log: list[dict[str, Any]])
     finally:
         OUT_DIR = keep
     return {"capture": cap, "pan": str(pan) if pan else None}
-
-
-def _turn_status() -> tuple[int, bool] | None:
-    """(turn number, is it the observer's turn), or None while the scripts do not answer."""
-    try:
-        resp = bridge_client.request("state", timeout_s=15.0)
-        d = resp.get("data") or resp
-        turn = int(d.get("turn_number") or d.get("turn") or 0)
-        return (turn, bool(d.get("is_player_turn"))) if turn else None
-    except Exception:
-        return None
-
-
-def _end_observer_turn(start_turn: int, log: list[dict[str, Any]], timeout_s: float = 900.0) -> dict[str, Any]:
-    """End the observer's turn. Clicks only in the observer's own turn and again when a click did nothing."""
-    started = time.monotonic()
-    deadline = started + timeout_s
-    clicks, next_click = 0, 0.0
-    while time.monotonic() < deadline or (deadline := bridge_client.keep_waiting(deadline, started)) is not None:
-        if not rome2_paths.is_rome2_running():
-            return {"status": "game_exited", "turn": None, "clicks": clicks}
-        _clear_observer_popups(log, start_turn)
-        now = _turn_status()
-        if now and now[0] > start_turn and now[1]:
-            _clear_observer_popups(log, now[0])
-            return {"status": "completed", "turn": now[0], "clicks": clicks}
-        if now and now == (start_turn, True) and time.monotonic() >= next_click:
-            if clicks >= 5:
-                return {"status": "end_turn_ignored", "turn": None, "clicks": clicks}
-            clicks += 1
-            next_click = time.monotonic() + 20.0
-            try:
-                reply = bridge_client.request("cmd", "name=end_turn")
-                if clicks > 1 or reply.get("ok") is False:
-                    print(f"[end_turn] T{start_turn} try {clicks}: {str(reply)[:200]}", flush=True)
-            except Exception as exc:
-                print(f"[end_turn] T{start_turn} try {clicks} got no answer: {exc!r}", flush=True)
-        time.sleep(2.0)
-    return {"status": "timeout", "turn": None, "clicks": clicks}
 
 
 def _read_control(path: Path) -> dict[str, Any]:

@@ -80,7 +80,7 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, `rom_arverni`). Raw 
 | Army | Stance ambush / default | `cmd stance` -> `force_character_force_into_stance` | pass | `is_ambushing` true -> false |
 | Army | Other stances (march, raid, muster, set_camp, patrol...) | `cmd stance` | untested | enum names from DLL |
 | Army | Attack army | `cmd attack cqi,target_cqi` | untested | needs an enemy in reach |
-| Army | Attack / besiege settlement | `cmd attack_settlement cqi,region` | untested | |
+| Army | Attack / besiege settlement | native order 98B0A0, `encircle` flag | pass | 2026-12-29: Ardiaei 177 held a siege over turns, Liguria 298 encircled and then assaulted |
 | Army | Unit exchange / merge | `cmd seek_exchange` | untested | opens the exchange; transfer itself is UI |
 | Economy | Tax rate | `cmd set_tax_rate band=0..4` | pass | band n -> tax_level 70/90/110/130/150, tax_category n |
 | Diplomacy | Declare war | `cmd declare_war target` -> `force_declare_war` | pass | volcae treaty -> `at_war` |
@@ -89,7 +89,7 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, `rom_arverni`). Raw 
 | Diplomacy | Offers to AI that it can refuse | - | n/a in Lua | `force_diplomacy` only toggles options |
 | Recruit | Recruit land units into an army | `python bridge/ui_actions.py recruit <cqi> <unit_key>` (UI: forces list -> recruitment panel -> card) | pass | Slingers 5390->5110 (280), Youths 4900->4580 (320 = card cost), units 9/20 -> 12/20 |
 | Recruit | List recruitable units with cost/turns | `ui_actions.py recruit_options <cqi>` | pass | 4 Celtic options with costs read from the cards |
-| Recruit | Mercenaries | `button_mercenaries` | untested | |
+| Recruit | Mercenaries | native `mercenaries` | pass | 2026-12-29: Rome 5 hired Mer_Ita_Spear, 148 paid once, 10 to 11 units |
 | Build | Construct / upgrade building | UI popup `popup_upgrades` | fail | popup is mouse-hover driven: SimulateClick on slot, ForceEvent, SetVisible(true) all leave it hidden and option clicks do nothing (treasury unchanged). Phase 5 candidate |
 | Build | Demolish | `instantly_dismantle_building` | untested | instant (cheat-like) |
 | Tech | Start research | `ui_actions.py research <tech_key> [category]` (UI: button_technology -> card) | pass | `research_queue_idle` true -> false, card state `researching` |
