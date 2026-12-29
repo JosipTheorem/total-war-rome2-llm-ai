@@ -228,6 +228,101 @@ class Rome2RuntimeTests(unittest.TestCase):
                     self.assertTrue((saves / "llm_test_other.save").exists())
                     self.assertEqual((saves / "llm_test_created.save").exists(), name != "llm_test_created.save")
 
+    def test_backup_takes_only_the_chosen_and_automatic_saves(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "save_games").mkdir()
+            for name in ("Mine.save", "Other.save", "auto_save.save", "Quick Save.save"):
+                (root / "save_games" / name).write_bytes(b"x")
+            with mock.patch.object(launch, "user_data_dir", return_value=root), mock.patch.object(
+                launch, "save_dir", return_value=root / "save_games"
+            ), mock.patch.object(launch, "BACKUP_ROOT", root / "backups"):
+                backup = launch.backup_user_data("1", "Mine.save")
+            self.assertEqual({p.name for p in (backup / "save_games").iterdir()},
+                             {"Mine.save", "auto_save.save", "Quick Save.save"})
+
+    def test_only_marked_backups_are_pruned(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(launch, "BACKUP_ROOT", Path(tmp)):
+            for number in range(8):
+                folder = Path(tmp) / str(number)
+                folder.mkdir()
+                (folder / "manifest.json").write_text(json.dumps({"auto_prune": number > 0}))
+            launch.prune_backups()
+            self.assertEqual({p.name for p in Path(tmp).iterdir()}, {"0", "3", "4", "5", "6", "7"})
+
+    def test_only_a_normal_quit_counts_as_clean_exit(self):
+        for code, dumps, clean in ((0, [], True), (1, [], False), (0, ["crash"], False)):
+            with mock.patch.object(launch, "recent_crash_dumps", return_value=dumps), mock.patch.object(
+                launch, "mark_clean_exit"
+            ) as mark:
+                launch._note_clean_exit(mock.Mock(wait=mock.Mock(return_value=code)), Path("."), 0.0)
+                self.assertEqual(mark.called, clean)
+
+    def test_stop_ends_the_wait_for_the_campaign(self):
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(InterruptedError):
+            launch.wait_for_bridge(Path(tmp), 0, 60, mock.Mock(side_effect=InterruptedError))
+
+    def test_save_name_warning_covers_divide_et_impera(self):
+        from campaign_data.launcher import profiles
+        self.assertTrue(profiles.save_mod_mismatch_warning("DEI_Rome.save", "vanilla"))
+        self.assertTrue(profiles.save_mod_mismatch_warning("Rome vanilla.save", "dei"))
+        for name, family in (("DEI_Rome.save", "dei"), ("Deiotarus.save", "vanilla"), ("DEI.save", "custom"), (None, "vanilla")):
+            self.assertIsNone(profiles.save_mod_mismatch_warning(name, family))
+
+
+    def test_updated_or_removed_mod_needs_a_new_setup(self):
+        from bridge import mods
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(mods, "_selection_file", return_value=Path(tmp) / "mods.json"):
+            self.assertTrue(mods.selection_unchanged())
+            pack = Path(tmp) / "a.pack"
+            pack.write_bytes(b"1")
+            mods.select([pack])
+            self.assertTrue(mods.selection_unchanged())
+            pack.write_bytes(b"22")
+            self.assertFalse(mods.selection_unchanged())
+            pack.unlink()
+            mods.select([pack])
+            self.assertFalse(mods.selection_unchanged())
+
+    def test_immune_faction_sees_no_desert_or_snow_attrition(self):
+        import array
+        from ai_agent.faction_ai import terrain_map as tm
+        tiles = array.array("H", [tm.CGT_DESERT | tm.BIT_LAND_PASSABLE, tm.CGT_TUNDRA | tm.BIT_LAND_PASSABLE])
+        grid = tm.TerrainMap(2, 1, tiles)
+        table = {"rom_carthage": frozenset({"desert"}), "rom_suebi": frozenset({"snow"})}
+        with mock.patch.object(tm, "_rome2_immunities", return_value=table):
+            for key, desert, snow in (("rom_rome", True, True), ("rom_carthage", False, True), ("rom_suebi", True, False)):
+                view = {"season": 3, "our_faction": {"key": key}}
+                self.assertEqual(tm.exposed_move_tile(grid, view, (0, 0)), desert or key == "rom_rome", key)
+                self.assertEqual(tm.exposed_move_tile(grid, view, (1, 0)), snow, key)
+
+    def test_map_for_an_immune_faction_has_no_desert_marks(self):
+        import array
+        from ai_agent.faction_ai import terrain_map as tm
+        grid = tm.TerrainMap(40, 40, array.array("H", [tm.CGT_DESERT | tm.BIT_LAND_PASSABLE] * 1600))
+        table = {"rom_carthage": frozenset({"desert"})}
+        with mock.patch.object(tm, "_rome2_immunities", return_value=table):
+            for key, marked in (("rom_rome", True), ("rom_carthage", False)):
+                view = {"our_faction": {"key": key, "armies": [{"cqi": 1, "x": 20, "y": 20, "unit_count": 5}]},
+                        "notable_factions": [{"key": "rom_x", "stance": "at_war", "nearby_armies": [
+                            {"cqi": 2, "x": 23, "y": 20, "unit_count": 5}]}]}
+                self.assertEqual(tm.TERRAIN_ATTRITION_LEGEND in tm.render_briefing_maps(grid, view, key), marked, key)
+
+    def test_offer_shown_to_the_player_is_not_yet_accepted(self):
+        from ai_agent.faction_ai.run_turn import _collect_deal_outcomes
+        order = {"type": "propose_deal", "target_faction_key": "rom_rome", "actions": ["non_aggression_pact"], "offer_gold": 500}
+        for message, accepted in (("dispatched_to_human actions=non_aggression_pact", False), ("treaty confirmed", True)):
+            out = _collect_deal_outcomes([{"status": "executed", "actions": [{"type": "propose_deal", "ok": True, "message": message,
+                "return_value": {"accepted": True, "target_faction_key": "rom_rome"}}]}], [order])
+            self.assertEqual((out[0]["accepted"], out[0]["dispatched_to_human"]), (accepted, not accepted))
+
+    def test_building_categories_know_rome2_names(self):
+        from ai_agent.faction_ai.briefing import classify_building_category as category
+        for key, expected in (("greek_religious_poseidon_2", "public_order"), ("east_tax_2", "economy"),
+                              ("greek_town_centre_1", "civic_po_econ"), ("barb_commons_storage_2", "civic_po_econ")):
+            self.assertEqual(category(key), expected, key)
+
+
 class Rome2OrdersTests(unittest.TestCase):
     def test_mobile_army_with_unreported_stance_can_stage_without_terrain(self):
         from ai_agent.faction_ai import briefing, directed_movement, executor

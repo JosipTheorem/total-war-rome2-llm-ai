@@ -22,6 +22,7 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -30,6 +31,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 import app_paths
 from bridge import mods  # noqa: E402
+from bridge.names import names, names_lua  # noqa: E402
 from bridge.recruitment import recruitment_lua, recruitment_incidents  # noqa: E402
 from game_controler.rome2_paths import detect_game_root, is_rome2_running  # noqa: E402
 from tools.rome2_pack import build_pack_bytes, read_pack_index  # noqa: E402
@@ -107,13 +109,14 @@ def conflicting_packs(game_root: Path) -> list[str]:
 
 
 def status(game_root: Path) -> dict[str, object]:
+    mods_ok = mods.selection_unchanged()
     pack = game_root / "data" / PACK_NAME
     mod_list = game_root / MOD_LIST_NAME
     return {
         "game_root": str(game_root),
         "pack_exists": pack.is_file(),
         "pack_is_ours": pack.is_file() and pack_is_ours(pack),
-        "pack_up_to_date": pack.is_file() and pack.read_bytes() == build_bridge_pack(game_root),
+        "pack_up_to_date": mods_ok and pack.is_file() and pack.read_bytes() == build_bridge_pack(game_root),
         "mod_list_exists": mod_list.is_file(),
         "mod_list_matches": mod_list.is_file() and mod_list.read_text(encoding="utf-8") == mod_list_text(game_root),
         "ipc_dir_exists": (game_root / IPC_DIR_NAME).is_dir(),
@@ -190,6 +193,8 @@ def install_live_lua(game_root: Path) -> list[str]:
     roster = recruitment_lua(packs)
     (target / "recruitment.lua").write_text(roster, encoding="utf-8")
     copied.append("recruitment.lua (generated)")
+    (target / "names.lua").write_text(names_lua(names(packs, game_root)), encoding="utf-8")
+    copied.append("names.lua (generated)")
     copied += [f"skipped unreadable mod table {path}" for path in sorted(packs.unreadable)]
     return copied
 
@@ -216,7 +221,7 @@ def live_lua_up_to_date(game_root: Path) -> bool:
         copied = target / "attila" / f"state_{role}.lua"
         if not copied.is_file() or copied.read_bytes() != (REPO_ROOT / f"state_{role}" / "scripting.lua").read_bytes():
             return False
-    if not all((target / name).is_file() for name in ("settlement_keys.lua", "recruitment.lua")):
+    if not all((target / name).is_file() for name in ("settlement_keys.lua", "recruitment.lua", "names.lua")):
         return False
     return all(
         (target / src.name).is_file() and (target / src.name).read_bytes() == src.read_bytes()
@@ -234,14 +239,16 @@ def install(game_root: Path, packs: list[Path] | None = None) -> dict[str, objec
     mod_list = game_root / MOD_LIST_NAME
     if mod_list.exists() and not mod_list_is_ours(mod_list.read_text(encoding="utf-8", errors="replace")):
         raise RuntimeError(f"{mod_list} exists with foreign content; refusing to overwrite")
-    previous = mods.selected()
-    if packs is not None:
-        mods.select(packs)
+    selection = mods._selection_file()
+    previous = selection.read_bytes() if selection.is_file() else None
+    mods.select(mods.selected() if packs is None else packs)
     try:
         return _install_files(game_root, pack, mod_list)
     except Exception:
-        if packs is not None:
-            mods.select(previous)
+        if previous is None:
+            selection.unlink(missing_ok=True)
+        else:
+            selection.write_bytes(previous)
         raise
 
 
@@ -249,7 +256,7 @@ def _install_files(game_root: Path, pack: Path, mod_list: Path) -> dict[str, obj
     payload = build_bridge_pack(game_root)
     ipc = game_root / IPC_DIR_NAME
     live = ipc / "lua"
-    files = [*native_files(game_root), pack, mod_list, ipc / "config.lua", live / "settlement_keys.lua", live / "recruitment.lua",
+    files = [*native_files(game_root), pack, mod_list, ipc / "config.lua", live / "settlement_keys.lua", live / "recruitment.lua", live / "names.lua",
              *(live / src.name for src in LIVE_LUA_SOURCE_DIR.glob("*.lua")),
              *(live / "attila" / f"state_{role}.lua" for role in ("reader", "writer"))]
     if any(path.resolve() != game_root.resolve() / path.relative_to(game_root) for path in files):
@@ -280,7 +287,12 @@ def uninstall(game_root: Path) -> dict[str, object]:
     mod_list = game_root / MOD_LIST_NAME
     if mod_list.exists() and mod_list_is_ours(mod_list.read_text(encoding="utf-8", errors="replace")):
         mod_list.unlink()
-    # The IPC folder is left in place: it holds logs the user may want to keep.
+    # The logs in the IPC folder stay. Our scripts and native helpers go.
+    ipc = game_root / IPC_DIR_NAME
+    if ipc.is_dir() and ipc.resolve() == game_root.resolve() / IPC_DIR_NAME:
+        shutil.rmtree(ipc / "lua", ignore_errors=True)
+        for path in ipc.glob("rome2_*.dll"):
+            path.unlink()
     return status(game_root)
 
 

@@ -1538,7 +1538,7 @@ class WebLauncherController(simple_mode.SimpleModeMixin):
         elif self.attila_running:
             label, tone = "Ready to attach (ROME II open)", "good"
         elif not self.vars["save_name"]:
-            label, tone = "Pick a save (or open ROME II to attach)", "neutral"
+            label, tone = "Pick a save, or attach to a campaign started here", "neutral"
         else:
             label, tone = "Ready to launch", "good"
         self.readiness = label
@@ -1621,7 +1621,7 @@ class WebLauncherController(simple_mode.SimpleModeMixin):
                         resolved = profiles.resolve_profile(profile)
                         if name == "start" and not resolved.save_name:
                             raise ValueError(
-                                "Select a Save game before launching ROME II (or open ROME II and use Attach)."
+                                "Select a Save game before launching ROME II (or use Attach for a campaign started from this app)."
                             )
                     command = {"cmd": name, "profile": profile}
                     if name in ("start", "attach") and self._simple():
@@ -2530,7 +2530,7 @@ class WebLauncherController(simple_mode.SimpleModeMixin):
             "refreshing": self._models_refreshing or self.phase == "checking" or self._check_timer is not None,
             "phase": self.phase,
             "phase_label": phase_text,
-            "peace_offer": self.peace_offer,
+            "peace_offer": self.peace_offer and {**self.peace_offer, "source_name": self._faction_name(self.peace_offer["source"])},
             "phase_tone": phase_tone,
             "turn_display": self.turn_display,
             "session_error": self.session_error,

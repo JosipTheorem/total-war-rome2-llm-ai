@@ -268,7 +268,7 @@
     const offer = state.peace_offer;
     $("peace-offer").classList.toggle("hidden", !offer);
     if (offer) {
-      $("peace-description").textContent = offer.source + " offers peace without payment.";
+      $("peace-description").textContent = (offer.source_name || offer.source) + " offers peace without payment.";
       for (const decision of ["accept", "decline"]) {
         $("peace-" + decision).onclick = async () => {
           const result = await api().decide_peace(offer.id, decision);
@@ -1210,7 +1210,7 @@
     setSelectOptions($("set-overlay_hotkey"), CFG.overlay_hotkeys, st.overlay_hotkey || "F9");
 
     const boolKeys = [
-      "backup", "interactive", "allow_vanilla", "lock_native_diplomacy",
+      "backup", "interactive", "lock_native_diplomacy",
       "include_faction_lore", "directed_movement",
       "fast_policy_diplomacy", "strategic_plan_async", "borderless_attila",
       "debug_order_reasons", "debug_keep_bridge_results",
@@ -1881,7 +1881,7 @@
     });
 
     for (const k of [
-      "backup", "interactive", "allow_vanilla", "lock_native_diplomacy",
+      "backup", "interactive", "lock_native_diplomacy",
       "include_faction_lore", "directed_movement",
       "fast_policy_diplomacy", "strategic_plan_async", "borderless_attila",
       "debug_order_reasons", "debug_keep_bridge_results",

@@ -1,7 +1,7 @@
 """Launch ROME II straight into a disposable copy of a campaign save, with only our mod list.
 
 Safety:
-- Backs up %APPDATA%/The Creative Assembly/Rome2/save_games and scripts to backups/<stamp>/ first.
+- Backs up the selected save, the auto/quick saves and scripts to backups/<stamp>/ first.
 - Never loads the user's save directly: copies it to llm_test_<name>.save and loads that.
 - Passes our own llm_bridge_mods.txt (from bridge/install.py), not the user's mod setup.
 
@@ -19,6 +19,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -59,13 +60,15 @@ def build_launch_command(game_root: Path, save_name: str) -> list[str]:
     ]
 
 
-def backup_user_data(stamp: str) -> Path:
+def backup_user_data(stamp: str, save_name: str) -> Path:
+    """Copy the selected save, the saves the game overwrites by itself, and the scripts folder."""
     target = BACKUP_ROOT / stamp
-    target.mkdir(parents=True, exist_ok=False)
-    for name in ("save_games", "scripts"):
-        src = user_data_dir() / name
-        if src.is_dir():
-            shutil.copytree(src, target / name)
+    (target / "save_games").mkdir(parents=True, exist_ok=False)
+    for src in save_dir().glob("*.save"):
+        if src.name == save_name or src.name.lower().startswith(("auto_save", "quick")):
+            shutil.copy2(src, target / "save_games" / src.name)
+    if (user_data_dir() / "scripts").is_dir():
+        shutil.copytree(user_data_dir() / "scripts", target / "scripts")
     (target / "manifest.json").write_text(json.dumps({
         "source": str(user_data_dir()),
         "created": stamp,
@@ -154,6 +157,20 @@ def mark_clean_exit(game_root: Path) -> None:
         path.write_text(json.dumps(data), encoding="utf-8")
 
 
+def _note_clean_exit(proc: subprocess.Popen, game_root: Path, started: float) -> None:
+    """Exit code 0 without a crash dump is a normal quit: the next launch needs no recovery start."""
+    if proc.wait() == 0 and not recent_crash_dumps(started):
+        mark_clean_exit(game_root)
+
+
+def prune_backups(keep: int = 5) -> None:
+    """Delete the oldest launcher backups. Backups without the mark (tests, older versions) stay."""
+    marked = sorted(p.parent for p in BACKUP_ROOT.glob("*/manifest.json")
+                    if json.loads(p.read_text(encoding="utf-8")).get("auto_prune"))
+    for old in marked[:-keep]:
+        shutil.rmtree(old, ignore_errors=True)
+
+
 def close_gracefully(pid: int, timeout_s: float = 60.0) -> bool:
     """taskkill without /F sends WM_CLOSE: Rome II then records a clean exit.
     Works from the main menu; in a campaign it opens a quit dialog instead (seen 2026-12-20)."""
@@ -167,14 +184,22 @@ def close_gracefully(pid: int, timeout_s: float = 60.0) -> bool:
     return False
 
 
-def restore_clean_exit_flag(game_root: Path, menu_wait_s: float = 45.0) -> dict[str, object]:
+def restore_clean_exit_flag(game_root: Path, menu_wait_s: float = 45.0, check_cancel=lambda: None) -> dict[str, object]:
     """After a crash Rome II blocks the next modded start on a 'suspicious pack' dialog
     (mod_question_dlg). Start once with no mods (no dialog), then close gracefully."""
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     proc = subprocess.Popen([str(game_root / GAME_EXE_NAME)], cwd=str(game_root),
                             creationflags=flags if os.name == "nt" else 0,
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(menu_wait_s)
+    deadline = time.monotonic() + menu_wait_s
+    try:
+        while time.monotonic() < deadline:
+            check_cancel()
+            time.sleep(0.5)
+    except InterruptedError:  # while loading it ignores a normal close; it holds no campaign
+        proc.kill()
+        proc.wait(10)
+        raise
     closed = close_gracefully(proc.pid)
     return {"pid": proc.pid, "closed_cleanly": closed, "exit_code": proc.poll()}
 
@@ -211,12 +236,13 @@ def read_new_lines(path: Path, start: int) -> list[str]:
         return handle.read().decode("utf-8", "replace").splitlines()
 
 
-def wait_for_bridge(game_root: Path, hello_start: int, timeout_s: float) -> dict[str, object]:
+def wait_for_bridge(game_root: Path, hello_start: int, timeout_s: float, check_cancel=lambda: None) -> dict[str, object]:
     hello = game_root / IPC_DIR_NAME / "hello.txt"
     heartbeat = game_root / IPC_DIR_NAME / "heartbeat.txt"
     deadline = time.monotonic() + timeout_s
     lines: list[str] = []
     while time.monotonic() < deadline:
+        check_cancel()
         lines = read_new_lines(hello, hello_start)
         if any("FirstTickAfterWorldCreated" in line for line in lines) and heartbeat.is_file():
             break
@@ -254,7 +280,9 @@ def main(argv: list[str] | None = None) -> int:
     return 0 if result.get("ready") else 1
 
 
-def launch_campaign(game_root: Path | None, save: str, wait: float = 240.0) -> dict:
+def launch_campaign(game_root: Path | None, save: str, wait: float = 240.0, *,
+                    check_cancel=lambda: None, auto_prune: bool = False) -> dict:
+    """`check_cancel` raises to stop waiting. `auto_prune` keeps only the newest launcher backups."""
     fresh = save in NEW_CAMPAIGNS
     if not fresh and (Path(save).name != save or not save.lower().endswith(".save") or not (save_dir() / save).is_file()):
         raise ValueError("Select an existing ROME II save filename.")
@@ -277,7 +305,7 @@ def launch_campaign(game_root: Path | None, save: str, wait: float = 240.0) -> d
     if last_launch_path.is_file():
         last_launch = float(json.loads(last_launch_path.read_text(encoding="utf-8")).get("time", 0.0))
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    backup = backup_user_data(stamp)
+    backup = backup_user_data(stamp, save)
     recovery = None
     previous_clean = True
     if last_launch_path.is_file():
@@ -285,17 +313,23 @@ def launch_campaign(game_root: Path | None, save: str, wait: float = 240.0) -> d
     # A crash dump OR a session we did not close cleanly (taskkill /F leaves no dump) both make the next
     # modded start block on mod_question_dlg.
     if recent_crash_dumps(last_launch) or not previous_clean:
-        recovery = {"crash_dumps_archived": archive_crash_dumps(), **restore_clean_exit_flag(game_root)}
+        # The dumps move away now, so a start stopped halfway must still recover next time.
+        last_launch_path.write_text(json.dumps({"time": last_launch, "clean_exit": False}), encoding="utf-8")
+        recovery = {"crash_dumps_archived": archive_crash_dumps(),
+                    **restore_clean_exit_flag(game_root, check_cancel=check_cancel)}
     for name in STALE_IPC_FILES:
         stale = ipc / name
         if stale.is_file():
             stale.unlink()
 
+    check_cancel()
     disposable = None if fresh else make_disposable_save(save)
     manifest = backup / "manifest.json"
     metadata = json.loads(manifest.read_text(encoding="utf-8"))
-    metadata["disposable_save"] = disposable
+    metadata.update(disposable_save=disposable, auto_prune=auto_prune)
     manifest.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    if auto_prune:
+        prune_backups()
     hello = game_root / IPC_DIR_NAME / "hello.txt"
     hello_start = hello.stat().st_size if hello.is_file() else 0
     heartbeat = game_root / IPC_DIR_NAME / "heartbeat.txt"
@@ -310,6 +344,7 @@ def launch_campaign(game_root: Path | None, save: str, wait: float = 240.0) -> d
     )
     last_launch_path.write_text(json.dumps({"time": time.time(), "pid": proc.pid, "save": disposable, "new_campaign": save if fresh else None,
                                             "clean_exit": False}), encoding="utf-8")
+    threading.Thread(target=_note_clean_exit, args=(proc, game_root, time.time()), daemon=True).start()
     result = {
         "recovery": recovery,
         "backup": str(backup),
@@ -317,7 +352,7 @@ def launch_campaign(game_root: Path | None, save: str, wait: float = 240.0) -> d
         "command": argv_cmd,
         "pid": proc.pid,
     }
-    result.update(wait_for_bridge(game_root, hello_start, wait))
+    result.update(wait_for_bridge(game_root, hello_start, wait, check_cancel))
     return result
 
 

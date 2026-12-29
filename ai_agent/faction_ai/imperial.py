@@ -747,7 +747,7 @@ def build_governor_prompt(
     spend_on = (
         "stabilize public order by garrisoning, consolidate/recruit armies to `16–20` units; ROME II's own AI builds and repairs here"
         if native_construction
-        else "stabilize public order/sanitation, build economy/military upgrades, repair damaged structures, "
+        else "stabilize public order, build economy/military upgrades, repair damaged structures, "
         "consolidate/recruit armies to `16–20` units"
     )
     include_terrain = bool(str(gov_briefing.get("ascii_map") or "").strip())

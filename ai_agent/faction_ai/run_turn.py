@@ -1232,14 +1232,17 @@ def _collect_deal_outcomes(
                 "dispatched_to_human" in msg or (bool(matched.get("is_human_target")) and "accepted=" not in msg)
             )
             unavailable_blocked = act.get("ok") is not True and "unavailable or blocked" in msg
-            rejected_by_target = act.get("ok") is not True and "accepted=false" in msg
+            # ATTILA answers "accepted=false/true"; ROME II says "... declined ..." and sets return_value.accepted
+            rejected_by_target = act.get("ok") is not True and ("accepted=false" in msg or "declined" in msg)
             outcomes.append(
                 {
                     "target": tgt,
                     "actions": acts,
                     "offer_gold": int(rv.get("offer_gold") if rv.get("offer_gold") is not None else (matched.get("offer_gold") or 0)),
                     "demand_gold": int(rv.get("demand_gold") if rv.get("demand_gold") is not None else (matched.get("demand_gold") or 0)),
-                    "accepted": act.get("ok") is True and "accepted=true" in msg,
+                    # ROME II also sets `accepted` when an offer was only shown to the player.
+                    "accepted": act.get("ok") is True and not dispatched_to_human
+                    and ("accepted=true" in msg or rv.get("accepted") is True),
                     "rejected_by_target": rejected_by_target,
                     "unavailable": unavailable_blocked,
                     "dispatched_to_human": dispatched_to_human,
@@ -3288,6 +3291,7 @@ def run_faction_turn(
                     busy_slots=turn_constructing_slots,
                 )
             economy_orders, economy_waiting, review_prompt = settled["economy"], settled["waiting"], settled["prompt"]
+            rejected_orders.extend(settled["skipped"])
             audited_economy_orders = list(economy_orders)
             if (
                 execute

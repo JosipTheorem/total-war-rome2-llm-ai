@@ -520,7 +520,13 @@ class SessionWorker:
             note.parent.mkdir(parents=True, exist_ok=True)
             note.write_text("\n".join([str(int(time.time()) + 900), *(f.key for f in profile.factions)]),
                             encoding="utf-8")
-            launched = launch_rome2.launch_campaign(profile.game_root, profile.save_name)
+            try:
+                launched = launch_rome2.launch_campaign(
+                    profile.game_root, profile.save_name, check_cancel=self._check_cancel, auto_prune=True,
+                )
+            except InterruptedError:  # Stop: no watcher will come for these holds
+                note.unlink(missing_ok=True)
+                raise
             if not launched.get("ready"):
                 raise RuntimeError("The campaign did not load the ROME II bridge.")
             self.process = GameProcess(profile.game_root, launched["pid"])

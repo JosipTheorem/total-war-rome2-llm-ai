@@ -9,7 +9,7 @@ from collections import Counter
 from typing import Any
 
 from . import config
-from .terrain_map import TerrainMap, check_cross_sea_embark, render_briefing_maps, winter_cold_y_threshold
+from .terrain_map import TerrainMap, attrition_immunities, check_cross_sea_embark, render_briefing_maps, winter_cold_y_threshold
 
 _DERIVED_CACHE_LOCK = threading.Lock()
 
@@ -1457,7 +1457,7 @@ _CIVIC_ECONOMY_BRANCH_TOKENS = (
 )
 _CIVIC_FOOD_BRANCH_TOKENS = ("bakery", "butcher", "granary", "mill")
 _PUBLIC_ORDER_TOKENS = (
-    "religion", "church", "mosque", "sunni", "shia", "catholic", "orthodox",
+    "religio", "church", "mosque", "sunni", "shia", "catholic", "orthodox",
     "islamic", "judaism", "jewish", "pagan", "zoroast", "arian", "christian",
     "temple", "chapel", "monastery", "monestary", "abbey", "cathedral",
     "shrine", "altar", "madrasa", "prison", "security", "watchtower",
@@ -1479,7 +1479,7 @@ _ECONOMY_TOKENS = (
     "industr", "artisan", "craft", "workshop", "carpenter", "textile",
     "cloth", "potter", "glass", "leather", "brick", "mason", "trade",
     "market", "bazaar", "merchant", "caravan", "commerce", "estate",
-    "manor", "mint", "bank", "toll", "custom", "slaves",
+    "manor", "mint", "bank", "toll", "custom", "slaves", "east_tax",
 )
 _MILITARY_TOKENS = (
     "military", "barrack", "infantry", "cavalry", "ranged", "archery",
@@ -1534,7 +1534,7 @@ def classify_building_category(
         return "economy"
     if any(t in combined for t in _MILITARY_TOKENS):
         return "military"
-    if "civic" in combined:
+    if "civic" in combined or any(t in combined for t in ("town_centre", "city_centre", "commons")):  # ROME II names
         return "civic_po_econ"
     return "other"
 
@@ -2113,6 +2113,7 @@ def _format_army_siege(
                 if isinstance(q, dict)
             ],
             "available": list(probe.get("available") or []),
+            **{k: probe[k] for k in ("completed_count", "queued_count") if isinstance(probe.get(k), (int, float))},
         }
     if isinstance(reg, dict) and reg.get("under_siege"):
         can_assault_val = reg.get("can_assault")
@@ -2136,6 +2137,8 @@ def _format_region_siege(probe: dict[str, Any] | None) -> dict[str, Any] | None:
         "completed": list(probe.get("completed") or []),
         "queued_count": queued_count,
     }
+    if probe.get("completed_count") and not out["completed"]:
+        out["completed_count"] = int(probe["completed_count"])
     if not can_assault and queued_count > 0:
         out["can_assault_next_turn"] = True
     return out
@@ -2317,11 +2320,15 @@ def build_briefing(
     treasury = int(own.get("treasury") or 0)
     if isinstance(force_management, dict) and "rome2_available_gold" in force_management:
         treasury = min(treasury, max(0, int(force_management["rome2_available_gold"])))
-    is_winter = _is_winter_season(state.get("season"))
+    rome2 = config.is_rome2_faction(faction_key)  # it has no razed settlements
+    immune = attrition_immunities(faction_key)
+    if terrain_map is not None:
+        terrain_map = terrain_map.without_attrition(immune)
+    is_winter = _is_winter_season(state.get("season")) and "snow" not in immune
     climate_phase = int(state.get("climate_phase_index") or 0)
     campaign_name = state.get("campaign_name")
     cold_y_threshold = winter_cold_y_threshold(
-        {"season": state.get("season"), "is_winter": is_winter, "climate_phase_index": climate_phase, "campaign_name": campaign_name},
+        {"is_winter": is_winter, "climate_phase_index": climate_phase, "campaign_name": campaign_name},
         terrain_map=terrain_map,
     )
     # Only marks matching recruit_options as instant. The pool itself stays out of the briefing: units that
@@ -2434,8 +2441,9 @@ def build_briefing(
             "x": reg.get("x"),
             "y": reg.get("y"),
             "public_order": reg.get("public_order"),
-            "sanitation": reg.get("sanitation"),
-            "squalor": reg.get("squalor"),
+            **({"province": reg["province"]} if reg.get("province") else {}),
+            # Vanilla ROME II has no sanitation: both are 0 everywhere. Some mods use it.
+            **({k: reg.get(k) for k in ("sanitation", "squalor")} if reg.get("sanitation") or reg.get("squalor") else {}),
             # The game's own count is the field army standing inside, if there is one. Show what stays when it leaves.
             "garrison_unit_count": garrisons[rkey].get("units_with_roster_data", garrisons[rkey]["unit_count"]),
             "slots": slots_summary,
@@ -2591,7 +2599,7 @@ def build_briefing(
                     is_adjacent=rkey in adjacent_other_keys,
                     siege_row=(siege_by_region or {}).get(rkey),
                 )
-                if is_rebel_fac and int(nr_entry.get("garrison_unit_count") or 0) == 0:
+                if is_rebel_fac and not rome2 and int(nr_entry.get("garrison_unit_count") or 0) == 0:
                     nr_entry["is_ruin"] = True
                 nearby_regions.append(nr_entry)
 
@@ -2712,7 +2720,7 @@ def build_briefing(
                     is_adjacent=rkey in adjacent_other_keys,
                     siege_row=(siege_by_region or {}).get(rkey),
                 )
-                if int(entry.get("garrison_unit_count") or 0) == 0:
+                if not rome2 and int(entry.get("garrison_unit_count") or 0) == 0:
                     entry["is_ruin"] = True
                 rebel_nearby.append(entry)
         if rebel_nearby:
@@ -2966,6 +2974,8 @@ def build_briefing(
             item["faction"] = ev_fac
         if ev_reg and "region" not in item:
             item["region"] = ev_reg
+        if battle_obj and char_to_faction.get(battle_obj.get("defender_cqi")) == faction_key:
+            item.update(char_cqi=battle_obj["defender_cqi"], faction=faction_key, defence=battle_obj.get("defender_battle_result"))
 
         # Collapse duplicate battle/event records (e.g. attacker + defender firing two identical CharacterCompletedBattle entries)
         dedup_sig = (
@@ -2975,6 +2985,7 @@ def build_briefing(
             item.get("faction") if ev_name != "CharacterCompletedBattle" else None,
             item.get("other_faction"),
             item.get("str"),
+            item["char_cqi"] if "defence" in item else None,
         )
         if dedup_sig in seen_event_sigs:
             continue
@@ -2998,6 +3009,8 @@ def build_briefing(
             f["key"] for f in other_factions if f.get("can_trade")
         ),
     }
+    if isinstance(own.get("total_food"), (int, float)):
+        our_entry["food"] = own["total_food"]
     if own.get("trade_eligibility_status"):
         our_entry["trade_eligibility_status"] = own["trade_eligibility_status"]
     if own.get("can_take_subjects"):

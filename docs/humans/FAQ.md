@@ -3,6 +3,13 @@
 ### Do I need to pay for API keys?
 **No.** The mod uses your existing **Antigravity (`agy`)**, **Codex (`codex`)**, or **Claude Code (`claude`)** login on your PC, **Player2** (free account with daily credits), or completely free local models through **Ollama**.
 
+### How do I use Player2 (free account, no GPU needed)?
+1. Install the **Player2** app from player2.game, start it and sign in with your own Player2 account.
+2. In Simple mode choose **Player2**. In Advanced, set **AI app** to `player2` and leave **Model** on `CLI default`, which uses the model you chose in the Player2 app.
+- Every model uses some of your daily Player2 credits (Joules). In our ATTILA tests a small faction used about 2–3 Joules per turn on the default model, and a large empire 10–12 or more.
+- Player2's servers are sometimes busy. A faction whose call fails plays that turn with ROME II's own AI.
+- The Player2 app must be running and signed in while you play. **Check Preflight** shows whether it is.
+
 ### What happens if I hit my AI plan's usage limit?
 The launcher shows a clear notice ("ROME II plays your rivals for now") with the reset time, hands those factions safely to ROME II's native AI so your campaign continues without hanging, and resumes LLM control automatically once the limit resets.
 
@@ -15,7 +22,7 @@ The launcher shows a clear notice ("ROME II plays your rivals for now") with the
 - **Ollama context** in Settings sets how much the model can read (32K recommended). The model stays loaded for the whole session so turns start instantly, and is freed from GPU memory when you stop.
 
 ### Does it work with mods?
-Yes, for mods you enable in the ROME II launcher. Set **Game mods** to `launcher` in Settings, then click **Fix / Install Bridge**. The app reads your launcher choices and never changes them or the mod files. Load only saves made with the same mods. Divide et Impera is the large overhaul tested so far.
+Yes, for mods you enable in the ROME II launcher. Simple mode uses them automatically: click **Set up** when it asks. In Advanced, set **Game mods** to `launcher` in Settings, then click **Fix / Install Bridge**. The app reads your launcher choices and never changes them or the mod files. Load only saves made with the same mods. Divide et Impera is the large overhaul tested so far.
 
 ### What if Windows flags a file?
 Keep protection enabled. A reputation warning can occur with a new unsigned download. If antivirus reports a threat, stop and report the exact filename, detection name and version to the author. Compare the ZIP SHA-256 with the published value. A matching hash confirms the download matches the release. It does not establish safety.

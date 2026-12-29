@@ -170,7 +170,7 @@ class WebLauncherControllerTests(unittest.TestCase):
         self.ctrl.scanned_player = "rom_arverni"
         with mock.patch("bridge.client.request", return_value={"ok": True, "offers": [offer]}) as request:
             self.assertTrue(self.ctrl.poll_peace()["ok"])
-            self.assertEqual(self.ctrl.get_state()["peace_offer"], offer)
+            self.assertEqual(self.ctrl.get_state()["peace_offer"], {**offer, "source_name": "Aedui"})
             self.assertFalse(self.ctrl.poll_peace("stale", "accept")["ok"])
             self.assertFalse(self.ctrl.poll_peace("test-5", "unknown")["ok"])
             self.assertEqual(request.call_count, 1)
@@ -764,7 +764,7 @@ class WebLauncherControllerTests(unittest.TestCase):
         js = (web_dir / "app.js").read_text(encoding="utf-8")
         html_ids = set(re.findall(r'id="([^"]+)"', html))
         for key in (
-            "backup", "interactive", "allow_vanilla", "lock_native_diplomacy",
+            "backup", "interactive", "lock_native_diplomacy",
             "include_faction_lore", "directed_movement", "fast_policy_diplomacy",
             "strategic_plan_async", "borderless_attila", "debug_order_reasons",
             "debug_keep_bridge_results", "construction", "mods",
@@ -772,8 +772,7 @@ class WebLauncherControllerTests(unittest.TestCase):
             self.assertIn(f"set-{key}", html_ids, f"Missing DOM element set-{key} in index.html")
         # Ensure set-construction is not permanently disabled
         self.assertNotIn('<select id="set-construction" disabled', html)
-        self.assertIn("set-allow_vanilla", html)
-        self.assertIn("allow_vanilla", js)
+        self.assertNotIn("allow_vanilla", html + js)  # ATTILA only: ROME II has its own mod list
 
 
 if __name__ == "__main__":

@@ -37,7 +37,7 @@ This verifies:
 
 ## 3. Block-by-Block Filming, Review, Re-pan & Resume
 
-When `--block N` is smaller than `--turns T`, `film_match.py` pauses at the end of every block, writes `waiting_review` to `<run_dir>/review_status.json`, and waits for `<run_dir>/review_control.json`.
+When `--block N` is smaller than `--turns T`, `film_match.py` pauses at the end of every block, writes `waiting_review` to `<run_dir>/status.json`, and waits for `<run_dir>/control.json`.
 
 ### Inspect a finished block
 ```powershell
@@ -46,30 +46,26 @@ python video/review_block.py video/<run_name> <block_end_turn> --block <N> --she
 This prints End Turn timings, per-faction orders/errors/hold times, region & treasury changes, capture health, and builds contact sheets (`frames_<turn>.jpg` and `pan_turn_<turn>_*.jpg`).
 
 ### Request an extra pan before continuing (`repan_seq`)
-Write `<run_dir>/review_control.json` with an incremented `repan_seq` and a `pans` list:
+While the state is `waiting_review`, edit `<run_dir>/control.json`: raise `repan_seq` by one and set the shot. One extra pan is recorded per increase.
 ```json
 {
   "repan_seq": 1,
-  "pans": [
-    {
-      "name": "sicily_repan",
-      "zoom": 0.65,
-      "duration": 8,
-      "waypoints": ["rom_italia_magna_graecia", "rom_italia_sicilia", "rom_africa_zeugitana"]
-    }
-  ]
+  "pan_name": "sicily_repan",
+  "pan_waypoints": ["rom_magna_graecia_bruttium", "rom_magna_graecia_lilybaion", "rom_africa_zeugitana"],
+  "pan_camera": {"zoom": 0.65}
 }
 ```
-Wait for `review_status.json` to report `repan_done_seq: 1`.
+Keep the other keys of the file. The console prints `[GATE] re-recording pan`, and the clip is added to `captures.json`. A `pan_shots` list in the same file replaces the match's shots at the next block.
 
 ### Continue or stop cleanly
-- **Continue to next block:** write `{"proceed_through_turn": <next_turn>}` to `review_control.json`.
-- **Stop cleanly (saves checkpoint & restores saves):** write `{"stop": true}` to `review_control.json`.
+- **Continue to next block:** set `approved_until_turn` in `control.json` to a turn above the current one.
+- **Leave a `paused` state (model limit, failed frames):** raise `resume_seq` by one in `control.json`.
+- **Stop cleanly (saves checkpoint & restores saves):** write `{"stop": true}` to `control.json`.
 
 ### Resume from a checkpoint
 Every block saves `<run_dir>/checkpoints/autosave_after_turn_<NNN>.save`. Resume from it with:
 ```powershell
-python -u video/film_match.py --match video/matches/rome_vs_carthage_grand.json --label <run_name> --resume-save video/<run_name>/checkpoints/autosave_after_turn_004.save --target-turn 6 --block 5
+python -u video/film_match.py --match video/matches/rome_vs_carthage_grand.json --label <run_name> --resume-checkpoint video/<run_name>/checkpoints/autosave_after_turn_004.save --target-turn 6 --block 5
 ```
 
 ---

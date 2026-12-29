@@ -2694,6 +2694,25 @@ class TestNavalAndForceManagement(unittest.TestCase):
         self.assertNotIn('"reason":"why"', p_compact)
         self.assertIn('"reason": "why"', p_debug)
 
+    def test_destroyed_faction_is_eliminated_and_landless_one_made_peace(self) -> None:
+        names = {k: {"name": k, "total_regions": 0, "treaties": []} for k in ("dead", "horde")}
+        memory = {
+            "_prev_snapshot": {"turn": 4, "armies": {}, "regions": {}, "at_war_with": ["dead", "horde"], "notable": names},
+            "declined_deals": {"dead:peace": {"last_turn": 4}, "horde:peace": {"last_turn": 4}},
+        }
+        briefing = {"turn": 5, "our_faction": {"key": "us"}, "notable_factions": []}
+        updated = mem.record_turn_observations(
+            memory, briefing, turn=5, state={"factions": [{"key": "us"}, {"key": "horde"}]})
+        self.assertEqual(updated["milestones"], ["T5: dead eliminated", "T5: Peace with horde"])
+        self.assertEqual(list(updated["declined_deals"]), ["horde:peace"])
+
+    def test_gold_written_among_deal_actions_becomes_the_gold_field(self) -> None:
+        from ai_agent.faction_ai.prompt_format import move_gold_out_of_actions
+
+        orders = [{"type": "propose_deal", "actions": ["non_aggression_pact", "offer_gold:900"]}]
+        move_gold_out_of_actions(orders)
+        self.assertEqual(orders, [{"type": "propose_deal", "actions": ["non_aggression_pact"], "offer_gold": 900}])
+
     def test_long_term_memory_milestones_declined_deals_and_lessons(self) -> None:
         st1 = _sample_state()
         st1["factions"][0]["forces"][0]["units"] = [

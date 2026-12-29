@@ -515,6 +515,7 @@ local function collect_regions(world, seen_buildings, full)
                 y = static.y,
                 governor_cqi = gov_cqi,
                 public_order = try_m(r, "public_order"),
+                province = try_m(r, "province_name"),
                 sanitation = try_m(r, "sanitation"),
                 squalor = try_m(r, "squalor"),
                 town_wealth_growth = try_m(r, "town_wealth_growth"),
@@ -634,6 +635,11 @@ local AUDIT_EVENTS = {
     GarrisonOccupiedEvent = true,
     FactionLeaderDeclaresWar = true,
     FactionLeaderSignsPeaceTreaty = true,
+    -- ROME II names
+    RegionChangedFaction = true,
+    CharacterGeneralDiedInBattle = true,
+    SiegeLifted = true,
+    ClanBecomesVassal = true,
 }
 
 local function collect_globals()
@@ -903,6 +909,7 @@ local function dump_state(req_id, opts)
             at_war = try_m(f, "at_war") or false,
             losing_money = try_m(f, "losing_money"),
             has_food_shortage = try_m(f, "has_food_shortage"),
+            total_food = try_m(f, "total_food"),
             trade_route_limit_reached = try_m(f, "trade_route_limit_reached"),
             at_war_with = war_list,
             allied_with = ally_list,
@@ -1252,6 +1259,11 @@ local WATCH_EVENTS = {
     "CharacterBesiegesSettlement",
     "GovernorAssignedCharacterEvent",
     "PanelOpenedCampaign",
+    -- ROME II names
+    "RegionChangedFaction",
+    "CharacterGeneralDiedInBattle",
+    "SiegeLifted",
+    "ClanBecomesVassal",
 }
 
 local first_tick_started = false

@@ -1290,3 +1290,91 @@ Ported ATTILA's OBS auto-filming toolkit (`video/obs_auto_film.py`, `video/film_
 ### Match mode verifications (1 turn each, Claude Haiku low)
 - **Duel (`video/matches/rome_vs_carthage_duel.json`, `isolate_sides: true`, label `verify_duel_1t`):** Locked war between `rom_rome` and `rom_carthage`, peace & war-lock with everyone else; Turn 1 played cleanly (`rom_rome` 4 valid/0 rej, `rom_carthage` 4 valid/0 rej, both planning directly against each other), map & pan captured, SHA-256 restored.
 - **Partners (`video/matches/rome_and_carthage_partners.json`, `ally_lock: true`, `allies_defend: true`, label `verify_partners_1t`):** Locked trade & no-war between `rom_rome` and `rom_carthage`; Turn 1 played cleanly (`rom_rome` 6 valid/0 rej, `rom_carthage` 6 valid/0 rej), map (`colour_score=0.417`), pan (`26.0 MB`), and timelapse (`1.1 MB`) captured, SHA-256 restored.
+
+## 2026-12-29: 30-turn Legend campaign, first attempt (stopped on turn 3)
+
+`video/matches/rome_vs_carthage_legend_30t.json`: Rome against Carthage, both Codex `gpt-6.1-terra` low, Legend prompt, vanilla, neutral observer `rom_arverni`. The run folder is kept as `video/rome_vs_carthage_legend_30t_aborted_t3/`.
+
+- Capture diagnostic passed (`colour_score=0.417`, 24.4 MB pan). Turns 1 and 2 were played without rejected orders. End Turn took 55 s and 66 s.
+- `names.lua` gave names to 173/173 regions and 115/115 factions in the turn 1 snapshot.
+- **Bug: the models could not order buildings.** `build_options` was empty for all cities of both LLM factions, and early drafts never started. In `collect_faction_prep_data` a commander at sea has `has_region()=false`, but the code only checked that the call did not fail. ROME II's empty region has no `is_null_interface` and fails on `name()`, so the whole preparation stopped and the error was dropped. Rome had two such commanders on turn 2. The code now checks the returned value, and a failed preparation is logged (`prep_error`).
+- **Stock AI and buildings:** between turns 1 and 3 one slot changed (`rom_italia_etruria` got `rome_wine_1`). The protection against stock AI downgrades had no native part on ROME II. `rome2.dll` now has `project_info` (kind, ordered building, cancel with refund, engine call `8C8640`). Not yet proven live.
+- Closing the game during a run left the cleanup waiting on bridge requests. `film_match.py` now ends as soon as the game is gone. I restored the saves by hand; SHA-256 matched for all 11 files.
+
+## 2026-12-29: 30-turn Legend campaign, second attempt, turns 1 to 10
+
+Restarted from the base save in a new game session. Turns 1 to 10: 200 valid orders, 0 rejected, no model errors, End Turn 54 to 77 s.
+
+- **Confirmed live:** buildings can be ordered again (Rome 2 and Carthage 1 on turn 1), and early drafts were made on all 20 faction turns (Codex held each faction for 1.4 to 18.4 s).
+- Only `propose_deal` orders failed after dispatch. They were trade and pact offers refused by the other side; Rome does have trade treaties from earlier offers.
+- **Bug: turn 11 footage was covered.** An "Intimidate Opposition" dilemma and the event message list stayed open, so the map frame failed and all four pans were spoiled. The user noticed it. `read_event` did not know `event_dilemma/dilemmaN_window/.../dilemma_button`, and nothing closed `events_dropdown`. `_clear_screen` now handles both before each frame and pan and warns if something still covers the picture. Proven on the open window; the frame (`colour_score=0.416`) and six pans were recorded again.
+- `cmd autosave` during the observer's own turn writes `auto_save.save` for that turn. `film_match.py` can resume from a copy named `own_turn_NNN.save` without playing a turn again.
+
+## 2026-12-29: 30-turn Legend campaign, turns 11 to 15
+
+Resumed from `own_turn_011.save` (`film_match.py --resume-checkpoint`): loaded on turn 11 with the same treasuries, memory rewound, no turn played again. 80 valid orders, 0 rejected, no model errors, End Turn 40 to 53 s. No city changed hands between the two sides or by them.
+
+- **Confirmed live:** `total_food` (Rome 14, Carthage 4) and `province` (173/173 regions) are exported and used in the briefing.
+- **Bug: refused deals were never remembered.** `_collect_deal_outcomes` looked for ATTILA's `accepted=true/false` in the message. ROME II says "native deal declined ..." or "recipient court declined" and sets `return_value.accepted`. All 47 deals of turns 1 to 15 were lost to `declined_deals`, and Carthage offered Libya the same trade treaty nine times. Fixed; replayed on the saved reports it finds 5 accepted and 42 refused. Live proof pending.
+- **Hannibal walked back and forth.** Turn 14 x=122, turn 15 x=146, turn 16 x=122, with orders to (137,288), (134,288), (137,288). The engine takes a different route for targets three tiles apart. The `unfinished_order` note now says that a target a few tiles off can turn a march onto another route. Effect on the models not yet known.
+- **Footage:** a selected city leaves `settlement_panel` on screen (Patavium, all turn 16 pans), and the resting cursor shows `Tooltip`. Escape does not deselect. Both are hidden before each frame and pan (`SetVisible`), and all four side lists are closed.
+- The stock AI still spends part of Rome's treasury before the model plans (0 to 3,400 gold a turn) on upgrades it is allowed to order, as in ATTILA.
+
+## 2026-12-29: 30-turn Legend campaign, turns 16 to 20
+
+Resumed from `own_turn_016.save`. 66 valid orders, 0 rejected, no model errors, End Turn 45 to 66 s. Rome 7 regions, Carthage 5, unchanged.
+
+- **Confirmed live:** refused deals reach `declined_deals` (first entry on turn 16) and none was offered again on turns 16 to 20. Hannibal kept one route after the new note and entered Iberia on turn 19 (one case, not proof that the note caused it). The automatic choice answered a `dilemma2_window` on turn 18.
+- **Weak play, no bug found:** Rome's treasury rose to 14,908 with one building ordered in five turns. It had 24 to 29 build options, mostly swaps of the same level. Army 8 was sent to Cosentia, back to Neapolis and to Cosentia again.
+
+## 2026-12-29: 30-turn Legend campaign, turns 21 to 25
+
+Resumed from `own_turn_021.save`. 74 valid orders, 0 rejected, no model errors, End Turn 34 to 58 s. Rome 7 regions and 15,270 gold on turn 26, Carthage 5 regions and 1,820 gold. Neither side declared a war.
+
+- **Correction:** this entry first said there was no battle. Hannibal's `battles_fought` went from 1 to 2 between the turn 24 and 25 snapshots (and from 0 to 1 between 19 and 20). `combat_updates` was empty both times, so neither the model nor the report was told.
+
+- The turn 21 pans were spoiled once more by `settlement_panel` and the province info box: a selection made during testing stayed active, and the running process still had the older code. Recorded again after a reload. `_hide_selection_panels` now also hides `layout/info_panel_holder`.
+- Rome raised one new army (turn 22) and kept its pact with Carthage while "preparing". Hannibal reached the Lusitanian border on turn 22 and turned back because the odds were unfavourable.
+
+## 2026-12-29: 30-turn Legend campaign, turns 26 to 30 and final result
+
+30 of 30 End Turns completed (mean 53.6 s, median 52.4, max 76.7). 487 orders reported valid, 0 rejected, no model errors. Turn 31: Rome 7 regions and 24,853 gold, Carthage 5 regions and 1,774 gold; no war between them, trade agreed on turn 29. Backup restored, all 11 saves match the baseline hashes.
+
+- "0 rejected" is misleading: 11 building orders of Rome and 5 deals with gold were dropped from drafts as `skipped` and never reached the report.
+- The stock AI spent 33,220 gold of Rome and 2,836 of Carthage before the model's orders. The new cancel protection never logged a line, so it is **not proven live**.
+- City odds ignore an unseen field army inside the city although `gar=` counts it (`_land_garrisons`, `_estimate_combat_power`). ATTILA has the same code.
+- **Correction, turns 13 to 16:** targets a few tiles apart do not explain Hannibal's route. On turns 14 and 16 he had the same start and target and went opposite ways. The cause is not known.
+- Neither LLM faction fought a siege, so the siege assault fix is not proven live. Unit tests were not run.
+
+## 2026-12-29 12:13-12:27 - Launcher parts carried over from ATTILA (in-game, no LLM)
+
+Changed: Simple mode uses the mods enabled in the ROME II launcher; save/mod warning for Divide et Impera; Stop works
+while the game starts; launch backups hold the chosen save, autosave, quick save and scripts (launcher keeps 5; older
+backups are not touched); a normal game exit is noted so the next launch can skip the start without mods.
+
+Live, `Arverni_test.save` as a disposable copy:
+- 3 launches reached the campaign (80, 80 and 83 s, including the start without mods). Backups held 3 saves plus scripts.
+- The start without mods closed with exit code 0 each time. `taskkill /F` gives 1 and leaves `clean_exit` false.
+- **Not proven:** leaving a loaded campaign through the menu. The bridge stops answering once the in-game menu opens, and
+  the `quit_to_windows` command used by `video/film_match.py` does not quit, so every session here ended with `/F`.
+  If that exit does not return 0, the next launch simply does the start without mods as before.
+- Stop during the start without mods first took 69 s and left the game open (WM_CLOSE is ignored while loading).
+  After the fix: stop asked at 10 s, done at 10.4 s, game closed.
+- All 11 saves match the baseline hashes. Tests: test_rome2_runtime 30, test_web_launcher 31, test_launcher 66, all OK
+  (run before the Stop fix). Simple mode with real mods was not tried in game.
+
+## 2026-12-29 - ATTILA leftovers corrected and independent review
+
+Offline: desert and snow immunity read from the game's own table (160 factions; Carthage is immune to desert, Rome is
+not), no sanitation or ruins for vanilla ROME II, building categories for ROME II names, setup asks again after a
+selected mod is updated or removed, uninstall removes our Lua and DLLs, launcher texts, Player2 FAQ.
+An independent review found 6 real problems, all fixed. The worst: an offer shown to the human player was recorded as
+accepted before the player answered (caused by the earlier gold fix, ROME II only).
+Tests: test_rome2_runtime 35, test_web_launcher 31, test_launcher 66, test_faction_ai 173 and the related small modules
+pass. The full suite was not run.
+
+In-game (13:16-13:19, disposable copy of Arverni_test, two launches): install, launch (83 s and 85 s, with the recovery
+start) and state read work, 115 factions. Attack on an own city answers "target already belongs to this faction",
+attack on a city at peace answers "not at war with the owner of rom_thracia_thracia". All user saves unchanged.
+Uninstall was tried on a copy of the bridge folder only: logs stay, Lua and DLLs go.
+Not tried in game: an LLM turn with the new briefing, an offer to the human player, Simple mode with real mods.

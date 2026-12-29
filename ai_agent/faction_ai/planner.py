@@ -517,7 +517,7 @@ def _order_schema_text(
 ) -> str:
     r_sfx = ', "reason": "why"' if debug_reasons else ""
     short = config.COMPACT_PROMPT_TEXT
-    count_field, zero_gold = (',"count":2', "") if short else ("", ',"offer_gold":0,"demand_gold":0')
+    count_field, zero_gold = (',"count":2', ',"offer_gold":0') if short else ("", ',"offer_gold":0,"demand_gold":0')
     if native_construction:
         include_repair = include_redevelop_military = False
     examples = [
@@ -623,9 +623,13 @@ def _order_schema_text(
         else "Emit one order per unit and omit `hold`."
     )
     if rome2:
+        economy_rule = economy_rule.replace("omitted `upkeep_cost` means 0", "a building's upkeep is not reported")
         diplomacy_policy_line = ""
         diplomacy_rule = (
-            "- Use offer_peace for a current war. Player peace requires consent. "
+            "- Diplomacy & attitude (`att`): `>= +50` trusted_ally, `+15..+49` friendly, `-7..+14` neutral, "
+            "`-24..-8` unfriendly, `-59..-25` hostile, `<= -60` bitter_enemy. Higher `att` makes deals likelier. "
+            "Check a target's `allies`, `vassals` and `overlord` before `declare_war`. "
+            "Use offer_peace for a current war. Player peace requires consent. "
             "Propose trade_agreement only with a verified_trade_partners entry. "
             "AI deals: peace alone, or any of trade_agreement, mutual military_access and one of "
             "non_aggression_pact, defensive_alliance or military_alliance in the same deal. Add optional offer_gold or demand_gold, "
@@ -640,10 +644,13 @@ def _order_schema_text(
             "on the same faction. Both orders may go in the same turn."
         )
         recruitment_and_siege = (
-            "- Recruit up to three listed local units per army per turn in a friendly province. "
-            "Use the listed prices. Keep the army stationary while recruiting.\n"
-            "- Approach a distant target in short steps. Attack when nearby. Acknowledgement alone "
-            "does not establish a siege. Check the next position and ownership before repeating."
+            f"- Recruit up to three listed local units per army per turn in a friendly province. {one_order} "
+            "Use the listed prices. Keep the army stationary while recruiting; `MARCH` is incompatible.\n"
+            "- Sieges & besieged cities. `attack_settlement` assaults an unwalled city directly. At a defended walled city, "
+            "artillery or completed siege equipment can allow an immediate assault. Without them, the order starts an "
+            "encirclement. Use `SIEGE_VIABLE` (`>= 0.72x`) or `rally=` (`>= 1.05x`) to assess staging for a siege. "
+            "Confirm any supporting armies are in range before counting on them. Acknowledgement alone "
+            "does not establish a siege: check the next position and ownership before repeating."
         )
         roster_rule = (
             "- Raise an army only below the army cap at an eligible home settlement. "
@@ -876,7 +883,7 @@ def _situational_turn_rules(
         lines.append(CITY_EXPOSURE_RULES)
     if is_hybrid:
         lines.append(
-            "IMPERIAL HYBRID MODE: Native governors handle calm interior cities (`interior_summary`). `quiet_cities` lists them with coordinates; they have no unrest, damage or poor sanitation, no hostile or unfriendly neighbour, and no visible enemy land army within one turn that their garrison could not hold. "
+            "IMPERIAL HYBRID MODE: Native governors handle calm interior cities (`interior_summary`). `quiet_cities` lists them with coordinates; they have no unrest or damage, no hostile or unfriendly neighbour, and no visible enemy land army within one turn that their garrison could not hold. "
             "Focus YOUR orders on crisis/border cities shown below, consolidating small scattered stacks into 16–20 unit field armies, active wars, and diplomacy."
         )
     return lines
@@ -1050,7 +1057,7 @@ def build_turn_prompt(
     briefing_for_json, ascii_map = _shorten(*_prepare_briefing_for_prompt(briefing))
     is_hybrid = (briefing_for_json.get("our_faction") or {}).get("imperial_mode") == "hybrid"
     hybrid_line = (
-        "\nIMPERIAL HYBRID MODE: Native governors handle calm interior cities (`interior_summary`). `quiet_cities` lists them with coordinates; they have no unrest, damage or poor sanitation, no hostile or unfriendly neighbour, and no visible enemy land army within one turn that their garrison could not hold. "
+        "\nIMPERIAL HYBRID MODE: Native governors handle calm interior cities (`interior_summary`). `quiet_cities` lists them with coordinates; they have no unrest or damage, no hostile or unfriendly neighbour, and no visible enemy land army within one turn that their garrison could not hold. "
         "Focus YOUR orders on crisis/border cities shown below, consolidating small scattered stacks into 16–20 unit field armies, active wars, and diplomacy."
         if is_hybrid
         else ""
@@ -1224,6 +1231,7 @@ def _strip_json_fences(raw_text: str) -> dict[str, Any]:
         raise ValueError(f"Expected a JSON object from AI, got: {raw_text[:200]!r}")
     if isinstance(parsed.get("orders"), list):
         parsed["orders"] = prompt_format.expand_recruit_counts(parsed["orders"])
+        prompt_format.move_gold_out_of_actions(parsed["orders"])
     return parsed
 
 
@@ -2921,7 +2929,7 @@ def build_strategic_plan_prompt(
         "- Peacetime & expansion (`EXPANSION & NEIGHBOR VULNERABILITY`): when at peace (or wrapping up a minor war), do NOT leave the faction aimlessly idling — pick either a concrete expansion opening (favoring `VULNERABLE OPENING` neighbors distracted in other wars, diplomatically isolated with `NO ALLIES/OVERLORD`, hostile/unfriendly `att`, or soft/unwalled borders) or deliberate domestic stabilization if public order/economy requires it first.",
         "- Review `odds_if_war` for prospective targets. The relief estimate is based on distance. A farther visible stack may still arrive in time.",
         "- Stage before war (`diplomacy_moves`): use `intent: \"prepare_war\"` (while staging stacks on our border via `role: \"rally\"`/`\"reposition\"` or issuing `\"break_treaty\"` first on `TREATY-BOUND` targets) when armies are still marching/mustering; use `intent: \"declare_war\"` only when stacks are ready in striking range! Use `trade`/`nap`/`alliance`/`peace` to secure secondary flanks and income.",
-        "- Region focus (`region_focus`): highlight up to 4 priority settlements needing urgent `public_order`, `sanitation`, `repair`, `walls_defense`, `recruit_hub`, `economy`, or `raise_army`.",
+        "- Region focus (`region_focus`): highlight up to 4 priority settlements needing urgent `public_order`, `repair`, `walls_defense`, `recruit_hub`, `economy`, or `raise_army`.",
         "- Recheck previous objectives against the campaign overview. Replace completed or invalid objectives. If the existing tactical current_goal and plan_notes are stale, return retire_turn_plan with the specific fact that invalidated them. The campaign runner preserves recorded events and lessons.",
         "- In objective, name the main operation's actual target, even if army directives point at staging settlements. List only indispensable armies and any war or peace requirement that must already hold for this objective to remain valid. Use an empty object when there are no specific dependencies.",
         "- Give intent and conditions for action. The field commander chooses the orders and adapts as the live situation changes.",
@@ -2938,7 +2946,7 @@ def build_strategic_plan_prompt(
         '    {"target_faction_key": "f_key", "intent": "trade|nap|alliance|peace|prepare_war|declare_war|break_treaty|hold", "plan": "short reason/timing"}',
         "  ],",
         '  "region_focus": [',
-        '    {"region_key": "r_key", "priority": "public_order|sanitation|walls_defense|economy|recruit_hub|raise_army|repair", "plan": "short goal"}',
+        '    {"region_key": "r_key", "priority": "public_order|walls_defense|economy|recruit_hub|raise_army|repair", "plan": "short goal"}',
         "  ],",
         '  "economy_focus": "1 short rule on treasury, upkeep, stack size (16-20u), or army cap",',
         '  "avoid": "1 short specific mistake, bad coalition war, or solo piecemeal attack to avoid",',
@@ -3118,7 +3126,7 @@ def build_strategic_plan_messages(
         "- Peacetime & expansion (`EXPANSION & NEIGHBOR VULNERABILITY`): when at peace (or wrapping up a minor war), do NOT leave the faction aimlessly idling — pick either a concrete expansion opening (favoring `VULNERABLE OPENING` neighbors distracted in other wars, diplomatically isolated with `NO ALLIES/OVERLORD`, hostile/unfriendly `att`, or soft/unwalled borders) or deliberate domestic stabilization if public order/economy requires it first.",
         "- Review `odds_if_war` for prospective targets. The relief estimate is based on distance. A farther visible stack may still arrive in time.",
         "- Stage before war (`diplomacy_moves`): use `intent: \"prepare_war\"` (while staging stacks on our border via `role: \"rally\"`/`\"reposition\"` or issuing `\"break_treaty\"` first on `TREATY-BOUND` targets) when armies are still marching/mustering; use `intent: \"declare_war\"` only when stacks are ready in striking range! Use `trade`/`nap`/`alliance`/`peace` to secure secondary flanks and income.",
-        "- Region focus (`region_focus`): highlight up to 4 priority settlements needing urgent `public_order`, `sanitation`, `repair`, `walls_defense`, `recruit_hub`, `economy`, or `raise_army`.",
+        "- Region focus (`region_focus`): highlight up to 4 priority settlements needing urgent `public_order`, `repair`, `walls_defense`, `recruit_hub`, `economy`, or `raise_army`.",
         "- Recheck previous objectives against the campaign overview. Replace completed or invalid objectives. If the existing tactical current_goal and plan_notes are stale, return retire_turn_plan with the specific fact that invalidated them. The campaign runner preserves recorded events and lessons.",
         "- In objective, name the main operation's actual target, even if army directives point at staging settlements. List only indispensable armies and any war or peace requirement that must already hold for this objective to remain valid. Use an empty object when there are no specific dependencies.",
         "- Give intent and conditions for action. The field commander chooses the orders and adapts as the live situation changes.",
@@ -3135,7 +3143,7 @@ def build_strategic_plan_messages(
         '    {"target_faction_key": "f_key", "intent": "trade|nap|alliance|peace|prepare_war|declare_war|break_treaty|hold", "plan": "short reason/timing"}',
         "  ],",
         '  "region_focus": [',
-        '    {"region_key": "r_key", "priority": "public_order|sanitation|walls_defense|economy|recruit_hub|raise_army|repair", "plan": "short goal"}',
+        '    {"region_key": "r_key", "priority": "public_order|walls_defense|economy|recruit_hub|raise_army|repair", "plan": "short goal"}',
         "  ],",
         '  "economy_focus": "1 short rule on treasury, upkeep, stack size (16-20u), or army cap",',
         '  "avoid": "1 short specific mistake, bad coalition war, or solo piecemeal attack to avoid",',

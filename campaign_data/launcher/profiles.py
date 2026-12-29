@@ -49,6 +49,7 @@ AGENTS = config.AGENTS
 # so validation accepts any short lowercase level name.
 _EFFORT_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,30}$")
 MAX_FACTIONS = 100
+_DEI_RE = re.compile(r"\bdei\b|divide et impera", re.I)
 # "Biggest rivals nearby": the AI always plays this many of the biggest factions around the player, and
 # the next biggest takes over when one is destroyed. 0 = play the profile's own list instead.
 AUTO_RIVALS = 3
@@ -254,7 +255,8 @@ def builtin_profile(preset: str = "custom") -> dict[str, Any]:
         "interactive": True,
         "auto_battle": None,
         "auto_diplomacy": None,
-        "lock_native_diplomacy": False,
+        "lock_native_diplomacy": True,
+        "diplomacy_lock_default": 1,  # profiles without it stored the old False default, not a choice
         "include_faction_lore": True,
         "directed_movement": config.DIRECTED_MOVEMENT_ENABLED,
         "fast_policy_diplomacy": config.FAST_POLICY_DIPLOMACY_ENABLED,
@@ -393,6 +395,9 @@ def load_profile(name: str, base: Path = DATA_DIR) -> dict[str, Any]:
     if resolve_profile(raw).name != name:
         raise ValueError(f"Profile name does not match {path.name}.")
     raw.setdefault("auto_rivals", 0)  # saved before automatic rivals existed: keep the player's own list
+    if "diplomacy_lock_default" not in raw:
+        raw["lock_native_diplomacy"] = True
+        raw["diplomacy_lock_default"] = 1
     return raw
 
 
@@ -863,6 +868,12 @@ def remove_prompt_references(filename: str, base: Path = DATA_DIR, *, exclude: s
     return updated
 
 
+def _mod_family(names: list[str]) -> str:
+    if any(_DEI_RE.search(name.replace("_", " ")) for name in names):
+        return "dei"
+    return "custom" if names else "vanilla"
+
+
 def describe_active_mods(game_root: Path) -> dict[str, Any]:
     from bridge.install import MOD_LIST_NAME, PACK_NAME, mod_list_text
     chosen = [p.name for p in mod_packs.selected()]
@@ -872,10 +883,16 @@ def describe_active_mods(game_root: Path) -> dict[str, Any]:
     except OSError:
         active = False
     return {"exists": active, "is_vanilla": False, "packs": [PACK_NAME, *chosen] if active else [],
-            "mod_family": "rome2", "summary": (f"ROME II with {len(chosen)} mods" if chosen else "ROME II bridge list") if active else "Bridge not installed"}
+            "mod_family": _mod_family(chosen), "summary": (f"ROME II with {len(chosen)} mods" if chosen else "ROME II bridge list") if active else "Bridge not installed"}
 
 
 def save_mod_mismatch_warning(save_name: str | None, mod_family: str, profile_name: str = "") -> str | None:
+    """Non-blocking warning when the save's name clearly points to other mods than the active ones."""
+    low = (save_name or "").lower().replace("_", " ")
+    if _DEI_RE.search(low) and mod_family == "vanilla":
+        return f"Warning: '{save_name}' looks like Divide et Impera, but no mods are active."
+    if re.search(r"\bvanilla\b", low) and mod_family == "dei":
+        return f"Warning: '{save_name}' looks like vanilla ROME II, but Divide et Impera is active."
     return None
 
 

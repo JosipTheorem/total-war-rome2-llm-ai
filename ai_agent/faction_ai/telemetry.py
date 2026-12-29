@@ -9,6 +9,7 @@ CAMPAIGN_AUDIT_EVENTS = {
     "CharacterCompletedBattle", "CharacterConvalescedOrKilled", "CharacterBesiegesSettlement",
     "RegionFactionChangeEvent", "SettlementOccupied", "GarrisonOccupiedEvent",
     "FactionLeaderDeclaresWar", "FactionLeaderSignsPeaceTreaty",
+    "RegionChangedFaction", "CharacterGeneralDiedInBattle", "SiegeLifted", "ClanBecomesVassal",
 }
 
 

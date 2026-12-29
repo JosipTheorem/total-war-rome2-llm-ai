@@ -42,12 +42,10 @@ CHECK_HELP = {
     "Steam client": "Start Steam, then press Refresh.",
     "Compatible game engine": "This version of ROME II is not supported. Verify the game files in Steam, then press Refresh.",
     "ROME II and Steam App ID": "The game folder looks incomplete. Choose the folder that contains Rome2.exe.",
-    "Attila and Steam App ID": "The game folder looks incomplete. Choose the folder that contains Rome2.exe.",
     "Active mod list": "The mod list could not be read. Start ROME II once from its launcher, then press Refresh.",
     "Selected save": "That save is gone. Pick another one.",
-    "ROME II saves": "Open ROME II yourself, load your campaign, then press Start.",
-    "ROME II save directory": "Open ROME II yourself, load your campaign, then press Start.",
-    "Attila save directory": "Open ROME II yourself, load your campaign, then press Start.",
+    "ROME II saves": "Choose the ROME II save folder of this PC in Advanced, then press Refresh.",
+    "ROME II save directory": "Choose the ROME II save folder of this PC in Advanced, then press Refresh.",
     "Player2 app": "Start the Player2 app and sign in, then press Refresh.",
 }
 
@@ -57,8 +55,8 @@ NO_AI_HELP = (
     "or use Ollama for free. Then press Refresh."
 )
 WRONG_MODS_HELP = (
-    "This save seems to need other mods than the ones you used last time. If it does not load, "
-    "open ROME II yourself with the right mods, load the save, then press Start here."
+    "This save seems to need other mods than the ones now enabled. If it does not load, "
+    "enable the right mods in the ROME II launcher, close it, then press Refresh here."
 )
 
 
@@ -160,6 +158,7 @@ class SimpleModeMixin:
         self._fill_profile_unlocked({
             **raw,
             "name": PROFILE_ID, "preset": "custom", "player": None, "allow_vanilla": True, "prompt": None,
+            "mods": "launcher",  # the mods last used in the ROME II launcher
             "save_name": None,
             "ai": self._simple_ai_unlocked(),
             "watched": placeholder,
@@ -234,7 +233,7 @@ class SimpleModeMixin:
     def get_rival_choices(self) -> dict[str, Any]:
         """Living AI factions, nearest to the player first.
 
-        They come from the open campaign, or from the last one the launcher read while Attila is closed.
+        They come from the open campaign, or from the last one the launcher read while ROME II is closed.
         """
         with self._lock:
             if self.attila_running and not self.choices_live_scanned:
@@ -245,7 +244,7 @@ class SimpleModeMixin:
             state = profiles.cached_state()
             keys = profiles.select_ai_factions(state, profiles.MAX_FACTIONS, "nearest") if state else []
             if not keys:
-                return {"ok": False, "error": "Open ROME II and load your campaign first. Then its factions can be shown here."}
+                return {"ok": False, "error": "Start your campaign from this app first. Then its factions can be shown here."}
             picked = set(self.prefs["picked"] or self._remembered_rivals_unlocked())
             player = state.get("player_faction")
             return {
@@ -284,7 +283,7 @@ class SimpleModeMixin:
     # ---- Actions ----
 
     def simple_start(self) -> dict[str, Any]:
-        """Attach when Attila is open, otherwise launch it with the chosen save."""
+        """Attach when ROME II is open, otherwise launch it with the chosen save."""
         with self._lock:
             self._refresh_env_indicators_unlocked()
             self._persist_simple_unlocked()
@@ -399,7 +398,7 @@ class SimpleModeMixin:
         elif self.vars["save_name"]:
             primary = step("Open ROME II and start", "start", "Loads your save with the selected mods.")
         else:
-            primary = step("Start", None, "Open ROME II and load a campaign, then come back here.")
+            primary = step("Start", None, "Save a campaign in ROME II first, then press Refresh. New campaigns can be started in Advanced.")
 
         return {
             "rows": rows,

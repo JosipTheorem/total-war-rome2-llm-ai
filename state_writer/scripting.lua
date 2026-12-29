@@ -4535,7 +4535,9 @@ local function collect_faction_prep_data(cm, model, world, target_fk, prep)
                                     local ok_ul, ulist = pcall(mf.unit_list, mf)
                                     if ok_ul and safe_interface_exists(ulist) then unit_cnt = ulist:num_items() end
                                     local reg_name = nil
-                                    if pcall(ch.has_region, ch) then
+                                    -- ROME II's empty region of a fleet at sea has no is_null_interface and fails on name()
+                                    local ok_hr2, has_reg = pcall(ch.has_region, ch)
+                                    if ok_hr2 and has_reg == true then
                                         local ok_r, r_obj = pcall(ch.region, ch)
                                         if ok_r and safe_interface_exists(r_obj) then reg_name = r_obj:name() end
                                     end
@@ -4792,6 +4794,9 @@ local function build_prepared_briefing(cm, model, world, fkey, prep, cmd_id)
         out.buildable_by_slot = self_data.buildable_by_slot
         out.buildable_cost_by_slot = self_data.buildable_cost_by_slot
         out.buildable_meta = self_data.buildable_meta
+    else
+        out.prep_error = tostring(self_data)
+        log_msg("PREP_ERROR " .. tostring(fkey) .. ": " .. tostring(self_data))
     end
 
     -- Collect puppet-state / overlord relationships across active factions so AI sees vassals before declaring war.
@@ -4852,6 +4857,9 @@ local function build_prepared_briefing(cm, model, world, fkey, prep, cmd_id)
                 if ok_peer and type(peer_data) == "table" then
                     peers[pf] = peer_data
                     has_peers = true
+                else
+                    out.prep_error = tostring(pf) .. ": " .. tostring(peer_data)
+                    log_msg("PREP_ERROR " .. tostring(pf) .. ": " .. tostring(peer_data))
                 end
             end
         end

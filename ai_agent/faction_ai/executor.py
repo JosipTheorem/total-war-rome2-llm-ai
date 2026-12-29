@@ -1282,7 +1282,11 @@ def validate_orders(
                         }
                     )
                     continue
-            has_items = bool(siege_info.get("completed") or siege_info.get("queued"))
+            # ROME II reports how many items there are, not which ones.
+            has_items = bool(
+                siege_info.get("completed") or siege_info.get("queued")
+                or siege_info.get("completed_count") or siege_info.get("queued_count")
+            )
             explicit_equip = order.get("equipment") is not None or order.get("item_key") is not None
             build_flag = order.get("build_equipment")
             should_build = (

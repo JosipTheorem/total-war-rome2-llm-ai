@@ -356,7 +356,7 @@ coll = COLLECT(
     # Copy top-level readable docs next to ROME II LLM AI.exe for players.
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     readme = readme.replace("\n", f" v{args.version}\n", 1)
-    player = readme.split("## Docs")[0]
+    player = readme.split("## Source and build")[0]
     (app_out_dir / "README.md").write_text(player + "\n", encoding="utf-8")
     shutil.copy2(REPO_ROOT / "LICENSE", app_out_dir / "LICENSE")
     shutil.copy2(python_home / "LICENSE.txt", app_out_dir / "PYTHON_LICENSE.txt")

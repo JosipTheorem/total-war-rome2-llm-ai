@@ -845,6 +845,16 @@ def note_armies_lost_since(memory: dict[str, Any], state: dict[str, Any], factio
     ]
 
 
+def _forget_destroyed_factions(memory: dict[str, Any], living: set[Any]) -> None:
+    """Drop refused deals and planned diplomacy with factions that no longer exist."""
+    declined = memory["declined_deals"]
+    for deal_key in [key for key in declined if key.split(":", 1)[0] not in living]:
+        del declined[deal_key]
+    plan = memory.get("strategic_plan")
+    if isinstance(plan, dict) and plan.get("diplomacy_moves"):
+        plan["diplomacy_moves"] = [m for m in plan["diplomacy_moves"] if m.get("target_faction_key") in living]
+
+
 def record_turn_observations(
     memory: dict[str, Any],
     briefing: dict[str, Any],
@@ -903,9 +913,9 @@ def record_turn_observations(
     cur_war = set(cur.get("at_war_with") or [])
     for fkey in sorted(cur_war - prev_war):
         _append_milestone(milestones, f"T{turn}: War started with {fname(fkey)}", max_milestones=max_milestones)
+    living = {f.get("key") for f in (state or {}).get("factions") or []}  # the game lists no destroyed factions
     for fkey in sorted(prev_war - cur_war):
-        cur_info = notable_cur.get(fkey) or {}
-        if fkey in notable_cur and int(cur_info.get("total_regions") or 0) == 0:
+        if living and fkey not in living:
             _append_milestone(milestones, f"T{turn}: {fname(fkey)} eliminated", max_milestones=max_milestones)
         else:
             _append_milestone(milestones, f"T{turn}: Peace with {fname(fkey)}", max_milestones=max_milestones)
@@ -920,6 +930,9 @@ def record_turn_observations(
                 max_milestones=max_milestones,
             )
             _clear_deals_for_target_treaties(declined, fkey, new_t)
+
+    if living:
+        _forget_destroyed_factions(updated, living)
 
     # 3. Armies wiped out or heavily battered
     prev_armies = prev.get("armies") or {}

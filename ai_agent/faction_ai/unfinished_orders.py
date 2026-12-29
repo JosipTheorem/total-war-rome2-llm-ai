@@ -131,4 +131,5 @@ def show_unfinished_orders(memory: dict[str, Any], briefing: dict[str, Any], *, 
             continue
         army["unfinished_order"] = (
             f"{entry['what']} (turn {entry['turn']}) continues this turn unless you order a move, attack or hold"
+            + ("; a target a few tiles off can turn it onto another route" if entry.get("xy") else "")
         )

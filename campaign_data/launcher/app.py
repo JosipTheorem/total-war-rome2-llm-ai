@@ -258,7 +258,7 @@ SETTING_HELP: dict[str, str] = {
     "interactive": "When a battle, dilemma or other popup appears for you, the AI waits until you resolve it.",
     "allow_vanilla": (
         "Safety check for 'Play (Launch ROME II)': normally the launcher refuses to start if ROME II's mod list "
-        "is empty (e.g. MK1212 got disabled). Turn on only to play vanilla ROME II/DLC with no mods."
+        "is empty. Turn on only to play vanilla ROME II/DLC with no mods."
     ),
     "lock_native_diplomacy": "Stops ROME II's built-in AI from sending treaties for LLM factions, so the LLM alone decides their diplomacy.",
     "include_faction_lore": "Adds the faction's in-game description and ruler traits to the prompt so the AI stays in character.",
@@ -930,7 +930,7 @@ class Launcher:
         actions = self._section(
             3,
             "Start ROME II LLM AI",
-            "Play (Launch ROME II) opens ROME II with the selected save. Attach connects to a campaign that is already open (any mod).",
+            "Play (Launch ROME II) opens ROME II with the selected save. Attach connects to an open campaign that was started from this app.",
         )
         action_row = ttk.Frame(actions, style="CardInner.TFrame")
         action_row.pack(fill="x")
@@ -1582,7 +1582,7 @@ class Launcher:
         flags.grid(row=len(rule_fields), columnspan=2, sticky="w", pady=(4, 0))
         for index, (key, label) in enumerate((
             ("backup", "Back up the save first"), ("interactive", "Wait for my popups"),
-            
+            ("lock_native_diplomacy", "LLM decides diplomacy"),
             ("include_faction_lore", "Faction lore & ruler in prompt"),
             ("directed_movement", "Multi-turn army goals"),
             ("fast_policy_diplomacy", "Auto-answer simple offers"),
@@ -2856,7 +2856,7 @@ class Launcher:
         elif self.attila_running:
             label, tone = "Ready to attach (ROME II open)", "good"
         elif not self.vars["save_name"].get():
-            label, tone = "Pick a save (or open ROME II to attach)", "neutral"
+            label, tone = "Pick a save, or attach to a campaign started here", "neutral"
         else:
             label, tone = "Ready to launch", "good"
         self.readiness.set(label)
@@ -2955,7 +2955,7 @@ class Launcher:
                 else:
                     resolved = profiles.resolve_profile(profile)
                     if name == "start" and not resolved.save_name:
-                        raise ValueError("Select a Save game before launching ROME II (or open ROME II and use Attach).")
+                        raise ValueError("Select a Save game before launching ROME II (or use Attach for a campaign started from this app).")
                     command = {"cmd": name, "profile": profile}
             self.client.send(command)
         except (OSError, ValueError, TypeError) as exc:

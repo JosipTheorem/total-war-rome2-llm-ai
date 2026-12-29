@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import array
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import hashlib
 import heapq
@@ -15,6 +15,8 @@ import struct
 from typing import Any
 
 from game_controler.rome2_paths import default_game_root
+
+from .config import is_rome2_faction
 
 MAGIC = b"TWTERR01"
 HEADER_STRUCT = struct.Struct("<8s7I")
@@ -64,7 +66,7 @@ def winter_cold_y_threshold(
     terrain_map: TerrainMap | None = None,
 ) -> float | None:
     """Return map Y latitude above which winter attrition applies, or None outside winter."""
-    if not isinstance(state_or_briefing, dict):
+    if not isinstance(state_or_briefing, dict) or "snow" in _own_immunities(state_or_briefing):
         return None
     season = state_or_briefing.get("season")
     is_win = bool(state_or_briefing.get("is_winter"))
@@ -86,7 +88,12 @@ def winter_cold_y_threshold(
     return max(300.0, 460.0 - 40.0 * phase)
 
 
+def _own_immunities(briefing: dict[str, Any]) -> frozenset[str]:
+    return attrition_immunities(str((briefing.get("our_faction") or {}).get("key") or ""))
+
+
 def exposed_move_tile(terrain: TerrainMap, briefing: dict, tile: tuple[int, int]) -> bool:
+    terrain = terrain.without_attrition(_own_immunities(briefing))
     boundary = winter_cold_y_threshold(briefing, terrain_map=terrain)
     winter = boundary is not None
     return terrain.is_attrition_tile(*tile, is_winter=winter) or (winter and tile[1] >= boundary)
@@ -105,9 +112,19 @@ class TerrainMap:
     bridge_count: int = 0
     flags: int = 0
     source_path: str = ""
+    attrition_types: frozenset[int] = _ATTRITION_CGTS
+    _no_desert: TerrainMap | None = None
     _tundra_min_y_cached: int | None = None
     _tundra_scanned: bool = False
     _landmass_labels_cached: array.array | None = None
+
+    def without_attrition(self, immune: frozenset[str]) -> TerrainMap:
+        """The same map for a faction that takes no desert attrition."""
+        if "desert" not in immune:
+            return self
+        if self._no_desert is None:  # kept, because the copy caches its own landmass labels
+            self._no_desert = replace(self, attrition_types=self.attrition_types - {CGT_DESERT})
+        return self._no_desert
 
     def tundra_min_y(self) -> int | None:
         """Return lowest map Y coordinate containing CGT_TUNDRA tiles, or None if absent."""
@@ -174,7 +191,7 @@ class TerrainMap:
         if not (raw & BIT_LAND_PASSABLE) or self.is_water(x, y):
             return False
         cgt = raw & 0x1F
-        if cgt in _ATTRITION_CGTS:
+        if cgt in self.attrition_types:
             return True
         if is_winter and cgt == CGT_TUNDRA:
             return True
@@ -366,6 +383,31 @@ def _rome2_grid(campaign: str) -> TerrainMap | None:
 
 
 _GRIDS: dict[tuple, TerrainMap] = {}
+
+
+@lru_cache(maxsize=1)
+def _rome2_immunities(_mods_stamp: int) -> dict[str, frozenset[str]]:
+    from bridge.mods import PackSet
+    from bridge.recruitment import _rows
+
+    found: dict[str, set[str]] = {}
+    try:
+        rows = PackSet(default_game_root()).table(
+            "campaign_map_attrition_faction_immunities", lambda data: list(_rows(data, 0, 2, 0)))
+    except (OSError, ValueError, struct.error):
+        return {}
+    for attrition, faction, _ in rows:
+        found.setdefault(faction, set()).add(attrition)
+    return {faction: frozenset(kinds) for faction, kinds in found.items()}
+
+
+def attrition_immunities(faction_key: str) -> frozenset[str]:
+    """Attrition the game never applies to this ROME II faction, such as "desert" for Carthage."""
+    if not is_rome2_faction(faction_key):
+        return frozenset()
+    from bridge.mods import selection_stamp
+
+    return _rome2_immunities(selection_stamp()).get(faction_key, frozenset())
 
 
 def _with_ground_types(grid: TerrainMap, path: Path) -> TerrainMap:
@@ -678,7 +720,7 @@ def _render_patch_block(
                 base_sym = tmap.classify(x, y)
                 if base_sym in (".", "F") and (
                     in_winter_band
-                    or (tmap.tile_raw(x, y) & 0x1F) in _ATTRITION_CGTS
+                    or (tmap.tile_raw(x, y) & 0x1F) in tmap.attrition_types
                     or (cold_y_threshold is not None and (tmap.tile_raw(x, y) & 0x1F) == CGT_TUNDRA)
                 ):
                     chars.append("!")
@@ -1067,6 +1109,7 @@ def render_briefing_maps(
     """Render clean land/sea strategic theater + larger merged 1:1 tactical patch(es) when needed."""
     if tmap.width <= 0 or tmap.height <= 0:
         return ""
+    tmap = tmap.without_attrition(_own_immunities(state_or_briefing))
     labels_by_pt: dict[tuple[int, int], list[tuple[int, str]]] = {}
     markers, own_armies_by_cqi = _entity_overlays(
         state_or_briefing, faction_key, tmap=tmap, labels_out=labels_by_pt
@@ -1153,6 +1196,7 @@ def render_stuck_move_patch(
     """Render compact 1:1 reroute patch(es) centered on stuck_move armies."""
     if not stuck_cqis or tmap.width <= 0 or tmap.height <= 0:
         return ""
+    tmap = tmap.without_attrition(_own_immunities(briefing))
     labels_by_pt: dict[tuple[int, int], list[tuple[int, str]]] = {}
     markers, own_armies_by_cqi = _entity_overlays(
         briefing, faction_key, tmap=tmap, labels_out=labels_by_pt

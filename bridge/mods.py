@@ -30,7 +30,8 @@ def launcher_packs(launcher_dir: Path | None = None) -> list[Path]:
     if not files:
         return []
     entries = [m for m in json.loads(files[-1].read_text(encoding="utf-8-sig"))
-               if m.get("game") == "rome2" and m.get("active") is True and m.get("packfile")]
+               if m.get("game") == "rome2" and m.get("active") is True and m.get("packfile")
+               and Path(m["packfile"]).name.lower() != "llm_bridge_rome2.pack"]  # ours is always added
     return [Path(m["packfile"]) for m in sorted(entries, key=lambda m: m.get("order") or 0)]
 
 
@@ -58,10 +59,29 @@ def selected() -> list[Path]:
         return []
 
 
+def _stamps(packs: list[Path]) -> list[list[int] | None]:
+    return [[p.stat().st_mtime_ns, p.stat().st_size] if p.is_file() else None for p in packs]
+
+
 def select(packs: list[Path]) -> None:
     path = _selection_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"packs": [str(p) for p in packs]}, indent=2), encoding="utf-8")
+    path.write_text(json.dumps({"packs": [str(p) for p in packs], "stamps": _stamps(packs)}, indent=2), encoding="utf-8")
+
+
+def selection_stamp() -> int:
+    """Changes whenever the bridge is installed, so data read from the packs can be cached by it."""
+    path = _selection_file()
+    return path.stat().st_mtime_ns if path.is_file() else 0
+
+
+def selection_unchanged() -> bool:
+    """False when a selected mod was removed or updated since the last install."""
+    packs = selected()
+    if not packs:
+        return True
+    now = _stamps(packs)
+    return None not in now and now == json.loads(_selection_file().read_text(encoding="utf-8")).get("stamps")
 
 
 def mod_list_text(bridge_pack: str, packs: list[Path], game_root: Path) -> str:

@@ -1509,7 +1509,7 @@ def wait_for_faction_about_to_end_turn(
                 if prep_res is not None and isinstance(prep_res.get("prepared"), dict):
                     out_ready["prepared"] = prep_res["prepared"]
                 else:
-                    _log(f"WARNING: no turn preparation from Attila for {faction_key}; build options are estimated.")
+                    _log(f"WARNING: no turn preparation from ROME II for {faction_key}; build options are estimated.")
             return out_ready
 
         if snap.get("is_player_turn") is True:
@@ -2373,7 +2373,7 @@ def watch_turns(
                 owned_pending.discard(cid)
             ai_paused[key] = until
         if affected:
-            _log(f"{ai_settings[failed_faction].agent} is unavailable; Attila plays {affected} until {until:%d %b %H:%M}: {error}")
+            _log(f"{ai_settings[failed_faction].agent} is unavailable; ROME II plays {affected} until {until:%d %b %H:%M}: {error}")
             emit("ai_unavailable", faction_key=failed_faction, turn=turn, factions=affected, limit=limit,
                  agent=ai_settings[failed_faction].agent, until=until.isoformat(timespec="minutes"), reason=error)
 
@@ -2718,7 +2718,7 @@ def watch_turns(
                 draft_timeout=max(5.0, config.provider_timeout(ai_settings[key].agent, timeout)),
             )
         except Exception as exc:  # noqa: BLE001
-            _log(f"WARNING: no early army check for {key} ({exc}); checking after Attila's start of the turn.")
+            _log(f"WARNING: no early army check for {key} ({exc}); checking after ROME II's start of the turn.")
             return None
 
     def _arm_click_prep() -> None:
@@ -2767,6 +2767,8 @@ def watch_turns(
             state = json.loads(state_file.read_text(encoding="utf-8"))
             if not isinstance(prepared, dict):
                 raise ValueError("no matching campaign snapshot")
+            if prepared.get("prep_error"):
+                _log(f"WARNING: ROME II could not describe a faction: {prepared['prep_error']}")
             req_id = state.get("request_id")
             if req_id != prepared.get("state_request_id"):
                 # A hold's start_briefing on the same turn can overwrite state.json milliseconds after FactionTurnEnd.
@@ -3062,7 +3064,7 @@ def watch_turns(
                         _poll_until_hold()
                         sleep_fn(0.5)
                     if not pending:
-                        hold_wait = {"status": "game_exited", "reason": "Attila.exe is no longer running"}
+                        hold_wait = {"status": "game_exited", "reason": "Rome2.exe is no longer running"}
                     elif multi:
                         waiting_hold_ids.update(pending.values())
                         hold_wait = wait_any_hold_fn(pending, tick_fn=_poll_until_hold, **hold_kw)
@@ -3315,6 +3317,8 @@ def watch_turns(
                         "prepared_telemetry", faction_key=faction_key, turn=held_turn_num,
                         data={key: prepared_data[key] for key in ("finance", "world_vassals") if key in prepared_data},
                     )
+                if isinstance(prepared_data, dict) and prepared_data.get("prep_error"):
+                    _log(f"WARNING: ROME II could not describe {faction_key}: {prepared_data['prep_error']}")
                 if isinstance(prepared_data, dict) and prepared_data.get("restored_cai_muster"):
                     _log(f"Turn {held_turn_num}: restored {len(prepared_data['restored_cai_muster'])} army(s) from involuntary native CAI stance: {prepared_data['restored_cai_muster']}")
                 for item in (prepared_data or {}).get("cancelled_cai_downgrades") or ():

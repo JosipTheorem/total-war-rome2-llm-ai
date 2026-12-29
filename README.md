@@ -1,86 +1,78 @@
 # ROME II LLM AI
 
-You play your own faction. Assign selected rivals to Codex, Claude, agy or Ollama.
-This Windows development build uses the ATTILA launcher and campaign protocol.
-Battle automation is outside the port.
+Let AI models play rival factions in **Total War: ROME II**. They plan their turns, move armies, build, recruit and make deals, and you can talk to their rulers in-game with **`F9`**. You play your own faction. Battles are not included.
 
-## Start a campaign
+Works with **Codex** (`codex`), **Claude Code** (`claude`) and **Antigravity** (`agy`) using your existing login, **Player2** (free account with daily credits), or free local models through **Ollama**.
 
-1. Extract the entire ZIP. Keep the executable, Uninstall.exe and _internal together.
-   Start Steam and sign in to your AI provider through its CLI. For local models run Ollama.
-2. With ROME II closed, run **ROME II LLM AI.exe**. Check the game folder in Settings
-   and use **Fix / Install Bridge**. Repeat this step after updating or switching between
-   the source checkout and an installed build. The app builds the pack from your local game.
-3. Pick a current save or choose a **New** campaign from the same menu.
-   New starts use Rome in Grand Campaign or Caesar in Gaul and Octavian in Imperator
-   Augustus. Install the relevant campaign first. Allow several minutes for its intro.
-   **Play** backs up saves and scripts and loads existing saves from a disposable copy. The app supplies its own mod list. A campaign launched directly from
-   Steam won't have the bridge. Save progress under a fresh name outside the llm_test_ prefix.
-4. The Codex Luna low starter watches Aedui in Grand Campaign. New starts can switch
-   the starter to Arverni in Gaul or Antony in Augustus. Check the roster before Play.
-   For other campaigns, scan the
-   running bridge game and select living rival factions. Remove any unavailable entries.
-   The launcher rejects the human faction. Save a separate profile for each campaign.
-5. Attach to the running campaign if necessary. Wait until the watcher is ready before
-   ending your turn. Use **Campaign Feed** for decisions and **F9** for court chat.
-   Rivals' offers open in the game's diplomacy window. A peace offer that finds the
-   window busy waits in the main window of the app. Use windowed or borderless mode for chat.
-   Respond to campaign dialogs yourself. Stop the watcher before switching campaigns.
+> **Unofficial fan project.** Not affiliated with or endorsed by Creative Assembly or SEGA. *Total War* and *Total War: ROME II* are trademarks of their respective owners. This project contains no game files.
 
-Profiles, chat, backups and memory live under %LOCALAPPDATA%\ROME II LLM AI.
-To remove the bridge, close the game and launcher and run Uninstall.exe. Keep your
-backups and personal data. Normal Steam launches omit the bridge mod list.
+---
 
-## Compatibility
+## Features
 
-Grand Campaign, Imperator Augustus and fresh Caesar in Gaul starts have live readbacks.
-An older Caesar in Gaul save exited before the campaign loaded. Use a fresh save made
-on your current build.
+- **AI that plays the campaign:** each AI faction reads the live map, remembers past turns, follows a personality and gives real orders: armies, sieges, buildings, recruitment, diplomacy.
+- **In-game diplomacy (`F9`):** write to an AI ruler while you play and get an in-character reply. Offers from rivals open in the game's own diplomacy window.
+- **5 built-in personalities (plus your own):** *Legend of Total War*, *Cunning Trickster*, *Iron Bastion*, *Grand Diplomat* and *Relentless Warlord*.
+- **Always strong rivals:** in Simple mode, the AI plays the 3 biggest factions near you by default and brings in the next biggest when one is destroyed. You can also pick exact factions yourself.
+- **Automatic campaign memory:** each campaign gets its own memory, so switching campaigns or reloading an earlier turn never mixes them up.
+- **Your saves stay safe:** the app loads a copy of the save you choose and backs it up first.
+- **Mods:** uses the mods you enabled in the ROME II launcher and reads units, prices, settlements and maps from them. Divide et Impera is the overhaul tested so far.
 
-For mods, set **Game mods** to `launcher` in Settings and click **Fix / Install Bridge**.
-The app loads the mods you enabled in the ROME II launcher and reads units, prices,
-settlements and maps from them. It never edits mod files or your launcher choices.
-Use saves made with the same mods. Recruitment, new armies and construction go through
-the game's own rules, so a mod's prices and army limits apply. Divide et Impera is the
-overhaul tested so far.
+### What the AI controls (and what it doesn't)
 
-The native bridge targets the April 2026 Steam build of empire.retail.dll.
-It checks the game binary before using native orders. The launcher can give
-rivals construction control. They can queue repairs, upgrades and demolition of secondary buildings, recruit
-from the provincial pool, reorganize land units, replace non-leader generals
-and order sieges. A new army can keep its
-automatically assigned general or pay for a replacement. The pool and price
-can change during creation. Check the army before retrying an appointment.
-The settlement fallback tracks per-unit charges through the following round.
-Unresolved deliveries expire after that window. After an appointment failure,
-inspect the army and use appoint_general. Repeat raises at the same settlement
-are blocked for the rest of that turn.
-Orders can fail because of movement, terrain, queues or campaign rules.
+| The LLM decides | ROME II's own AI still handles |
+|---|---|
+| **Armies:** moving, attacking, stances, recruiting, sieges, raising, merging and disbanding, appointing generals | Tax levels |
+| **Cities:** building, upgrading, repairing and demolishing | Governors and province management |
+| **Diplomacy:** war, peace, trade, access, pacts and alliances, client states, and answers to offers | Edicts, research, agents, character skills, family and politics |
 
-AI rivals can propose trade, peace, non-aggression pacts and defensive or
-military alliances, plus mutual military access. Trade, access and one pact or
-alliance can be combined, with one payment. Cultures that can take subjects may
-ask for a client state or satrapy.
-Watched courts decide proposals from other watched courts and from you. The
-game waits a few seconds while the court thinks. It refuses payment by
-instalments. The game evaluates proposals to unassigned rivals.
-While watching, the game's own AI cannot start wars or send offers for a watched
-rival. Stopping the watcher or loading the save undoes this. The mod also
-temporarily redirects the game’s AI deal response in memory. It declines unsolicited AI proposals to watched rivals and passes
-the terms to their next briefing for counteroffers. Stop the watcher before
-changing campaigns. Restart the game if the watcher exits unexpectedly.
-Offers to you always need your consent, or your automatic diplomacy setting. Rivals can also cancel pacts and alliances.
+During an LLM faction's turn, ROME II's own AI still runs its normal phase for that faction, but its armies are frozen and its outgoing diplomacy is locked. It can still spend some gold on its own management.
 
-The three tested campaigns use static movement grids from the local stock pack.
-These show land and sea routes. Forest, climate and temporary obstacles are
-not included. Regional taxes are a partial revenue figure. Full recurring
-income and expenditure remain unavailable.
+---
+
+## Quick Start
+
+You need Windows 10 or 11, ROME II on Steam, and one AI app that is installed and signed in.
+
+1. **Extract** the whole ZIP into a new folder. Start Steam and sign in.
+2. **Open** `ROME II LLM AI.exe`.
+3. **Set up once:** with ROME II closed, click **Set up**. Do it again after an update or when you change mods.
+4. **Play:** pick your AI app, how many rivals you want and how they should behave, then click the big button.
+
+The campaign has to be started from this app, because it loads the bridge. A campaign started directly from Steam cannot be attached. Use windowed or borderless mode for the `F9` chat, and save your progress under your own name.
+
+**Advanced** (top right) opens the full controls: new campaigns, exact factions, a model and personality per faction, prompts, memory and all settings.
+
+More help: [Getting Started](docs/humans/GETTING_STARTED.md) · [User Guide](docs/humans/USER_GUIDE.md) · [FAQ](docs/humans/FAQ.md) · [How it works](docs/humans/HOW_IT_WORKS.html) (interactive map, open it in your browser)
+
+---
+
+## Safety & Privacy
+
+- **Game hook:** the bridge includes a small native helper DLL, built from the source in `bridge/native/`. It runs inside the game, so **antivirus software may flag it**. It checks the exact game version before it enables anything and never connects to the internet.
+- **Your data:** your chosen AI receives campaign summaries, memory, custom instructions and diplomacy messages. Avoid personal information in prompts and chat.
+- **Files:** profiles, chat, backups and memory live under `%LOCALAPPDATA%\ROME II LLM AI`. The app never edits mod files or your launcher choices.
+- **Uninstall:** close the game and the app, then run `Uninstall.exe`.
+- **Single-player only.** You are responsible for following your AI provider's terms of use.
+
+---
+
+## Known Limitations
+
+- **Campaigns tested:** Grand Campaign, Imperator Augustus and new Caesar in Gaul starts. One older Caesar in Gaul save closed the game while loading.
+- **Game version:** the native helper supports the April 2026 Steam build. GOG and Epic versions are untested.
+- **Not there yet:** rivals cannot hire mercenaries, and fleets cannot recruit or merge units.
+- **After a crash** the app first starts the game once without mods for about a minute, then loads your campaign.
+- **If the app closes unexpectedly** while it runs your rivals, restart the game before playing on.
+- **Usage limits:** when your AI plan reaches its limit, ROME II's own AI plays those rivals until it resets.
+
+**Measured End Turn times** (Dec 2026, one PC): 2 LLM factions with `gpt-6.1-terra` low took 54 s on average and 77 s at most over 30 turns of the Grand Campaign, while filming.
+
+---
 
 ## Source and build
 
-See BUILD_COMMANDS.txt for the Windows release build. Run the desktop app from the
-repo with the build environment's Python and `attila_llm_ai.py`. The smaller Tk
-companion remains available with `python -m campaign_data.launcher.rome2 --help`.
+See `BUILD_COMMANDS.txt` for the Windows release build. To run from source: `python attila_llm_ai.py`.
 
 ## Docs
 

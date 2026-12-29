@@ -18,7 +18,7 @@ Give rival factions in **Total War: ROME II** AI rulers, and talk to them in gam
 
 1. Start Steam and sign in. Unzip the release into a new folder and open **`ROME II LLM AI.exe`**.
    *(From source: `python attila_llm_ai.py`.)*
-2. With ROME II closed, click **Fix / Install Bridge** once.
+2. With ROME II closed, click **Set up** once (**Fix / Install Bridge** in Advanced).
 
 ---
 
@@ -40,8 +40,8 @@ Use this for a campaign that was started with **Play** and is still open. The br
 
 ### Playing with mods
 1. Enable your mods in the ROME II launcher, as usual.
-2. In **Settings / Advanced**, set **Game mods** to `launcher`.
-3. Click **Fix / Install Bridge**. Do this again whenever you change mods.
+2. In Simple mode there is nothing to choose. In Advanced, set **Game mods** to `launcher` in Settings.
+3. Click **Set up** (**Fix / Install Bridge** in Advanced). Do this again whenever you change mods.
 4. Pick a save made with the same mods, or start a new campaign.
 
 Unit prices, buildings, maps and faction names are then read from your mods. Rivals recruit and raise armies through the game's own rules, so the mod's prices and limits still apply.

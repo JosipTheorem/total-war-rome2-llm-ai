@@ -7,7 +7,7 @@ local M = {}
 local dir = LLM_BRIDGE.dir .. "/lua/"
 local json = dofile(dir .. "json.lua")
 local loaded, dll = pcall(dofile, dir .. "native_path.lua")
-local health, project, army, siege, attack, recruit, events, negotiate, route, access, cancel, stance, raise, finance, points, relation, terrain
+local health, project, army, siege, attack, recruit, events, negotiate, route, access, cancel, stance, raise, finance, points, relation, terrain, project_info
 if loaded and type(dll) == "string" and dll:match("^rome2_%x+%.dll$") and package and package.loadlib then
     route = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "trade_route")
     access = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "access_turns")
@@ -28,6 +28,7 @@ if loaded and type(dll) == "string" and dll:match("^rome2_%x+%.dll$") and packag
     army = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "army_order")
     project = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "slot_project")
     health = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "building_health")
+    project_info = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "project_info")
 end
 
 local function building_health(building)
@@ -36,6 +37,9 @@ end
 M.building_health = building_health
 local db = dofile(dir .. "recruitment.lua")
 _G.twase = _G.twase or {}
+local names_ok, names = pcall(dofile, dir .. "names.lua")
+if not names_ok or type(names) ~= "table" then names = {} end
+_G.twase.localise = function(key) return names[key] end
 _G.twase.region_wealth = function(region)
     return region:region_wealth()
 end
@@ -814,7 +818,8 @@ local function siege_action(model, ch, op)
         return true, json.encode({assault_initiated=true, outcome="read the city owner and army next"})
     end
     local result = {has_siege=true, queued_count=queued, completed_count=completed,
-        turns_besieged=turns, pre_battle_state=state, available=json.array()}
+        turns_besieged=turns, pre_battle_state=state, available=json.array(),
+        can_assault = completed > 0 and (state == 0 or state == 12)} -- same rule as siege_order in rome2.cpp
     for key in keys:gmatch("[^,]+") do result.available[#result.available+1] = key end
     if op == "maintain" then
         result.maintained, result.after_state = ch:is_besieging(), state
@@ -857,6 +862,12 @@ function M.probe_slot(model, slot)
     result.is_constructing = data and data:sub(1,1) == "@" or false
     if result.is_constructing then
         result.project_cost = tonumber(data:sub(2))
+        local kind, key, id = (project_info and project_info(slot) or ""):match("^(%d)|([^|]*)|(%x+)$")
+        if kind then
+            result.project_kind = ({ ["2"] = "repair", ["3"] = "dismantle" })[kind] or "construct"
+            result.project_key = key ~= "" and key or nil
+            result.project_ptr = id
+        end
     elseif data then
         local keys = json.array()
         local costs = {}
@@ -907,6 +918,16 @@ local function start_project(model, slot, key, owner)
         return false, "project or treasury mismatch, refresh before retrying"
     end
     return true, "started " .. (key or "repair") .. " project cost=" .. cost
+end
+
+-- Stops the active construction or demolition of an AI city and refunds it.
+function M.cancel_construction(model, slot)
+    local f = slot:region():owning_faction()
+    if not project_info or f:is_human() then return false, "native project query unavailable" end
+    local before = f:treasury()
+    local done = project_info(slot, "cancel")
+    if not done or project_info(slot) then return false, "engine kept the project" end
+    return true, "cancelled " .. done .. " refund=" .. (f:treasury() - before)
 end
 
 function M.dismantle_building(model,slot,owner)
@@ -986,8 +1007,11 @@ end
 
 function M.attack_garrison(model, ch, gar)
     local f, r = ch:faction(), gar:region()
-    if f:is_human() or not ch:has_military_force() or not gar:is_settlement()
-        or not f:at_war_with(r:owning_faction()) then return false, "invalid settlement target" end
+    if f:is_human() or not ch:has_military_force() or not gar:is_settlement() then
+        return false, "invalid settlement target"
+    end
+    if r:owning_faction():name() == f:name() then return false, "target already belongs to this faction: " .. r:name() end
+    if not f:at_war_with(r:owning_faction()) then return false, "not at war with the owner of " .. r:name() end
     if not attack or not attack(model, ch, gar) then return false, "engine refused garrison attack" end
     return true, "garrison attack accepted, verify siege or ownership on next read"
 end

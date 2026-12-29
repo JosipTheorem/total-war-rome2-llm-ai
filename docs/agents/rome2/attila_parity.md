@@ -22,8 +22,22 @@ Allowed statuses: `works live`, `offline only`, `missing`, `older version`, `stu
 | 5 built-in personalities | *Legend of Total War*, *Cunning Trickster*, *Iron Bastion*, *Grand Diplomat*, *Relentless Warlord* | `ai_agent/faction_ai/prompts/archetype_*.txt` | works live | Used live in Test 1 (`relentless_warlord`, `grand_diplomat`, `iron_bastion`) and Packaged v0.2.0 `style="mixed"` across all 4 campaigns (2026-12-28) | None |
 | Simple mode & rival picker | Simple/Advanced UI switch, Simple Play view, "I choose..." rival picker window, `simple_start`, `refresh_all`, `get_rival_choices`, `set_simple_options`, `set_ui_mode` | `campaign_data/launcher/simple_mode.py`, `web_app.py`, `app.py`, `web/{index.html,app.js,styles.css}` | works live | Ported with ROME II look (`look.py`, `styles.css`, `Rome2.exe` detection), verified via `test_web_launcher.py` (96 tests) and Packaged v0.2.0 `simple-mode` profile runs (2026-12-28) | None |
 | Automatic rivals (`auto_rivals`) & campaign slots | Plays biggest nearby factions by default, replaces eliminated rivals automatically, stores per-campaign roster in `campaign_slots.json` | `campaign_data/launcher/{profiles,campaign_slots,worker}.py`, `watch_turns.py` | works live | Packaged v0.2.0 selected 3 biggest nearby rivals automatically on all 4 campaigns: Grand Campaign (`rom_massilia`, `rom_vivisci`, `rom_aedui`), Gaul (`gaul_helvetii`, `gaul_aedui`, `gaul_allobroges`), Augustus (`emp_antony`, `emp_lepidus`, `emp_pompey`), DEI (`rom_carthage`, `rom_epirus`, `rom_etruscan`) (2026-12-28) | None |
-| Launcher settings, overlay & uninstaller | `set-allow_vanilla`, `set-lock_native_diplomacy`, `btn-refresh-all`, writer backup confirmation, overlay & uninstaller updates | `campaign_data/launcher/{web_app,app,overlay,uninstall_app,worker}.py`, `web/*` | works live | Preserved ROME II `mods` selector, fresh campaign start, and visual theme; verified via `test_launcher.py`, `test_web_launcher.py` and Packaged v0.2.0 (2026-12-28) | None |
+| Launcher settings, overlay & uninstaller | `set-allow_vanilla`, `set-lock_native_diplomacy`, `btn-refresh-all`, overlay & uninstaller updates | `campaign_data/launcher/{web_app,app,overlay,uninstall_app,worker}.py`, `web/*` | works live | Preserved ROME II `mods` selector, fresh campaign start, and visual theme; verified via `test_launcher.py`, `test_web_launcher.py` and Packaged v0.2.0 (2026-12-28) | None |
 | Release packager (`build_release.py`) | Builds standalone `.exe` and release zip with all new modules & assets | `build_release.py`, `BUILD_COMMANDS.txt` | works live | Built `release\ROME_II_LLM_AI_v0.2.0.zip` (29.13 MB) and verified `dist\ROME II LLM AI\ROME II LLM AI.exe` live across 4 campaigns (2026-12-28) | None |
-| Player guides | Up-to-date Getting Started, User Guide, FAQ, How It Works | `docs/humans/*` | works live | Updated for v0.2.0 (Simple mode, 5 personalities, automatic rivals, Player2, usage-limit fallback, faster end turns) (2026-12-28) | None |
+| Player guides | Up-to-date Getting Started, User Guide, FAQ, How It Works, README | `docs/humans/*`, `README.md` | works live | README and How It Works were ported only on 2026-12-29 (v0.2.0 still shipped the old ones) | None |
 | Hordes / migration | Horde encampment, horde-to-settled recruitment, horde scoring | `state_writer/scripting.lua`, `briefing.py`, `planner.py` | not applicable (ROME II has no horde faction mechanic; `is_horde` is always `false`) | Polyfilled to `false` in `attila_compat.lua` | None |
 | Pope conclave UI (`pope_conclave_holder`) | MK 1212 AD medieval Papacy election popup | `state_writer/scripting.lua` | not applicable (MK 1212 AD mod-specific UI not in ROME II) | N/A | None |
+
+## Gaps found by the 2026-12-29 audit
+
+"works live" above means the feature ran. These parts of ATTILA are still missing or weaker here:
+
+| Gap | ATTILA | ROME II | Why it is not a simple copy |
+|---|---|---|---|
+| Fleets: recruit, disband, merge, transfer | native helper | land armies only | needs the naval functions of ROME II's engine |
+| Mercenaries | `twase.levy_pool` | none | the mercenary pool has not been located in ROME II |
+| Assault with artillery or an existing breach | engine's own check | needs completed equipment | the matching engine check has not been located |
+| Siege equipment names and timers | full lists | counts only | list layout in memory is unknown |
+| Building upkeep, chain and level | engine tables | `db_buildings` is empty | must be read from the packs instead |
+| Wall detection | building keys | level-1 province capitals and Roman `city` count as unwalled | different keys, needs the pack tables |
+| Battles vs you | selectable | menu disabled | needs a live check |

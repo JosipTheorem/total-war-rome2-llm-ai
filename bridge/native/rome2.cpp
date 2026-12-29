@@ -209,6 +209,57 @@ extern "C" __declspec(dllexport) int slot_project(void* L) {
 
 
 namespace {
+// The active project of a slot. Kinds from the project's own virtual at +8:
+// 0 new building, 1 building over an existing one, 2 repair, 3 dismantle.
+uintptr_t active_project(uintptr_t base, uintptr_t slot, uintptr_t* site_out, int* kind) {
+    auto site = slot ? read<uintptr_t>(slot + 0x1dc) : 0;
+    if (!site || read<uintptr_t>(site + 4) != slot) return 0;
+    auto project = read<uintptr_t>(site + 12);
+    if (!project || read<uintptr_t>(project + 4) != site) return 0;
+    auto vt = read<uintptr_t>(project) - base;
+    if (vt == 0x1810b00) *kind = 0;
+    else if (vt == 0x1810a64) *kind = 1;
+    else if (vt == 0x1810a98) *kind = 2;
+    else if (vt == 0x1810acc) *kind = 3;
+    else return 0;
+    *site_out = site;
+    return project;
+}
+}
+
+// project_info(slot [, "cancel"]) -> "kind|ordered building key|project id".
+// Cancel is the call that dismantling makes on a busy site (8C8830): it refunds the price.
+extern "C" __declspec(dllexport) int project_info(void* L) {
+    static const uintptr_t base = engine();
+    if (!base) return 0;
+    __try {
+        uintptr_t site = 0;
+        int kind = 0;
+        auto slot = object(base, L, 1, "SLOT_SCRIPT_INTERFACE");
+        auto project = active_project(base, slot, &site, &kind);
+        if (!project) return 0;
+        char key[128] = {};
+        if (kind <= 1) {
+            auto record = read<uintptr_t>(project + 0x1c);
+            auto len = record ? read<unsigned>(record + 4) : 0;
+            auto text = record ? read<const char*>(record + 12) : nullptr;
+            if (!text || !len || len >= sizeof(key) || strnlen(text, len + 1) != len) return 0;
+            memcpy(key, text, len);
+        }
+        if (reinterpret_cast<int(__cdecl*)(void*)>(base + 0xf4ad20)(L) == 2) {
+            auto op = reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base + 0xf4b9d0)(L, 2, nullptr);
+            if (!op || strcmp(op, "cancel") || kind == 2) return 0;
+            reinterpret_cast<void(__thiscall*)(uintptr_t,int)>(base + 0x8c8640)(site, 1);
+            if (read<uintptr_t>(site + 12)) return 0;
+        }
+        char out[192];
+        snprintf(out, sizeof(out), "%d|%s|%08x", kind, key, unsigned(project));
+        reinterpret_cast<void(__cdecl*)(void*,const char*)>(base + 0xf4b2f0)(L, out);
+        return 1;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+
+namespace {
 struct Units { unsigned capacity, count; uintptr_t* data; };
 struct ExchangeList { uintptr_t vtable; Units items; };
 

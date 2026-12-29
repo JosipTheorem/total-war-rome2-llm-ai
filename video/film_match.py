@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -33,9 +34,11 @@ sys.path.insert(0, str(REPO_ROOT / "video"))
 import app_paths  # noqa: E402
 import obs_auto_film as obs_mod  # noqa: E402
 import write as sw  # noqa: E402
+from ai_agent import usage_limits  # noqa: E402
 from ai_agent.faction_ai import config, run_turn as rt_mod, watch_turns as wt  # noqa: E402
 from bridge import client as bridge_client, install as bridge_install, ui_actions  # noqa: E402
 from game_controler import launch_rome2, rome2_paths  # noqa: E402
+from game_controler.end_turn.end_turn import _find_attila_hwnd as _find_game_window  # noqa: E402
 
 OBS_EXE = Path(r"C:\Program Files\obs-studio\bin\64bit\obs64.exe")
 OUT_DIR = REPO_ROOT / "video" / "rome_vs_carthage"
@@ -448,6 +451,8 @@ def _clear_observer_popups(log: list[dict[str, Any]], turn: int) -> list[str]:
     """Dismiss any human observer popups via llm_bridge (never touching state_writer/command.json)."""
     handled: list[str] = []
     for _ in range(4):
+        if not rome2_paths.is_rome2_running():  # every request below would wait for its full timeout
+            raise RuntimeError("ROME II is no longer running")
         did = False
         try:
             seen = ui_actions.dismiss_info_events(limit=6)
@@ -521,22 +526,50 @@ def _clear_observer_popups(log: list[dict[str, Any]], turn: int) -> list[str]:
     return handled
 
 
+# Opened by a click on the map or by the resting cursor. They have no close button, so they are only hidden;
+# the observer is scripted and does not need them.
+HIDE_FOR_PICTURE = ("settlement_panel", "units_panel", "Tooltip", "layout/info_panel_holder")
+
+
+def _hide_selection_panels() -> None:
+    for panel in HIDE_FOR_PICTURE:
+        try:
+            if (ui_actions.dump(panel) or {}).get("visible"):
+                bridge_client.request("ui_call", f"path={panel};method=SetVisible;a1=false")
+        except Exception as exc:
+            print(f"[capture] could not hide {panel}: {exc}", flush=True)
+
+
+def _screen_blockers() -> list[str]:
+    """Windows and lists that would cover the picture."""
+    tree = ui_actions.dump("", 1, 80) or {}
+    covers = {"events", "diplomacy_dropdown", *ui_actions.BLOCKING_PANELS}
+    kids = tree.get("kids") or []
+    return [k["id"] for k in (kids.values() if isinstance(kids, dict) else kids)
+            if k.get("visible") and k.get("id") in covers and ui_actions.panel_open(k["id"])]
+
+
+def _clear_screen(log: list[dict[str, Any]], turn: int) -> list[str]:
+    """Close everything that covers the picture. Returns what could not be closed."""
+    blockers: list[str] = []
+    for _ in range(3):
+        _clear_observer_popups(log, turn)
+        try:
+            ui_actions.close_blocking_panels()
+            blockers = _screen_blockers()
+        except Exception as exc:
+            blockers = [f"unknown: {exc}"]
+        if not blockers:
+            _hide_selection_panels()
+            return []
+        time.sleep(0.8)
+    print(f"WARNING: T{turn} the picture is covered by {blockers}", flush=True)
+    return blockers
+
+
 def _find_rome2_hwnd() -> int:
-    user32 = ctypes.windll.user32
-    found: list[int] = []
-
-    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-    def enum_cb(hwnd, _lparam):
-        if user32.IsWindowVisible(hwnd):
-            buf = ctypes.create_unicode_buffer(256)
-            user32.GetWindowTextW(hwnd, buf, 256)
-            title = buf.value.lower()
-            if "rome" in title and "llm" not in title and "obs" not in title:
-                found.append(int(hwnd))
-        return True
-
-    user32.EnumWindows(enum_cb, 0)
-    return found[0] if found else 0
+    """The window of Rome2.exe itself. A title search also matches "Google Chrome"."""
+    return int(_find_game_window() or 0)
 
 
 def _post_escape() -> bool:
@@ -592,7 +625,7 @@ def _capture_strategic_map(
     frames_dir: Path,
     log: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    popups = _clear_observer_popups(log, turn)
+    popups = [f"covered:{b}" for b in _clear_screen(log, turn)]
     _send_immediate(
         [
             {"type": "reveal_shroud", "show_shroud": False},
@@ -666,6 +699,13 @@ def _capture_strategic_map(
     }
 
 
+def _stop_recording(obs: obs_mod.OBSWebSocketClient) -> str | None:
+    """Stop OBS if it records. A forgotten recording fills about 100 GB per hour."""
+    if not obs.call("GetRecordStatus").get("outputActive"):
+        return None
+    return obs.call("StopRecord").get("outputPath")
+
+
 def _record_pan(
     obs: obs_mod.OBSWebSocketClient,
     turn: int,
@@ -683,6 +723,7 @@ def _record_pan(
     tag = f"{turn:03d}_{name}" if name else f"{turn:03d}"
 
     _close_map()
+    _clear_screen(log, turn)
     _send_immediate(
         [
             {"type": "reveal_shroud", "show_shroud": False},
@@ -692,15 +733,19 @@ def _record_pan(
         log,
     )
     time.sleep(1.5)
+    _stop_recording(obs)
     obs.call("StartRecord")
-    time.sleep(0.5)
-    _send_immediate(
-        [{"type": "set_camera", "region_waypoints": waypoints, "duration": dur, **cam}],
-        f"pan_{tag}",
-        log,
-    )
-    time.sleep(dur + 1.5)
-    rec_path = obs.call("StopRecord").get("outputPath")
+    rec_path = None
+    try:
+        time.sleep(0.5)
+        _send_immediate(
+            [{"type": "set_camera", "region_waypoints": waypoints, "duration": dur, **cam}],
+            f"pan_{tag}",
+            log,
+        )
+        time.sleep(dur + 1.5)
+    finally:
+        rec_path = _stop_recording(obs)
     time.sleep(1.5)
     if not (rec_path and Path(rec_path).exists()):
         print(f"WARNING: OBS recording path missing: {rec_path!r}", flush=True)
@@ -764,28 +809,43 @@ def _run_filter_diag(obs: obs_mod.OBSWebSocketClient, log: list[dict[str, Any]])
     return {"capture": cap, "pan": str(pan) if pan else None}
 
 
+def _turn_status() -> tuple[int, bool] | None:
+    """(turn number, is it the observer's turn), or None while the scripts do not answer."""
+    try:
+        resp = bridge_client.request("state", timeout_s=15.0)
+        d = resp.get("data") or resp
+        turn = int(d.get("turn_number") or d.get("turn") or 0)
+        return (turn, bool(d.get("is_player_turn"))) if turn else None
+    except Exception:
+        return None
+
+
 def _end_observer_turn(start_turn: int, log: list[dict[str, Any]], timeout_s: float = 900.0) -> dict[str, Any]:
-    """End the human observer's turn via llm_bridge, clearing popups and surviving movies via keep_waiting."""
-    _clear_observer_popups(log, start_turn)
-    bridge_client.request("cmd", "name=end_turn")
+    """End the observer's turn. Clicks only in the observer's own turn and again when a click did nothing."""
     started = time.monotonic()
     deadline = started + timeout_s
+    clicks, next_click = 0, 0.0
     while time.monotonic() < deadline or (deadline := bridge_client.keep_waiting(deadline, started)) is not None:
-        time.sleep(2.0)
         if not rome2_paths.is_rome2_running():
-            return {"status": "game_exited", "turn": None}
+            return {"status": "game_exited", "turn": None, "clicks": clicks}
         _clear_observer_popups(log, start_turn)
-        try:
-            resp = bridge_client.request("state")
-            d = resp.get("data") or resp
-            turn_now = int(d.get("turn_number") or d.get("turn") or 0)
-            is_player = bool(d.get("is_player_turn"))
-        except Exception:
-            continue
-        if turn_now > start_turn and is_player:
-            _clear_observer_popups(log, turn_now)
-            return {"status": "completed", "turn": turn_now}
-    return {"status": "timeout", "turn": None}
+        now = _turn_status()
+        if now and now[0] > start_turn and now[1]:
+            _clear_observer_popups(log, now[0])
+            return {"status": "completed", "turn": now[0], "clicks": clicks}
+        if now and now == (start_turn, True) and time.monotonic() >= next_click:
+            if clicks >= 5:
+                return {"status": "end_turn_ignored", "turn": None, "clicks": clicks}
+            clicks += 1
+            next_click = time.monotonic() + 20.0
+            try:
+                reply = bridge_client.request("cmd", "name=end_turn")
+                if clicks > 1 or reply.get("ok") is False:
+                    print(f"[end_turn] T{start_turn} try {clicks}: {str(reply)[:200]}", flush=True)
+            except Exception as exc:
+                print(f"[end_turn] T{start_turn} try {clicks} got no answer: {exc!r}", flush=True)
+        time.sleep(2.0)
+    return {"status": "timeout", "turn": None, "clicks": clicks}
 
 
 def _read_control(path: Path) -> dict[str, Any]:
@@ -798,6 +858,26 @@ def _read_control(path: Path) -> dict[str, Any]:
 def _write_status(path: Path, **fields: Any) -> None:
     fields["updated"] = time.strftime("%Y-%m-%d %H:%M:%S")
     path.write_text(json.dumps(fields, indent=2, default=str), encoding="utf-8")
+
+
+def _connect_obs(tries: int = 25) -> tuple[obs_mod.OBSWebSocketClient, dict[str, Any]]:
+    cfg = obs_mod.load_obs_ws_config()
+    for attempt in range(tries):
+        client = obs_mod.OBSWebSocketClient(
+            host="127.0.0.1", port=int(cfg.get("server_port", 4455)), password=str(cfg.get("server_password", "")),
+        )
+        try:
+            client.connect()
+            return client, client.call("GetVersion")
+        except (OSError, RuntimeError):  # 207: OBS is still starting
+            try:
+                client.close()
+            except Exception:
+                pass
+            if attempt == tries - 1:
+                raise
+            time.sleep(1.0)
+    raise RuntimeError("OBS did not answer")
 
 
 def _probe_agent(settings: config.AISettings) -> tuple[bool, str]:
@@ -836,17 +916,40 @@ def _prune_checkpoints(ckpt_dir: Path, keep_last: int = 3, keep_every: int = 5) 
             f.unlink(missing_ok=True)
 
 
+def _checkpoint_turn(path: Path) -> int:
+    m = re.fullmatch(r"autosave_after_turn_(\d+)", path.stem)
+    return int(m.group(1)) if m else 0
+
+
+def _own_turn(path: Path) -> int:
+    """own_turn_N.save was made during the observer's own turn N (`cmd autosave`): nothing is played again."""
+    m = re.fullmatch(r"own_turn_(\d+)", path.stem)
+    return int(m.group(1)) if m else 0
+
+
+def _rewind_records(out_dir: Path, first_turn: int) -> None:
+    """Put memory back to the start of `first_turn` and drop records of the turns that are played again."""
+    saved = out_dir / "checkpoints" / f"memory_turn_{first_turn:03d}"
+    if saved.is_dir():
+        shutil.rmtree(out_dir / "memory", ignore_errors=True)
+        shutil.copytree(saved, out_dir / "memory")
+        print(f"[resume] faction memory rewound to turn {first_turn}", flush=True)
+    else:
+        print(f"[resume] WARNING: no saved memory for turn {first_turn}; keeping the later one", flush=True)
+    for name in ("turn_reports.jsonl", "turn_logs.jsonl", "turn-audit.jsonl"):
+        path = out_dir / name
+        if not path.is_file():
+            continue
+        lines = path.read_text(encoding="utf-8").splitlines()
+        keep = [ln for ln in lines if ln.strip() and int(json.loads(ln).get("turn") or 0) < first_turn]
+        if len(keep) != len(lines):
+            shutil.copy2(path, path.with_suffix(f".before_resume_{time.strftime('%H%M%S')}.jsonl"))
+            path.write_text("".join(ln + "\n" for ln in keep), encoding="utf-8")
+
+
 def _close_rome2() -> None:
     if not rome2_paths.is_rome2_running():
         return
-    try:
-        bridge_client.request("cmd", "name=quit_to_windows")
-        for _ in range(20):
-            if not rome2_paths.is_rome2_running():
-                return
-            time.sleep(0.5)
-    except Exception:
-        pass
     subprocess.run(["taskkill", "/F", "/IM", "Rome2.exe"], capture_output=True)
     time.sleep(2.0)
 
@@ -860,6 +963,8 @@ def main() -> int:
     parser.add_argument("--block", type=int, default=5, help="Turns per block; pan + review gate after each block.")
     parser.add_argument("--target-turn", type=int, default=0, help="Absolute campaign turn to stop at (overrides --turns).")
     parser.add_argument("--resume-checkpoint", default="", help="Checkpoint .save to load instead of base_save.")
+    parser.add_argument("--review-first", action="store_true",
+                        help="Wait for review before the first turn, e.g. to record pans again after a resume.")
     parser.add_argument("--export-final-save", default="", help="Copy the last checkpoint to save_games under this name.")
     parser.add_argument("--diag-filter", action="store_true", help="Check Strategic Map capture + one pan, then exit (no LLM calls).")
     args = parser.parse_args()
@@ -907,7 +1012,14 @@ def main() -> int:
         if not args.resume_checkpoint:
             return []
         try:
-            return list(json.loads((OUT_DIR / name).read_text(encoding="utf-8")))
+            rows = list(json.loads((OUT_DIR / name).read_text(encoding="utf-8")))
+            # The checkpoint of turn N is the autosave inside the AI round of turn N-1.
+            own = _own_turn(Path(args.resume_checkpoint))
+            if own:  # the map of turn N is captured again after loading
+                return [r for r in rows if int(r["to"]) <= own] if rows and "to" in rows[0] else [
+                    r for r in rows if int(r.get("turn") or 0) < own]
+            last = _checkpoint_turn(Path(args.resume_checkpoint)) - 1
+            return [r for r in rows if last < 0 or int(r.get("to") or r.get("turn") or 0) <= last]
         except (OSError, ValueError):
             return []
 
@@ -923,8 +1035,11 @@ def main() -> int:
     w_thread: threading.Thread | None = None
     launch_out: dict[str, Any] = {}
     resume_temp_save: Path | None = None
+    own_turn = 0
     t_start = time.time()
     run_tag = time.strftime("%Y%m%d_%H%M%S")
+    final_state = "crashed"  # until the run ends in a known way
+    current_turn = 0
 
     def dump_logs() -> None:
         (OUT_DIR / f"watch_events_{run_tag}.json").write_text(json.dumps(events, indent=2, default=str), encoding="utf-8")
@@ -947,30 +1062,10 @@ def main() -> int:
                 cwd=str(OBS_EXE.parent),
             )
 
-        obs_cfg = obs_mod.load_obs_ws_config()
-        obs = obs_mod.OBSWebSocketClient(
-            host="127.0.0.1",
-            port=int(obs_cfg.get("server_port", 4455)),
-            password=str(obs_cfg.get("server_password", "")),
-        )
-        for attempt in range(25):
-            try:
-                obs.connect()
-                break
-            except OSError:
-                if attempt == 24:
-                    raise
-                time.sleep(1.0)
-        for attempt in range(30):
-            try:
-                ver = obs.call("GetVersion")
-                break
-            except RuntimeError as exc:
-                if "207" not in str(exc) or attempt == 29:
-                    raise
-                time.sleep(1.0)
+        obs, ver = _connect_obs()
         print(f"[OBS] Connected: OBS {ver.get('obsVersion')}", flush=True)
 
+        sw.prune_stale_results()
         sw.enable_serialized_writes(True, ack_timeout_s=12.0)
         for stale in ("command.json", "result.json", "diplomacy_request.json", "diplomacy_response.json"):
             (app_paths.state_writer_dir() / stale).unlink(missing_ok=True)
@@ -983,6 +1078,15 @@ def main() -> int:
             resume_temp_save = saves_dir / f"llm_resume_{run_tag}.save"
             shutil.copy2(ckpt_src, resume_temp_save)
             save_to_launch = resume_temp_save.name
+            own_turn = _own_turn(ckpt_src)
+            if own_turn:
+                _rewind_records(OUT_DIR, own_turn)
+            elif _checkpoint_turn(ckpt_src) > 1:
+                _rewind_records(OUT_DIR, _checkpoint_turn(ckpt_src) - 1)
+            # The autosave resumes inside the AI round: hold that round until the watcher is armed.
+            if not own_turn:
+                (app_paths.state_writer_dir() / "hold_on_load.txt").write_text(
+                    "\n".join([str(int(time.time()) + 900), SIDE_A, SIDE_B]), encoding="utf-8")
 
         print(f"Launching ROME II: save={save_to_launch}...", flush=True)
         launch_out = launch_rome2.launch_campaign(game_root, save_to_launch, wait=240.0)
@@ -996,23 +1100,14 @@ def main() -> int:
         print(f"Campaign loaded: turn={start_turn} campaign={init_state.get('campaign_name')} observer={observer}", flush=True)
         (snap_dir / f"turn_{start_turn:03d}.json").write_text(json.dumps(init_state, indent=2, default=str), encoding="utf-8")
 
-        previous_scene = _use_window_capture_scene(obs)
         if args.diag_filter:
+            previous_scene = _use_window_capture_scene(obs)
             res_diag = _run_filter_diag(obs, writer_log)
             (OUT_DIR / "diag_result.json").write_text(json.dumps(res_diag, indent=2), encoding="utf-8")
             return 0 if res_diag["capture"].get("frame_ok") and res_diag.get("pan") else 1
 
         if observer in (SIDE_A, SIDE_B) or not observer:
             raise RuntimeError(f"Unexpected observer faction {observer!r} (must be neither {SIDE_A} nor {SIDE_B}).")
-
-        _enforce_observer_peace(observer, writer_log, init_state)
-        if ISOLATE_SIDES:
-            _enforce_duel(observer, writer_log, init_state)
-        if ALLY_LOCK:
-            _enforce_allies(writer_log, init_state)
-        last_state: dict[str, Any] = init_state
-
-        capture_log.append(_capture_strategic_map(obs, start_turn, frames_dir, writer_log))
 
         first_armed = threading.Event()
 
@@ -1022,6 +1117,10 @@ def main() -> int:
                 first_armed.set()
             if ev.get("event") == "error":
                 print(f"[watch error] {str(ev)[:300]}", flush=True)
+
+        def on_audit(rec: dict[str, Any]) -> None:
+            with (OUT_DIR / "turn-audit.jsonl").open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec, default=str) + "\n")
 
         def on_turn(rep: dict[str, Any]) -> None:
             turn_reports.append(rep)
@@ -1034,7 +1133,7 @@ def main() -> int:
             print(
                 f"[LLM T{rep.get('turn')} {rep.get('faction_key')} ({hs:.1f}s)] "
                 f"valid={len(rep.get('valid_orders') or [])} rejected={len(rep.get('rejected_orders') or [])} "
-                f"err={rep.get('error')!r} :: {(rep.get('thought_summary') or '')[:160]}",
+                f"err={(rep.get('error') or rep.get('model_error'))!r} :: {(rep.get('thought_summary') or '')[:160]}",
                 flush=True,
             )
 
@@ -1057,13 +1156,13 @@ def main() -> int:
                     auto_diplomacy="decline",
                     auto_battle="autoresolve",
                     continue_on_error=True,
-                    native_ai_fallback=True,
                     timeout=240.0,
                     imperial_mode=IMPERIAL_MODE,
                     directed_movement=True,
                     include_faction_lore=False,
                     on_turn_fn=on_turn,
                     on_event_fn=on_event,
+                    on_audit_fn=on_audit,
                     stop_event=watcher_stop,
                 )
             except Exception as exc:
@@ -1076,6 +1175,33 @@ def main() -> int:
         if not first_armed.wait(timeout=120.0):
             print("WARNING: no hold_armed event within 120s; continuing", flush=True)
         time.sleep(2.0)
+
+        if args.resume_checkpoint and own_turn:
+            print(f"[resume] loaded in the observer's own turn {start_turn}", flush=True)
+        elif args.resume_checkpoint:
+            wait_until = time.monotonic() + 900.0
+            while time.monotonic() < wait_until:
+                _clear_observer_popups(writer_log, start_turn)
+                now = _turn_status()
+                # The first ticks still report the observer's turn, so wait for the next turn number.
+                if now and now[1] and now[0] > start_turn:
+                    break
+                time.sleep(2.0)
+            else:
+                raise RuntimeError("The resumed AI round did not finish")
+            init_state = _read_state_snapshot(timeout_s=60.0)
+            start_turn = int(init_state.get("turn") or start_turn)
+            (snap_dir / f"turn_{start_turn:03d}.json").write_text(json.dumps(init_state, indent=2, default=str), encoding="utf-8")
+            print(f"[resume] AI round played with the models, now turn {start_turn}", flush=True)
+        previous_scene = _use_window_capture_scene(obs)
+        _enforce_observer_peace(observer, writer_log, init_state)
+        if ISOLATE_SIDES:
+            _enforce_duel(observer, writer_log, init_state)
+        if ALLY_LOCK:
+            _enforce_allies(writer_log, init_state)
+        last_state: dict[str, Any] = init_state
+
+        capture_log.append(_capture_strategic_map(obs, start_turn, frames_dir, writer_log))
 
         control_path = OUT_DIR / "control.json"
         status_path = OUT_DIR / "status.json"
@@ -1096,6 +1222,8 @@ def main() -> int:
                 ),
                 encoding="utf-8",
             )
+        elif (control := _read_control(control_path)).get("stop"):  # left from the run this one resumes
+            control_path.write_text(json.dumps({**control, "stop": False}, indent=2), encoding="utf-8")
         seen_resume = int(_read_control(control_path).get("resume_seq", 0))
         seen_repan = int(_read_control(control_path).get("repan_seq", 0))
 
@@ -1104,15 +1232,17 @@ def main() -> int:
             _write_status(status_path, state=state, turn=turn, reason=reason, target_turn=target_turn)
             print(f"[GATE] {state} turn={turn} reason={reason!r}", flush=True)
             next_probe = time.time()
-            m_reset = re.search(r"Resets in (?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", reason)
-            if probe is not None and m_reset and any(m_reset.groups()):
-                h, mnt, sec = (int(x or 0) for x in m_reset.groups())
-                wait_s = h * 3600 + mnt * 60 + sec + 120
+            if probe is not None and usage_limits.is_usage_limit(reason):
+                back = usage_limits.reset_time(reason, datetime.now())
+                wait_s = max(0.0, (back - datetime.now()).total_seconds()) + 120 if back else 20 * 60
                 next_probe = time.time() + wait_s
-                print(f"[GATE] quota reset stated; first probe in {wait_s / 60:.0f} min", flush=True)
+                print(f"[GATE] usage limit; first probe in {wait_s / 60:.0f} min", flush=True)
             while True:
                 ctl = _read_control(control_path)
                 if ctl.get("stop"):
+                    return False
+                if not rome2_paths.is_rome2_running():
+                    print("[GATE] ROME II is no longer running; ending the run", flush=True)
                     return False
                 if state == "waiting_review" and int(ctl.get("repan_seq", 0)) > seen_repan:
                     seen_repan = int(ctl.get("repan_seq", 0))
@@ -1152,14 +1282,19 @@ def main() -> int:
         step = 0
         consecutive_error_turns = 0
         stopped = False
+        bad_frames = 0
 
+        if args.review_first and not gate("waiting_review", current_turn, "review before the first turn"):
+            stopped = True
         while current_turn < target_turn and not stopped:
+            if _read_control(control_path).get("stop"):
+                print(f"[CONTROL] stop requested at turn {current_turn}", flush=True)
+                break
             if not w_thread.is_alive():
-                if not gate("paused", current_turn, "watch_turns thread stopped"):
-                    break
-                continue
+                final_state = "watcher_stopped"  # resume from the last checkpoint
+                break
             if not rome2_paths.is_rome2_running():
-                gate("paused", current_turn, "Rome2.exe is not running")
+                final_state = "game_closed"
                 break
             step += 1
             print(f"\n=== End Turn {step} (from turn {current_turn}, target {target_turn}) ===", flush=True)
@@ -1185,7 +1320,10 @@ def main() -> int:
             except Exception as exc:
                 keeper_done.set()
                 print(f"[ERROR] End Turn step failed: {exc!r}", flush=True)
-                if not gate("paused", current_turn, f"end_turn exception: {exc!r}"[:300]):
+                now = _turn_status()
+                if now and now[0] > current_turn:
+                    print(f"[end_turn] the game is already in turn {now[0]}; reading it again", flush=True)
+                elif not gate("paused", current_turn, f"end_turn exception: {exc!r}"[:300]):
                     break
                 continue
 
@@ -1197,6 +1335,7 @@ def main() -> int:
             print(f"End Turn {step}: status={res.get('status')} turn {current_turn}->{new_turn} in {time.time() - t0:.0f}s", flush=True)
             (snap_dir / f"turn_{new_turn:03d}.json").write_text(json.dumps(post, indent=2, default=str), encoding="utf-8")
             autosave = saves_dir / "auto_save.save"
+            shutil.copytree(memory_dir, ckpt_dir / f"memory_turn_{new_turn:03d}", dirs_exist_ok=True)
             if autosave.exists():
                 shutil.copy2(autosave, ckpt_dir / f"autosave_after_turn_{new_turn:03d}.save")
                 _prune_checkpoints(ckpt_dir)
@@ -1237,9 +1376,12 @@ def main() -> int:
                 reps = [r for r in new_reports if r.get("faction_key") == fk]
                 if not reps:
                     bad.append(f"{fk}: no report for T{played_turn}")
-                elif any(r.get("error") for r in reps):
-                    bad.append(f"{fk}: {str(next(r.get('error') for r in reps if r.get('error')))[:400]}")
+                elif any(r.get("error") or r.get("model_error") for r in reps):
+                    bad.append(f"{fk}: {str(next(r.get('error') or r.get('model_error') for r in reps if r.get('error') or r.get('model_error')))[:400]}")
 
+            if not rome2_paths.is_rome2_running():
+                final_state = "game_closed"
+                break
             time.sleep(1.5)
             cap: dict[str, Any] = {}
             for cap_attempt in range(2):
@@ -1249,6 +1391,15 @@ def main() -> int:
                     cap = {"turn": current_turn, "frame_ok": False, "error": repr(exc), "attempt": cap_attempt}
                     print(f"[capture] T{current_turn} attempt {cap_attempt} failed: {exc!r}", flush=True)
                     time.sleep(5.0)
+                    try:
+                        obs.call("GetVersion")
+                    except Exception:
+                        try:
+                            obs, _ver = _connect_obs(tries=5)
+                            _use_window_capture_scene(obs)
+                            print("[OBS] reconnected", flush=True)
+                        except Exception as exc2:
+                            print(f"[OBS] could not reconnect: {exc2!r}", flush=True)
                     continue
                 break
             capture_log.append(cap)
@@ -1264,7 +1415,8 @@ def main() -> int:
             else:
                 consecutive_error_turns = 0
 
-            if not cap.get("frame_ok"):
+            bad_frames = 0 if cap.get("frame_ok") else bad_frames + 1
+            if bad_frames >= 3:
                 if not gate("paused", current_turn, f"strategic map capture failed: {cap}"[:300]):
                     break
 
@@ -1288,7 +1440,8 @@ def main() -> int:
             if ckpts and not dst_save.exists():
                 shutil.copy2(ckpts[-1], dst_save)
                 print(f"Exported final save -> {dst_save}", flush=True)
-        _write_status(status_path, state="finished", turn=current_turn, target_turn=target_turn)
+        if final_state == "crashed":
+            final_state = "finished" if current_turn >= target_turn else "stopped"
         print(f"\n=== MATCH COMPLETE in {time.time() - t_start:.0f}s (turn {current_turn}) ===", flush=True)
         return 0
     finally:
@@ -1296,7 +1449,12 @@ def main() -> int:
         if w_thread is not None and w_thread.is_alive():
             w_thread.join(timeout=30.0)
         dump_logs()
+        _write_status(OUT_DIR / "status.json", state=final_state, turn=current_turn)
         if obs is not None:
+            try:
+                _stop_recording(obs)
+            except Exception:
+                pass
             try:
                 if previous_scene:
                     obs.call("SetCurrentProgramScene", {"sceneName": previous_scene})
@@ -1316,12 +1474,12 @@ def main() -> int:
             sentinel_dir = Path(os.environ.get("APPDATA", "")) / "obs-studio" / ".sentinel"
             if sentinel_dir.exists():
                 shutil.rmtree(sentinel_dir, ignore_errors=True)
-        if resume_temp_save and resume_temp_save.exists():
-            resume_temp_save.unlink(missing_ok=True)
         bdir = launch_out.get("backup")
         if bdir:
             restored = launch_rome2.restore_user_data(Path(bdir))
             print(f"[teardown] Backup restored ({len(restored)} items) & SHA-256 verified.", flush=True)
+        if resume_temp_save:  # after the restore: the backup holds a copy of it
+            resume_temp_save.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

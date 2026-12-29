@@ -138,7 +138,17 @@ def recruit(cqi: int, unit_key: str) -> dict[str, Any]:
 # Modal panels that block end turn, with the button that dismisses them without side effects.
 BLOCKING_PANELS = {
     "unit_exchange": "unit_exchange/hud_center_docker/button_cancel",  # opens when armies meet
+    # the lists on the right side
+    "events_dropdown": "events_dropdown/panel/button_close",
+    "regions_dropdown": "regions_dropdown/panel/button_close",
+    "units_dropdown": "units_dropdown/panel/button_close",
+    "factions_dropdown": "factions_dropdown/panel/button_close",
 }
+
+
+def panel_open(panel: str) -> bool:
+    """The dropdown lists are always visible themselves; only their inner panel opens and closes."""
+    return not panel.endswith("_dropdown") or bool((dump(f"{panel}/panel") or {}).get("visible"))
 
 
 def close_blocking_panels() -> list[str]:
@@ -146,7 +156,7 @@ def close_blocking_panels() -> list[str]:
     top = dump("", 1, 80) or {}
     visible = {k.get("id") for k in _kids(top) if k.get("visible")}
     for panel, button in BLOCKING_PANELS.items():
-        if panel in visible:
+        if panel in visible and panel_open(panel):
             click(button)
             closed.append(panel)
     return closed
@@ -154,6 +164,8 @@ def close_blocking_panels() -> list[str]:
 
 EVENT_CHOICE_IDS = ("assist_button1", "assist_button2", "decline_button",
                     "choice_button_1", "choice_button_2", "choice_button_3", "choice_button_4")
+# A dilemma has one dilemma_button per window; the option name is the window.
+DILEMMA_WINDOW_RE = re.compile(r"^dilemma([1-4])_window$")
 
 
 def read_event() -> dict[str, Any] | None:
@@ -175,7 +187,11 @@ def read_event() -> dict[str, Any] | None:
             titles.append(node["text"])
         if nid == "button_accept" and node.get("state") in ("active", "hover"):
             has_accept = True
-        if nid in EVENT_CHOICE_IDS and node.get("state") in ("active", "hover"):
+        button = None
+        if DILEMMA_WINDOW_RE.match(nid or ""):
+            button = next((b for t in _kids(node) for b in _kids(t) if b.get("id") == "dilemma_button"), None)
+        if (nid in EVENT_CHOICE_IDS and node.get("state") in ("active", "hover")) or (
+                button and button.get("visible") and button.get("state") in ("active", "hover")):
             texts = []
 
             def collect(n: dict[str, Any]) -> None:
@@ -206,12 +222,14 @@ def dismiss_info_events(limit: int = 10) -> list[str]:
 
 
 def choose_event(option: str) -> dict[str, Any]:
-    if option not in EVENT_CHOICE_IDS:
+    dilemma = DILEMMA_WINDOW_RE.match(option)
+    if option not in EVENT_CHOICE_IDS and not dilemma:
         raise UIActionError(f"unknown event option {option}")
     ev = read_event()
     if not ev or option not in {c["option"] for c in ev["choices"]}:
         raise UIActionError(f"option {option} not offered by the open event")
-    click(f"events/{option}")
+    click(f"events/event_dilemma/{option}/dilemma{dilemma[1]}_template/dilemma_button" if dilemma
+          else f"events/{option}")
     after = read_event()
     return {"ok": after is None or after != ev, "chosen": option, "event": ev["titles"]}
 

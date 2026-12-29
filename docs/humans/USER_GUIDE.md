@@ -40,8 +40,8 @@ Hover any **ⓘ** in Settings for a one-line explanation. The defaults are good 
 | **Background planning** | Enabled by default: AI factions draft their turns in the background (starting while you play) and adjust changed fronts in parallel when their turn arrives, cutting End Turn wait times significantly. | ON (`early`) |
 | **Usage-limit fallback** | If an AI provider hits its quota or usage limit, the launcher shows a clear pause notice and ROME II's own AI plays those factions safely until the limit resets. | ON |
 | **Auto-answer simple offers** | Free trade / non-aggression / access offers answered by rules, without calling the AI. | ON |
-| **Game mods** | `vanilla`: only the AI bridge. `launcher`: the mods enabled in the ROME II launcher. Click **Fix / Install Bridge** after a change. | `vanilla` |
-| **Back up the save first** | Up to 5 rolling backups before launching. | ON |
+| **Game mods** | `vanilla`: only the AI bridge. `launcher`: the mods enabled in the ROME II launcher. Click **Fix / Install Bridge** after a change. Simple mode always uses `launcher`. | `vanilla` |
+| **Back up the save first** | Makes an extra copy of the chosen save in the profile folder. The app always backs up the chosen save, the autosave and the quick save before launching, and keeps the last 5 of those. | ON |
 | **Borderless ROME II (for overlay)** | Lets the `F9` overlay appear over the game. | ON |
 | **Memory & chat limits…** | How much each faction remembers (turn history, milestones, lessons, notes, battles) and how much chat goes into prompts. Higher = more tokens. | 10 · 15 · 8 · 8 · 8 · 8 rounds · 2 turns |
 
