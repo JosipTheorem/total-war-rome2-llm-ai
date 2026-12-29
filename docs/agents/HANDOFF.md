@@ -1,15 +1,15 @@
 # Handoff: ATTILA LLM AI -> Total War: ROME II
 
-Paste the block below into a new agent session (working directory `C:\Users\dujme\Desktop\total_war_rome2_ai`).
+Paste the block below into a new agent session (working directory: this repo).
 
 ---
 
 You are continuing the port of the ATTILA LLM AI project to Total War: ROME II.
 
-**Repo:** `C:\Users\dujme\Desktop\total_war_rome2_ai` (GitHub `JosipTheorem/total-war-rome2-llm-ai`, branch
+**Repo:** this folder (GitHub `JosipTheorem/total-war-rome2-llm-ai`, branch
 `main`; commit with short titles only, push, never force-push). **ATTILA reference (read-only):**
-`C:\Users\dujme\Desktop\total_war_smart_ai`. **Game:** ROME II Steam,
-`D:\SteamLibrary\steamapps\common\Total War Rome II`, build 2026-04-02.
+a clone of `JosipTheorem/total-war-attila-llm-ai`. **Game:** ROME II Steam,
+found by `game_controler/rome2_paths.py`, build 2026-04-02.
 
 **The goal (do not get this wrong):** the whole ATTILA project is cloned into this repo. The human plays
 their own faction; LLMs (claude/codex/agy/Ollama) play selected rival AI factions during those factions'
@@ -119,7 +119,7 @@ python bridge/client.py ping | api | state | events   # ROME II-native ops
 python bridge/client.py debug_hooks                   # hook counts; one writer per session
 python state_reader/read.py ; python state_writer/write.py --action-json '{...}' --turn-phase immediate --wait
 python bridge/ui_tool.py dump <path> --depth 3 --visible
-type "D:\SteamLibrary\steamapps\common\Total War Rome II\llm_bridge\attila_log.txt"   # ATTILA Lua output
+type "<ROME II folder>\llm_bridge\attila_log.txt"   # ATTILA Lua output
 ```
 
 Ending the human turn in tests: `python -c "import sys; sys.path.insert(0,'.'); from bridge.client import

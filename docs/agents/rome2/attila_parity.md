@@ -1,6 +1,6 @@
 # ATTILA -> ROME II Parity Audit
 
-Comparison between `C:\Users\dujme\Desktop\total_war_smart_ai` (ATTILA, reference, read-only) and `C:\Users\dujme\Desktop\total_war_rome2_ai` (ROME II, branch `main`), completed and live-verified on 2026-12-28 (release `v0.2.0`).
+Comparison between `total-war-attila-llm-ai` (ATTILA, reference, read-only) and this repo (ROME II, branch `main`), completed and live-verified on 2026-12-28 (release `v0.2.0`).
 
 Allowed statuses: `works live`, `offline only`, `missing`, `older version`, `stub`, `not applicable (reason)`.
 

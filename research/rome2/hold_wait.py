@@ -1,6 +1,7 @@
 """Test harness: auto-handle the human side's popups and wait until an LLM faction is held."""
 import sys, time, json
-sys.path.insert(0, r"C:/Users/dujme/Desktop/total_war_rome2_ai")
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from bridge.client import request
 from bridge import ui_actions
 end_player_turn = "--end-player-turn" in sys.argv

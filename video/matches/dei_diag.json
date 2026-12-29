@@ -6,9 +6,9 @@
   ],
   "base_save": "New - Grand Campaign (Rome)",
   "mods": [
-    "D:\\SteamLibrary\\steamapps\\workshop\\content\\214950\\362473569\\___divide_et_impera_010_part1.pack",
-    "D:\\SteamLibrary\\steamapps\\workshop\\content\\214950\\1405475000\\___divide_et_impera_010_part9.pack",
-    "D:\\SteamLibrary\\steamapps\\workshop\\content\\214950\\1405479496\\___divide_et_impera_010_part10.pack"
+    "workshop/content/214950/362473569/___divide_et_impera_010_part1.pack",
+    "workshop/content/214950/1405475000/___divide_et_impera_010_part9.pack",
+    "workshop/content/214950/1405479496/___divide_et_impera_010_part10.pack"
   ],
   "prompt_file": "ai_agent/faction_ai/prompts/archetype_legend_of_total_war.txt",
   "center_region": "emp_latium_roma",

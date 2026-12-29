@@ -20,7 +20,7 @@ Read first: `AGENTS.md`, `docs/agents/architecture.md`, `docs/agents/HOW_TO_RUN_
 ## Repository and commits
 
 - The Rome II work lives in its own repo: https://github.com/JosipTheorem/total-war-rome2-llm-ai
-- Clone it to `C:\Users\dujme\Desktop\total_war_rome2_ai` (if the folder already exists, check it first instead of re-cloning) and work there. Treat `C:\Users\dujme\Desktop\total_war_smart_ai` as the read-only ATTILA reference to copy and adapt from.
+- Clone it to a `total_war_rome2_ai` folder (if the folder already exists, check it first instead of re-cloning) and work there. Treat the ATTILA repo as the read-only ATTILA reference to copy and adapt from.
 - Commit as you go, after each working step. Commit messages: a short title only (a few words, e.g. `add rome2 launcher`), **no description/body**. Do not add long titles.
 - The repo is private. Pushing is allowed: push to the repo's default branch after commits. Never force-push. Do not commit secrets, saves, extracted game files (packs, dumped scripts) or anything large from the Rome II install; keep those out via `.gitignore`.
 
@@ -30,8 +30,8 @@ Hard rule for this port: **do not modify or break the ATTILA path.** Add Rome II
 
 ## 0. What is already known (inspected 2026-12-20, nothing launched yet)
 
-Rome II install: `D:\SteamLibrary\steamapps\common\Total War Rome II`
-ATTILA install (for comparison): `D:\SteamLibrary\steamapps\common\Total War Attila`
+Rome II install: `<Steam library>\steamapps\common\Total War Rome II`
+ATTILA install (for comparison): `<Steam library>\steamapps\common\Total War Attila`
 
 Verified by reading the files:
 

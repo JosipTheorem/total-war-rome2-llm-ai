@@ -1,4 +1,4 @@
-Work in C:\Users\dujme\Desktop\total_war_smart_ai on feature/llm-plays-battles. Nothing of the LLM battle loop is committed yet; preserve all uncommitted changes and do not commit unless asked.
+Work in the ATTILA repo on feature/llm-plays-battles. Nothing of the LLM battle loop is committed yet; preserve all uncommitted changes and do not commit unless asked.
 
 Read AGENTS.md, TODO_battles.txt, docs/agents/battle_llm_loop.md, docs/agents/HOW_TO_RUN_BATTLE_LIVE_TESTS.md (Step 3d) and the 19-20 Dec entries of docs/agents/experiment-log.md.
 

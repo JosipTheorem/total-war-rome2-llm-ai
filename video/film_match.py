@@ -1003,7 +1003,7 @@ def main() -> int:
     elif MODS_SPEC == "launcher":
         mod_packs = bridge_mods.launcher_packs()
     elif isinstance(MODS_SPEC, list):
-        mod_packs = [Path(p) for p in MODS_SPEC]
+        mod_packs = [game_root.parents[1] / p for p in MODS_SPEC]  # relative to steamapps, or absolute
     else:
         mod_packs = [Path(str(MODS_SPEC))]
     bridge_install.install(game_root, packs=mod_packs)

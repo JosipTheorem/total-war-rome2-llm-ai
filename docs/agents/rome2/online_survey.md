@@ -5,7 +5,7 @@ page, not tested; **unverified** = claim not tested on this install. Nothing her
 
 ## Local findings (verified-local)
 
-Rome II root: `D:\SteamLibrary\steamapps\common\Total War Rome II`.
+Rome II root: `<Steam library>\steamapps\common\Total War Rome II`.
 
 - Packs are `PFH4` with unencrypted indexes. `data.pack` type `0x1`, `data_rome2.pack` type `0x2`,
   `boot.pack` type `0x40` (timestamped file entries). Read with `tools/rome2_pack.py` (stdlib).

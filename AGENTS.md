@@ -9,8 +9,8 @@
   `docs/agents/rome2/capability_matrix.md`, `docs/agents/experiment-log.md`. ATTILA's own docs are in
   `docs/agents/attila/` and `docs/agents/*.md` (HOW_TO_RUN_LIVE_TESTS, architecture).
 - Target: ROME II Emperor Edition, Steam build (empire.retail.dll PE timestamp 2026-04-02 07:52 UTC),
-  install `D:\SteamLibrary\steamapps\common\Total War Rome II`.
-- Reference (read-only): `C:\Users\dujme\Desktop\total_war_smart_ai` (ATTILA). Never modify it from here.
+  install found by `game_controler/rome2_paths.py`.
+- Reference (read-only): the ATTILA repo `total-war-attila-llm-ai`. Never modify it from here.
 - Runtime code: Python 3.11+ stdlib + Tkinter only.
 - Separate documented API, offline tests and real in-game tests. Never invent telemetry, faction keys, offsets
   or passing results. Record every live result in `docs/agents/experiment-log.md`.
