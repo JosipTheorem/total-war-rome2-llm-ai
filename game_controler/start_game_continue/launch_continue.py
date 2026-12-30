@@ -85,31 +85,17 @@ def _steam_library_roots() -> list[Path]:
 
 
 def detect_game_root() -> Path:
-    """Locate Total War: ATTILA via ATTILA_GAME_ROOT, Steam registry/VDF, or standard paths."""
-    env_root = os.environ.get("ATTILA_GAME_ROOT", "").strip().strip('"')
-    if env_root:
-        return Path(env_root)
-    candidates = [lib / "steamapps" / "common" / "Total War Attila" for lib in _steam_library_roots()]
-    candidates.extend((
-        Path(r"C:\GOG Games\Total War ATTILA"),
-        Path(r"D:\GOG Games\Total War ATTILA"),
-    ))
-    for candidate in candidates:
-        if (candidate / "Attila.exe").is_file():
-            return candidate
-    for candidate in candidates:
-        if candidate.is_dir():
-            return candidate
-    return _FALLBACK_GAME_ROOT
+    """Locate Total War: ROME II via ROME2_GAME_ROOT, Steam registry/VDF, or fallback."""
+    from game_controler import rome2_paths
+    return rome2_paths.default_game_root()
 
 
 DEFAULT_GAME_ROOT = detect_game_root()
-EXPECTED_STEAM_APPID = "325610"
+EXPECTED_STEAM_APPID = "214950"
 
 def default_save_dir() -> Path:
-    appdata = os.environ.get("APPDATA")
-    base = Path(appdata) if appdata else Path.home() / "AppData" / "Roaming"
-    return base / "The Creative Assembly" / "Attila" / "save_games"
+    from game_controler import rome2_paths
+    return rome2_paths.save_dir()
 
 
 _ORIG_SUBPROCESS_RUN = subprocess.run
@@ -347,10 +333,12 @@ def inspect_launch_environment(
     allow_empty_mods: bool = False,
     require_save: bool = True,
 ) -> dict[str, Any]:
-    """Read-only inspection of Attila installation, active mods, and target save."""
-    exe_path = game_root / "Attila.exe"
+    """Read-only inspection of ROME II installation, active mods, and target save."""
+    exe_path = game_root / "Rome2.exe"
     appid_path = game_root / "steam_appid.txt"
-    used_mods_path = game_root / "used_mods.txt"
+    used_mods_path = game_root / "llm_bridge_mods.txt"
+    if not used_mods_path.is_file() and (game_root / "used_mods.txt").is_file():
+        used_mods_path = game_root / "used_mods.txt"
 
     appid_text = (
         appid_path.read_text(encoding="utf-8", errors="ignore").strip()
@@ -387,7 +375,8 @@ def inspect_launch_environment(
         "steam_appid": appid_text,
         "steam_appid_ok": appid_text == EXPECTED_STEAM_APPID,
         "steam_running": is_process_running("steam.exe"),
-        "attila_running": is_attila_running(),
+        "attila_running": is_rome2_running(),
+        "rome2_running": is_rome2_running(),
         "twase_present": (game_root / "TWASE" / "TWASE.dll").is_file()
         and (game_root / "winmm.dll").is_file(),
         "state_writer_dll_present": (game_root / "state_writer.dll").is_file(),
@@ -404,15 +393,15 @@ def inspect_launch_environment(
 
 
 def build_launch_command(game_root: Path, save_file: Path) -> list[str]:
-    """Build the CA Launcher-compatible Attila.exe Continue command line."""
-    exe_path = game_root / "Attila.exe"
+    """Build the CA Launcher-compatible Rome2.exe Continue command line."""
+    exe_path = game_root / "Rome2.exe"
     return [
         str(exe_path),
         "game_startup_mode",
         "campaign_load",
         save_file.name,
         ";",
-        "used_mods.txt;",
+        "llm_bridge_mods.txt;",
     ]
 
 
@@ -503,6 +492,7 @@ def wait_for_campaign_ready(
     state_reader_dir: Path = STATE_READER_DIR,
     verify_state_reader: bool = True,
     process: subprocess.Popen[Any] | None = None,
+    is_running_fn: Callable[[], bool] | None = None,
     read_state_fn: Callable[[], dict[str, Any]] | None = None,
     check_cancel: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
@@ -527,7 +517,9 @@ def wait_for_campaign_ready(
             if process is not None:
                 rc = process.poll()
                 if rc is not None:
-                    raise RuntimeError(f"Attila.exe exited unexpectedly with return code {rc}")
+                    raise RuntimeError(f"Rome2.exe exited unexpectedly with return code {rc}")
+            elif is_running_fn is not None and not is_running_fn():
+                raise RuntimeError("Rome2.exe exited unexpectedly while waiting for campaign ready")
             for cand in (per_cmd_path, result_path):
                 try:
                     res = json.loads(cand.read_text(encoding="utf-8"))
@@ -615,7 +607,7 @@ def start_game_continue(
     )
 
     if not env["exe_exists"]:
-        raise FileNotFoundError(f"Attila.exe not found in {game_root}")
+        raise FileNotFoundError(f"Rome2.exe not found in {game_root}")
     if not env["steam_appid_ok"]:
         raise RuntimeError(
             f"steam_appid.txt mismatch or missing (expected {EXPECTED_STEAM_APPID!r}, got {env['steam_appid']!r})"

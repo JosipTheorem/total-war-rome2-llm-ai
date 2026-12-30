@@ -21,7 +21,9 @@ STANCE_LABELS = {
     "MILITARY_FORCE_ACTIVE_STANCE_TYPE_MARCH": "MARCH",
     "MILITARY_FORCE_ACTIVE_STANCE_TYPE_DOUBLE_TIME": "MARCH",  # ROME II's forced march; it can still move (live 29 Dec 2026)
     "MILITARY_FORCE_ACTIVE_STANCE_TYPE_LAND_RAID": "RAIDING",
+    "MILITARY_FORCE_ACTIVE_STANCE_TYPE_SEA_RAID": "RAIDING",
     "MILITARY_FORCE_ACTIVE_STANCE_TYPE_RAIDING": "RAIDING",
+    "MILITARY_FORCE_ACTIVE_STANCE_TYPE_PATROL": "PATROL",
     "MILITARY_FORCE_ACTIVE_STANCE_TYPE_AMBUSH": "AMBUSH",
 }
 
@@ -1074,11 +1076,13 @@ def _attach_recruit_options(
     db_units: dict[str, dict[str, Any]],
     treasury: int,
     levy_keys: set[str] | None = None,
+    faction_key: str = "",
 ) -> None:
     """Attach affordable settled/horde recruit_options to friendly mobile armies."""
     if not recruit_pools_by_cqi:
         return
     lkeys = levy_keys or set()
+    is_rome2 = bool(faction_key) and config.is_rome2_faction(faction_key)
     for army in armies:
         cqi = army.get("cqi")
         if cqi is None or cqi not in recruit_pools_by_cqi:
@@ -1086,7 +1090,7 @@ def _attach_recruit_options(
         if int(army.get("unit_count") or 0) >= int(army.get("max_units") or 20):
             army["recruit_options"] = []
             continue
-        is_horde_army = bool(army.get("is_horde")) or not own_region_keys
+        is_horde_army = False if is_rome2 else (bool(army.get("is_horde")) or not own_region_keys)
         entries = recruit_pools_by_cqi.get(cqi) or []
         if (not is_horde_army and army.get("region_key") not in own_region_keys) or (
             army.get("is_at_sea") and not army.get("in_port")
@@ -1212,7 +1216,7 @@ def _extract_mobile_armies(
         }
         if stance == "MARCH":
             entry["cannot_attack_in_march"] = True
-        elif stance in ("SET_CAMP", "MUSTER", "RAIDING", "AMBUSH") and not ch.get("is_besieging") and not is_at_sea:
+        elif stance in ("SET_CAMP", "MUSTER", "RAIDING", "AMBUSH", "PATROL") and not ch.get("is_besieging") and (not is_at_sea or is_navy):
             entry["can_restore_move_via_default"] = True
             if stance == "MUSTER":  # the game keeps it there until the last recruit arrives (83 of 86 armies, 28 Dec 2026)
                 entry["recruits_in_training"] = True
@@ -2380,6 +2384,7 @@ def build_briefing(
         db_units=db_units,
         treasury=treasury,
         levy_keys=levy_keys,
+        faction_key=faction_key,
     )
 
     faction_secondary_chains: list[str] = []

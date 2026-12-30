@@ -217,8 +217,14 @@ class WebLauncherControllerTests(unittest.TestCase):
 
     def test_faction_roster_add_reorder_edit_and_remove(self) -> None:
         # Unknown gibberish rejected
-        bad = self.ctrl.add_faction("not_a_real_faction_xyz")
+        bad = self.ctrl.add_faction("not a real faction")
         self.assertFalse(bad["ok"])
+
+        # Valid ROME II faction key accepted before live scan
+        r2_add = self.ctrl.add_faction("rom_carthage")
+        self.assertTrue(r2_add["ok"])
+        self.assertEqual(r2_add["added_key"], "rom_carthage")
+        self.ctrl.remove_faction("rom_carthage")
 
         # Add by display name substring ("Huns")
         added = self.ctrl.add_faction("Huns")

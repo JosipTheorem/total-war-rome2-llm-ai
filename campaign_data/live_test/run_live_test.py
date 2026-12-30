@@ -444,7 +444,7 @@ def run(plan: Plan) -> int:
         except BaseException as exc:
             launched = getattr(exc, "launched", {})
             raise
-        ready = lc_mod.wait_for_campaign_ready(timeout_s=240.0)
+        ready = lc_mod.wait_for_campaign_ready(timeout_s=240.0, is_running_fn=rome2_paths.is_rome2_running)
         sr = ready.get("state_reader") or {}
         start_turn = int(sr.get("turn") or 1)
         player = str(sr.get("player_faction") or "")
@@ -614,18 +614,21 @@ def run(plan: Plan) -> int:
         completed = summary["end_turns_completed"]
         return 0 if completed == expected and completed > 0 and not summary["total_errors"] else 1
     finally:
-        watcher_stop.set()
-        if w_thread is not None:
-            w_thread.join(timeout=45.0)
-        _close_game(launched.get("pid"))
-        if launched.get("backup"):
-            restored = launch_rome2.restore_user_data(Path(launched["backup"]))  # checks the hashes itself
-            _log(label, f"Backup restored ({len(restored)} items, sha256_ok=True).")
-        for path in (*own_saves, *([resume_save] if resume_save else [])):
-            path.unlink(missing_ok=True)  # did not exist before this run
-        config.STRATEGIC_THINKING = orig_strategic_thinking
-        sys.stdout, sys.stderr = orig_stdout, orig_stderr
-        log_fh.close()
+        try:
+            watcher_stop.set()
+            if w_thread is not None:
+                w_thread.join(timeout=45.0)
+            _close_game(launched.get("pid"))
+            if launched.get("backup"):
+                restored = launch_rome2.restore_user_data(Path(launched["backup"]))  # checks the hashes itself
+                _log(label, f"Backup restored ({len(restored)} items, sha256_ok=True).")
+        finally:
+            (sw_write.DEFAULT_COMMAND_PATH.parent / "hold_on_load.txt").unlink(missing_ok=True)
+            for path in (*own_saves, *([resume_save] if resume_save else [])):
+                path.unlink(missing_ok=True)  # did not exist before this run
+            config.STRATEGIC_THINKING = orig_strategic_thinking
+            sys.stdout, sys.stderr = orig_stdout, orig_stderr
+            log_fh.close()
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

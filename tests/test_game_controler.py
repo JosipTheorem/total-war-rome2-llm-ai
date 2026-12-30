@@ -29,11 +29,11 @@ def _make_fake_game_env(root: Path) -> tuple[Path, Path]:
     save_dir.mkdir(parents=True)
     workshop_dir.mkdir(parents=True)
 
-    (game_root / "Attila.exe").write_bytes(b"MZ")
+    (game_root / "Rome2.exe").write_bytes(b"MZ")
     (game_root / "winmm.dll").write_bytes(b"TWASE")
     (game_root / "TWASE" / "TWASE.dll").write_bytes(b"TWASE")
     (game_root / "state_writer.dll").write_bytes(b"SW")
-    (game_root / "steam_appid.txt").write_text("325610\n", encoding="utf-8")
+    (game_root / "steam_appid.txt").write_text("214950\n", encoding="utf-8")
     (game_root / "data" / "campaigns" / "main_attila" / "mods" / "state_reader" / "scripting.lua").write_text("-- r", encoding="utf-8")
     (game_root / "data" / "campaigns" / "main_attila" / "mods" / "state_writer" / "scripting.lua").write_text("-- w", encoding="utf-8")
 
@@ -98,12 +98,12 @@ class TestLaunchContinue(unittest.TestCase):
             self.assertEqual(
                 argv,
                 [
-                    str(game_root / "Attila.exe"),
+                    str(game_root / "Rome2.exe"),
                     "game_startup_mode",
                     "campaign_load",
                     "auto_save.save",
                     ";",
-                    "used_mods.txt;",
+                    "llm_bridge_mods.txt;",
                 ],
             )
 
@@ -304,14 +304,15 @@ class TestLaunchContinue(unittest.TestCase):
         self.assertGreater(out["mod_count"], 0)
 
     def test_detect_game_root_prefers_env_and_steam_library_vdf(self) -> None:
+        from game_controler import rome2_paths
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             steam = root / "Steam"
             lib2 = root / "SteamLibrary"
-            attila = lib2 / "steamapps" / "common" / "Total War Attila"
+            rome2 = lib2 / "steamapps" / "common" / "Total War Rome II"
             (steam / "steamapps").mkdir(parents=True)
-            attila.mkdir(parents=True)
-            (attila / "Attila.exe").write_bytes(b"MZ")
+            rome2.mkdir(parents=True)
+            (rome2 / "Rome2.exe").write_bytes(b"MZ")
             vdf_lib2 = str(lib2).replace("\\", "\\\\")
             (steam / "steamapps" / "libraryfolders.vdf").write_text(
                 f'"libraryfolders"\n{{\n\t"0"\n\t{{\n\t\t"path"\t\t"{vdf_lib2}"\n\t}}\n}}\n',
@@ -320,16 +321,16 @@ class TestLaunchContinue(unittest.TestCase):
             fake_winreg = mock.MagicMock()
             fake_winreg.OpenKey.return_value.__enter__.return_value = object()
             fake_winreg.QueryValueEx.return_value = (str(steam), 1)
-            with mock.patch.dict(os.environ, {"ATTILA_GAME_ROOT": ""}, clear=False):
-                with mock.patch.object(lc.os, "name", "nt"), mock.patch.dict(sys.modules, {"winreg": fake_winreg}):
-                    libs = lc._steam_library_roots()
+            with mock.patch.dict(os.environ, {"ROME2_GAME_ROOT": ""}, clear=False):
+                with mock.patch.object(rome2_paths.os, "name", "nt"), mock.patch.dict(sys.modules, {"winreg": fake_winreg}):
+                    libs = rome2_paths.steam_library_roots()
                     self.assertIn(steam, libs)
                     self.assertIn(lib2, libs)
-                    self.assertEqual(lc.detect_game_root(), attila)
-                with mock.patch.object(lc, "_steam_library_roots", return_value=[root / "missing"]):
-                    self.assertEqual(lc.detect_game_root(), lc._FALLBACK_GAME_ROOT)
-            custom_env = str(root / "CustomAttila")
-            with mock.patch.dict(os.environ, {"ATTILA_GAME_ROOT": f'"{custom_env}"'}, clear=False):
+                    self.assertEqual(lc.detect_game_root(), rome2)
+                with mock.patch.object(rome2_paths, "steam_library_roots", return_value=[root / "missing"]):
+                    self.assertEqual(lc.detect_game_root(), Path(r"C:\Program Files (x86)\Steam\steamapps\common\Total War Rome II"))
+            custom_env = str(root / "CustomRome2")
+            with mock.patch.dict(os.environ, {"ROME2_GAME_ROOT": f'"{custom_env}"'}, clear=False):
                 self.assertEqual(lc.detect_game_root(), Path(custom_env))
 
 

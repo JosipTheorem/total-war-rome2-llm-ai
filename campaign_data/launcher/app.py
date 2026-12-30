@@ -2205,7 +2205,7 @@ class Launcher:
             # authoritative: the cached snapshot may come from a different campaign/mod, so before
             # a scan we still accept something shaped like a real faction key.
             strict = self.choices_live_scanned
-            if strict or "_fact_" not in key:
+            if strict or "_" not in key or not profiles._KEY.fullmatch(key):
                 if known_keys and len(self._apply_faction_filter(value)) > 1:
                     msg = f"'{value}' matches several factions — pick one from the list."
                 elif strict:

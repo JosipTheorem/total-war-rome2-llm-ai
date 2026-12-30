@@ -113,14 +113,19 @@ function CM:rome2_settlement_address(region)
 end
 
 function CM:join_garrison(who, address)
-    local region = address:match("^settlement:([%w_]+)$")
-    if region then address = self:rome2_settlement_address(region) end
+    if type(address) ~= "string" then return false end
+    local bare_region = address:match("^settlement:([%w_]+)$")
+    local region = bare_region or address:match("^settlement:([%w_]+):")
+    if bare_region then address = self:rome2_settlement_address(bare_region) end
     if not address then return false end
     local model = B.game_interface:model()
     local id = tonumber(tostring(who):match("character_cqi:(%d+)"))
     local ch = id and model:character_for_command_queue_index(id)
     if ch and ch:has_military_force() and ch:military_force():is_navy() then
-        local native, home = rawget(_G, "STATE_WRITER_NATIVE_MOCK"), model:world():region_manager():region_by_key(region)
+        if not region then return false end
+        local native = rawget(_G, "STATE_WRITER_NATIVE_MOCK")
+        local home = model:world():region_manager():region_by_key(region)
+        if not home or (home.is_null_interface and home:is_null_interface()) then return false end
         return native ~= nil and native.enter_port ~= nil and native.enter_port(model, ch, home:garrison_residence()) ~= nil
     end
     return B.game_interface:join_garrison(who, address)

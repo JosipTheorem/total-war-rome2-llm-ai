@@ -31,6 +31,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -473,7 +474,7 @@ class AgySession:
         self._used_game_agent: bool | None = None
         self._proc: subprocess.Popen[str] | None = None
         self._lines: queue.Queue[str | None] = queue.Queue()
-        self._stderr_chunks: list[str] = []
+        self._stderr_chunks: deque[str] = deque(maxlen=200)
         self._reader_thread: threading.Thread | None = None
         self._stderr_thread: threading.Thread | None = None
         self._turns_completed: int = 0

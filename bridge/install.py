@@ -26,10 +26,13 @@ import shutil
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT))
+_SOURCE_ROOT = Path(__file__).resolve().parents[1]
+if str(_SOURCE_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SOURCE_ROOT))
 
 import app_paths
+
+REPO_ROOT = app_paths.bundle_root()
 from bridge import mods  # noqa: E402
 from bridge.names import names, names_lua  # noqa: E402
 from bridge.recruitment import recruitment_lua, recruitment_incidents  # noqa: E402
@@ -165,7 +168,8 @@ def install_live_lua(game_root: Path) -> list[str]:
     target = game_root / IPC_DIR_NAME / "lua"
     target.mkdir(parents=True, exist_ok=True)
     copied = []
-    for path, data in native_files(game_root).items():
+    expected_native = native_files(game_root)
+    for path, data in expected_native.items():
         if path.resolve() != game_root.resolve() / path.relative_to(game_root):
             raise RuntimeError("Redirected native bridge file")
         if path.exists() and path.read_bytes() == data:
@@ -174,6 +178,14 @@ def install_live_lua(game_root: Path) -> list[str]:
             raise RuntimeError("Unexpected native bridge DLL contents")
         path.write_bytes(data)
         copied.append(path.name)
+    if not is_rome2_running():
+        keep_dlls = {p.name for p in expected_native if p.suffix == ".dll"}
+        for stale in (game_root / IPC_DIR_NAME).glob("rome2_*.dll"):
+            if stale.name not in keep_dlls:
+                try:
+                    stale.unlink()
+                except OSError:
+                    pass
     for src in sorted(LIVE_LUA_SOURCE_DIR.glob("*.lua")):
         (target / src.name).write_bytes(src.read_bytes())
         copied.append(src.name)
@@ -195,6 +207,7 @@ def install_live_lua(game_root: Path) -> list[str]:
     copied.append("recruitment.lua (generated)")
     (target / "names.lua").write_text(names_lua(names(packs, game_root)), encoding="utf-8")
     copied.append("names.lua (generated)")
+    (target / "mods_stamp.txt").write_text(str(mods.selection_stamp()), encoding="utf-8")
     copied += [f"skipped unreadable mod table {path}" for path in sorted(packs.unreadable)]
     return copied
 
@@ -210,7 +223,12 @@ def runtime_config() -> str:
 
 
 def live_lua_up_to_date(game_root: Path) -> bool:
+    if not mods.selection_unchanged():
+        return False
     target = game_root / IPC_DIR_NAME / "lua"
+    stamp_file = target / "mods_stamp.txt"
+    if not stamp_file.is_file() or stamp_file.read_text(encoding="utf-8", errors="replace").strip() != str(mods.selection_stamp()):
+        return False
     for path, data in native_files(game_root).items():
         if not path.is_file() or path.read_bytes() != data:
             return False
@@ -218,8 +236,9 @@ def live_lua_up_to_date(game_root: Path) -> bool:
     if not config.is_file() or config.read_text(encoding="utf-8") != runtime_config():
         return False
     for role in ("reader", "writer"):
+        src_lua = REPO_ROOT / f"state_{role}" / "scripting.lua"
         copied = target / "attila" / f"state_{role}.lua"
-        if not copied.is_file() or copied.read_bytes() != (REPO_ROOT / f"state_{role}" / "scripting.lua").read_bytes():
+        if not src_lua.is_file() or not copied.is_file() or copied.read_bytes() != src_lua.read_bytes():
             return False
     if not all((target / name).is_file() for name in ("settlement_keys.lua", "recruitment.lua", "names.lua")):
         return False

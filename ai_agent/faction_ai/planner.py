@@ -646,7 +646,8 @@ def _order_schema_text(
         )
         recruitment_and_siege = (
             f"- Recruit listed local units in a friendly province, up to `recruit_slots` free places per province per turn. Units with `stock` are mercenaries: they join at once, abroad too, and need no muster or place. {one_order} "
-            "Use the listed prices. Keep the army stationary while recruiting; `MARCH` is incompatible.\n"
+            "Use the listed prices. Keep the army stationary while recruiting local units; `MARCH` is incompatible.\n"
+            "- Empire food (`our_faction.food`) is empire-wide: negative food causes attrition and unrest everywhere; avoid building upgrades that drop `food` below 0.\n"
             "- Sieges & besieged cities. `attack_settlement` assaults an unwalled city directly. At a defended walled city, "
             "an army with artillery assaults at once. Without it, the order starts an encirclement. "
             "Ladders are ready from the start, so another `attack_settlement` on the besieged city storms it. Use `SIEGE_VIABLE` (`>= 0.72x`) or `rally=` (`>= 1.05x`) to assess staging for a siege. "
@@ -1828,6 +1829,7 @@ def build_diplomacy_response_prompt(
             "treasury",
             "net_income",
             "losing_money",
+            "food",
             "power_rank",
             "at_war_with",
             "allied_with",
@@ -1930,6 +1932,7 @@ def build_diplomacy_response_messages(
             "treasury",
             "net_income",
             "losing_money",
+            "food",
             "power_rank",
             "at_war_with",
             "allied_with",
@@ -2116,6 +2119,7 @@ def compact_chat_briefing(briefing: dict[str, Any]) -> dict[str, Any]:
             "net_income",
             "upkeep_pressure",
             "losing_money",
+            "food",
             "power_rank",
             "at_war_with",
             "allied_with",
@@ -2769,6 +2773,7 @@ def build_strategic_summary(
         "total_army_upkeep",
         "upkeep_pressure",
         "losing_money",
+        "food",
         "has_food_shortage",
         "trade_value",
         "power_rank",

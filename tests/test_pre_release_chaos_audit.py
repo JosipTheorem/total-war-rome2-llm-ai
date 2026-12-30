@@ -48,7 +48,6 @@ from campaign_data.launcher import web_app  # noqa: E402
 from campaign_data.launcher import worker as launcher_worker  # noqa: E402
 from campaign_data.live_test import run_live_test  # noqa: E402
 from game_controler.start_game_continue import launch_continue  # noqa: E402
-from state_writer import install as sw_install  # noqa: E402
 from state_writer import write as sw_write  # noqa: E402
 
 
@@ -87,26 +86,6 @@ class CriticalPackagingAndSafetyChaosTests(unittest.TestCase):
             )
             self.assertEqual(res.get("removed_appdata"), str(appdata))
             self.assertFalse(appdata.exists())
-
-    def test_non_ascii_data_root_renders_ansi_safe_lua_ipc_path(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            # Simulates C:\Users\Ján Novák\AppData\Local\ATTILA LLM AI (non-ASCII user path)
-            non_ascii_root = Path(td) / "Ján_Novák_太郎" / "ATTILA LLM AI"
-            (non_ascii_root / "state_writer").mkdir(parents=True)
-            rendered = sw_install.render_lua_source(
-                ROOT / "state_writer" / "scripting.lua",
-                "lua_mod",
-                repo_root=non_ascii_root,
-            )
-            m = re.search(r'^local DEFAULT_BASE_DIR = ("[^"]*")', rendered, re.MULTILINE)
-            self.assertIsNotNone(m)
-            embedded_path = json.loads(m.group(1))
-            # Lua 5.1 io.open on 32-bit Windows uses ANSI codepage (not UTF-8).
-            # An embedded UTF-8 non-ASCII string cannot be opened by Attila's Lua runtime unless ASCII/8.3-safe.
-            self.assertTrue(
-                embedded_path.isascii(),
-                f"render_lua_source embedded raw UTF-8 non-ASCII path that breaks 32-bit Lua 5.1 io.open: {embedded_path!r}",
-            )
 
 
 class CriticalOverlayAndLauncherChaosTests(unittest.TestCase):
@@ -546,18 +525,6 @@ class HighPriorityChaosTests(unittest.TestCase):
             "reconcile_delayed_attacks ignored Turn 5 battle event when reconciling on Turn 6",
         )
 
-    def test_twase_enable_auto_load_no_duplicate_scripting_table(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            cfg_path = Path(td) / "config.ini"
-            cfg_path.write_text("[scripting]\nenable_logging = true\n", encoding="utf-8")
-            sw_install._enable_twase_auto_load(cfg_path)
-            result = cfg_path.read_text(encoding="utf-8")
-            self.assertEqual(
-                len(re.findall(r"(?im)^\[scripting\]\s*$", result)),
-                1,
-                f"_enable_twase_auto_load wrote duplicate [scripting] TOML table:\n{result}",
-            )
-
     def test_parse_used_mods_handles_relative_dir_and_utf16(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             game_root = Path(td) / "Total War Attila"
@@ -677,11 +644,15 @@ class MediumPriorityChaosTests(unittest.TestCase):
             self.assertEqual(wre["armies_count"], 2)
             self.assertEqual(wre["total_units"], 22)
 
-    def test_bridge_checks_includes_twase_and_auto_load(self) -> None:
+    def test_bridge_checks_includes_rome2_bridge_and_mods(self) -> None:
         self.assertIn(
-            "TWASE and auto-load",
+            "ROME II bridge",
             tk_app.BRIDGE_CHECKS,
-            "BRIDGE_CHECKS omits 'TWASE and auto-load', hiding 'Fix / Install Bridge' when TWASE is missing/disabled",
+            "BRIDGE_CHECKS omits 'ROME II bridge', hiding 'Fix / Install Bridge' when the bridge is missing/outdated",
+        )
+        self.assertIn(
+            "Selected mods",
+            tk_app.BRIDGE_CHECKS,
         )
 
     def test_ollama_starter_profile_model_matches_faq(self) -> None:

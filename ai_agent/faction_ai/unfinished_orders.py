@@ -45,6 +45,7 @@ def unfinished_orders(
                 "what": (f"approach to {order['approach_region_key']}" if order.get("approach_region_key")
                          else f"march to {order.get('target_region_key') or tuple(goal)}"),
                 "enter_settlement": bool(order.get("target_region_key")),
+                **({"target_region": order["target_region_key"]} if order.get("target_region_key") else {}),
             }
         elif kind in ATTACKS and _attack_continues(attacked.get(cqi) or {}):
             fact = attacked[cqi]
@@ -117,7 +118,11 @@ def show_unfinished_orders(memory: dict[str, Any], briefing: dict[str, Any], *, 
             continue
         xy = entry.get("xy")
         there = (
-            bool(army.get("in_port") and entry.get("enter_settlement"))
+            bool(
+                army.get("in_port")
+                and entry.get("enter_settlement")
+                and (not entry.get("target_region") or army.get("region_key") == entry.get("target_region"))
+            )
             or bool(xy)
             and None not in (army.get("x"), army.get("y"))
             and math.dist(xy, (army["x"], army["y"])) < 1.5

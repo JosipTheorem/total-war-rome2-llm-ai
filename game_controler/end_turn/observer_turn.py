@@ -111,10 +111,20 @@ def end_observer_turn(start_turn: int, log: list[dict[str, Any]], timeout_s: flo
     while time.monotonic() < deadline or (deadline := bridge_client.keep_waiting(deadline, started)) is not None:
         if not rome2_paths.is_rome2_running():
             return {"status": "game_exited", "turn": None, "clicks": clicks}
-        clear_popups(log, start_turn)
+        try:
+            clear_popups(log, start_turn)
+        except RuntimeError:
+            if not rome2_paths.is_rome2_running():
+                return {"status": "game_exited", "turn": None, "clicks": clicks}
+            raise
         now = turn_status()
         if now and now[0] > start_turn and now[1]:
-            clear_popups(log, now[0])
+            try:
+                clear_popups(log, now[0])
+            except RuntimeError:
+                if not rome2_paths.is_rome2_running():
+                    return {"status": "game_exited", "turn": None, "clicks": clicks}
+                raise
             return {"status": "completed", "turn": now[0], "clicks": clicks}
         if now and now == (start_turn, True) and time.monotonic() >= next_click:
             if clicks >= 5:

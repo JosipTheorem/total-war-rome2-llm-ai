@@ -1,3 +1,0 @@
-A,B,C,D,E move N 100
-F,G move N 120
-H attack g

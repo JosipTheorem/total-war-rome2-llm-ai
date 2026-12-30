@@ -485,6 +485,7 @@ def validate_orders(
     orders = expand_recruit_counts(orders)
     own = briefing.get("our_faction") or {}
     own_key = own.get("key")
+    is_rome2 = config.is_rome2_faction(own_key)
     player_key = briefing.get("player_faction_key")
     remaining_treasury = int(own.get("treasury") or 0)
 
@@ -579,6 +580,7 @@ def validate_orders(
     moved_or_attacked_cqis: set[int] = set()
     transfer_dst_cqis: set[int] = set()
     recruit_counts: dict[int, int] = {}
+    non_merc_recruit_counts: dict[int, int] = {}
     muster_cqis: set[int] = set()
     stance_reset_to_default: set[int] = set()
     stance_set_to_march: set[int] = set()
@@ -1012,21 +1014,21 @@ def validate_orders(
         cur_stance = str(army.get("stance") or "").upper()
 
         if otype == "recruit_unit":
+            unit_key = order.get("unit_key")
+            if not isinstance(unit_key, str) or not unit_key:
+                rejected.append({"order": order, "reason": "recruit_unit requires non-empty unit_key"})
+                continue
+            offers = army.get("recruit_options") if isinstance(army.get("recruit_options"), list) else []
+            mercenary = next((o for o in offers if o.get("unit_key") == unit_key and o.get("mercenary")), None)
             if (
-                cqi in seen_cqis
+                (not mercenary and cqi in seen_cqis)
                 or cqi in stance_set_to_march
                 or (cur_stance == "MARCH" and cqi not in stance_reset_to_default)
             ):
                 rejected.append({"order": order, "reason": f"army {cqi} already has an incompatible movement/stance order this turn"})
                 continue
-            unit_key = order.get("unit_key")
-            if not isinstance(unit_key, str) or not unit_key:
-                rejected.append({"order": order, "reason": "recruit_unit requires non-empty unit_key"})
-                continue
             reg_key = army.get("region_key")
-            is_horde_army = bool(army.get("is_horde")) or not own_regions
-            offers = army.get("recruit_options") if isinstance(army.get("recruit_options"), list) else []
-            mercenary = next((o for o in offers if o.get("unit_key") == unit_key and o.get("mercenary")), None)
+            is_horde_army = False if is_rome2 else (bool(army.get("is_horde")) or not own_regions)
             if not is_horde_army and reg_key not in own_regions and not mercenary:
                 rejected.append({"order": order, "reason": f"army {cqi} is not in a friendly owned region (region={reg_key!r})"})
                 continue
@@ -1074,6 +1076,8 @@ def validate_orders(
                 continue
             remaining_treasury -= cost
             recruit_counts[cqi] = rec_done + 1
+            if not mercenary:
+                non_merc_recruit_counts[cqi] = non_merc_recruit_counts.get(cqi, 0) + 1
             is_instant = bool(matched_opt.get("instant"))
             recruit_stance = "SET_CAMP" if is_horde_army else "MUSTER"
             valid.append(
@@ -1096,9 +1100,9 @@ def validate_orders(
             )
             continue
 
-        if otype != "merge_units" and recruit_counts.get(cqi, 0) > 0:
+        if otype != "merge_units" and non_merc_recruit_counts.get(cqi, 0) > 0:
             req_st = str(order.get("stance") or "").strip().upper() if otype == "set_stance" else ""
-            is_horde_army = bool(army.get("is_horde") or not own_regions)
+            is_horde_army = False if is_rome2 else bool(army.get("is_horde") or not own_regions)
             allowed_rec_stances = ("MUSTER", "SET_CAMP", "DEFAULT") if is_horde_army else ("MUSTER", "DEFAULT")
             allow_with_recruit = (
                 (otype == "move_army" and cqi not in muster_cqis)
@@ -1423,7 +1427,7 @@ def validate_orders(
                 muster_cqis.add(cqi)
                 stance_reset_to_default.discard(cqi)
                 stance_set_to_march.discard(cqi)
-            elif stance == "SET_CAMP" and (army.get("is_horde") or not own_regions):
+            elif stance == "SET_CAMP" and not is_rome2 and (army.get("is_horde") or not own_regions):
                 if cqi in muster_cqis:
                     rejected.append({"order": order, "reason": f"duplicate order for army cqi {cqi}"})
                     continue
@@ -1450,8 +1454,12 @@ def validate_orders(
                     "stance": stance,
                     "stance_key": (
                         HORDE_CAMP_STANCE_KEY
-                        if stance == "SET_CAMP" and (army.get("is_horde") or not own_regions)
-                        else STANCE_MAP[stance]
+                        if stance == "SET_CAMP" and not is_rome2 and (army.get("is_horde") or not own_regions)
+                        else (
+                            "MILITARY_FORCE_ACTIVE_STANCE_TYPE_DOUBLE_TIME"
+                            if stance == "MARCH" and army.get("is_navy")
+                            else STANCE_MAP[stance]
+                        )
                     ),
                     "reason": order.get("reason", ""),
                 }
@@ -1466,11 +1474,11 @@ def validate_orders(
         )
         prior_stationary_unlock = (
             cqi in stance_reset_to_default
-            and cur_stance in ("SET_CAMP", "MUSTER", "RAIDING", "AMBUSH")
+            and cur_stance in ("SET_CAMP", "MUSTER", "RAIDING", "AMBUSH", "PATROL")
             and not army.get("is_besieging")
-            and not army.get("is_at_sea")
+            and (not army.get("is_at_sea") or army.get("is_navy"))
             and cqi not in muster_cqis
-            and recruit_counts.get(cqi, 0) == 0
+            and non_merc_recruit_counts.get(cqi, 0) == 0
             and cqi not in moved_or_attacked_cqis
         )
         can_move_now = (
@@ -1484,9 +1492,9 @@ def validate_orders(
         )
         if not can_move_now:
             if (
-                cur_stance in ("SET_CAMP", "MUSTER", "RAIDING", "AMBUSH")
+                cur_stance in ("SET_CAMP", "MUSTER", "RAIDING", "AMBUSH", "PATROL")
                 and not army.get("is_besieging")
-                and not army.get("is_at_sea")
+                and (not army.get("is_at_sea") or army.get("is_navy"))
             ):
                 rej_msg = (
                     f"army {cqi} cannot move while in {army.get('stance')} stance "
@@ -1952,6 +1960,7 @@ def build_state_writer_batches(
     ai_deal_actions: list[dict[str, Any]] = []
     human_diplomacy_actions: list[dict[str, Any]] = []
     post_move_muster_actions: list[dict[str, Any]] = []
+    pre_move_merc_actions: list[dict[str, Any]] = []
     recruit_immediate_actions: list[dict[str, Any]] = []
     siege_followup_actions: list[dict[str, Any]] = []
     start_actions: list[dict[str, Any]] = []
@@ -2149,7 +2158,12 @@ def build_state_writer_batches(
             }
             if mid_turn:
                 rec_act["requires_muster"] = not order.get("instant")
-                recruit_immediate_actions.append(rec_act)
+                if order.get("mercenary"):
+                    pre_move_merc_actions.append(rec_act)
+                else:
+                    recruit_immediate_actions.append(rec_act)
+            elif order.get("mercenary"):
+                start_actions.insert(0, rec_act)
             else:
                 normal_actions.append(rec_act)
             lock_and_unlock(cqi)
@@ -2389,6 +2403,12 @@ def build_state_writer_batches(
         kept_immediate.append(act)
     immediate_actions = kept_immediate
 
+    if pre_move_merc_actions:
+        batches.append(
+            sw_write.build_command(
+                pre_move_merc_actions, turn_phase="immediate", faction_key=faction_key, lite_snap=True, skip_before=True
+            )
+        )
     if immediate_actions:
         batches.append(
             sw_write.build_command(

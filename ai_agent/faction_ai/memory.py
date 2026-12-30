@@ -414,7 +414,12 @@ def sync_memory_for_turn(memory: dict[str, Any], current_turn: int) -> bool:
                     elif key in ("strategic_plan", "current_goal", "plan_notes", "_retired_turn_plan"):
                         memory.pop(key, None)
         else:
-            # No prior checkpoint exists before current_turn: clear transient per-turn artifacts from abandoned timeline.
+            # No prior checkpoint exists before current_turn: clear transient and untagged
+            # future-timeline fields so abandoned plans/goals do not leak into the reloaded turn.
+            memory["current_goal"] = default_memory(str(memory.get("faction_key") or config.FACTION_KEY))["current_goal"]
+            memory["plan_notes"] = ""
+            memory.pop("strategic_plan", None)
+            memory.pop("_retired_turn_plan", None)
             memory["last_order_results"] = []
             memory["locked_slots"] = {}
             memory.pop("_busy_slots", None)

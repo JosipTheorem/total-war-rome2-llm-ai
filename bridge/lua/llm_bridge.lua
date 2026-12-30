@@ -168,32 +168,85 @@ local function autoboot_attila()
     log("autoboot attila: " .. tostring(ok2) .. " " .. tostring(res):sub(1, 300))
 end
 
--- Register before FirstTick so loading an existing save restores the court memory ID.
+-- Register before FirstTick so loading an existing save restores all saved values.
 local campaign_id_key = "llm_ai_campaign_id"
 local locks_key = "llm_locked_factions"
+local saved_blob_key = "llm_rome2_saved_v1"
 B.saved = {}
+local function pct_encode(s)
+    return (tostring(s):gsub("([^%w%-_%.~])", function(c) return string.format("%%%02X", string.byte(c)) end))
+end
+local function pct_decode(s)
+    return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+end
+local function encode_saved(tbl)
+    local parts = {}
+    for k, v in pairs(tbl) do
+        if type(k) == "string" then
+            local vt = type(v)
+            if vt == "string" then
+                parts[#parts + 1] = pct_encode(k) .. "=s:" .. pct_encode(v)
+            elseif vt == "number" then
+                parts[#parts + 1] = pct_encode(k) .. "=n:" .. tostring(v)
+            elseif vt == "boolean" then
+                parts[#parts + 1] = pct_encode(k) .. "=b:" .. (v and "1" or "0")
+            end
+        end
+    end
+    return table.concat(parts, "\n")
+end
+local function decode_saved(raw)
+    local out = {}
+    for line in tostring(raw):gmatch("[^\r\n]+") do
+        local ek, tag, ev = line:match("^([^=]+)=([snb]):(.*)$")
+        if ek and tag then
+            local k = pct_decode(ek)
+            if tag == "s" then out[k] = pct_decode(ev)
+            elseif tag == "n" then out[k] = tonumber(ev)
+            elseif tag == "b" then out[k] = (ev == "1")
+            end
+        end
+    end
+    return out
+end
 add_callback("LoadingGame", function(context)
     local gi = find_game_interface()
     B.order_data = gi:load_named_value("llm_rome2_orders_v1", "", context)
-    local id = gi:load_named_value(campaign_id_key, "", context)
-    B.saved[campaign_id_key] = type(id) == "string" and id ~= "" and id or nil
-    local locks = gi:load_named_value(locks_key, "", context)
-    B.saved[locks_key] = type(locks) == "string" and locks ~= "" and locks or nil
+    B.saved = {}
+    local raw_blob = gi:load_named_value(saved_blob_key, "", context)
+    if type(raw_blob) == "string" and raw_blob ~= "" then
+        local ok, decoded = pcall(decode_saved, raw_blob)
+        if ok and type(decoded) == "table" then
+            for k, v in pairs(decoded) do B.saved[k] = v end
+        end
+    end
+    if B.saved[campaign_id_key] == nil then
+        local id = gi:load_named_value(campaign_id_key, "", context)
+        B.saved[campaign_id_key] = type(id) == "string" and id ~= "" and id or nil
+    end
+    if B.saved[locks_key] == nil then
+        local locks = gi:load_named_value(locks_key, "", context)
+        B.saved[locks_key] = type(locks) == "string" and locks ~= "" and locks or nil
+    end
     log("campaign slot loaded=" .. tostring(B.saved[campaign_id_key] ~= nil))
 end)
 add_callback("SavingGame", function(context)
+    local gi = B.game_interface or find_game_interface()
     local native = rawget(_G, "STATE_WRITER_NATIVE_MOCK")
     if native and native.save_orders then
-        local gi = B.game_interface or find_game_interface()
         gi:save_named_value("llm_rome2_orders_v1", native.save_orders(), context)
     end
+    if next(B.saved) ~= nil then
+        local ok, encoded = pcall(encode_saved, B.saved)
+        if ok and type(encoded) == "string" and encoded ~= "" then
+            gi:save_named_value(saved_blob_key, encoded, context)
+        end
+    end
     if type(B.saved[locks_key]) == "string" then
-        local gi = B.game_interface or find_game_interface()
         gi:save_named_value(locks_key, B.saved[locks_key], context)
     end
     local id = B.saved[campaign_id_key]
     if type(id) == "string" and id ~= "" then
-        local gi = B.game_interface or find_game_interface()
         gi:save_named_value(campaign_id_key, id, context)
         log("campaign slot saved")
     end

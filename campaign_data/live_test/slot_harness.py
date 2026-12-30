@@ -100,7 +100,7 @@ def main() -> None:
             state.update(launch.read_campaign_state(timeout_s=45))
             return state
 
-        launch.wait_for_campaign_ready(timeout_s=180, read_state_fn=read)
+        launch.wait_for_campaign_ready(timeout_s=180, read_state_fn=read, is_running_fn=live.rome2_paths.is_rome2_running)
         log("campaign_ready", source=source.name, pid=launched["pid"], campaign=state.get("campaign_name"),
             player=state.get("player_faction"), turn=state.get("turn"),
             fingerprint_regions=len(campaign_slots.region_fingerprint(state)))

@@ -47,6 +47,11 @@ state_writer/native/build/*.pdb
 state_writer/native/build/*.ilk
 state_writer/native/build/_build_x86.bat
 state_writer/native/build/build_meta.json
+bridge/native/build/*.obj
+bridge/native/build/*.exp
+bridge/native/build/*.lib
+bridge/native/build/*.pdb
+bridge/native/build/*.ilk
 
 # ---------- Faction AI runtime data ----------
 ai_agent/faction_ai/cache/

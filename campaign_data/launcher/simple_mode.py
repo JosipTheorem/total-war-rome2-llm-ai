@@ -40,12 +40,13 @@ STYLE_NAMES = {
 # Checks a player can fix, in plain words. Anything else shows the check's own name and detail.
 CHECK_HELP = {
     "Steam client": "Start Steam, then press Refresh.",
-    "Compatible game engine": "This version of ROME II is not supported. Verify the game files in Steam, then press Refresh.",
     "ROME II and Steam App ID": "The game folder looks incomplete. Choose the folder that contains Rome2.exe.",
-    "Active mod list": "The mod list could not be read. Start ROME II once from its launcher, then press Refresh.",
+    "ROME II bridge": "Click 'Fix / Install Bridge' to install or refresh the ROME II bridge files.",
+    "Selected mods": "The selected mod packs could not be read. Check your mods in the ROME II launcher, then press Refresh.",
+    "New campaign": "Choose a valid new campaign or an existing save.",
     "Selected save": "That save is gone. Pick another one.",
     "ROME II saves": "Choose the ROME II save folder of this PC in Advanced, then press Refresh.",
-    "ROME II save directory": "Choose the ROME II save folder of this PC in Advanced, then press Refresh.",
+    "Ollama server": "Start Ollama on this PC, then press Refresh.",
     "Player2 app": "Start the Player2 app and sign in, then press Refresh.",
 }
 

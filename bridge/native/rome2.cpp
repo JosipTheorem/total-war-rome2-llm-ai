@@ -71,15 +71,29 @@ bool ComputeFileSha256W(const wchar_t* path, char* hex_out, char* err_out, size_
 }
 
 
+struct EngineInfo {
+    uintptr_t base = 0;
+    char sha256[65] = {};
+};
+
+const EngineInfo& engine_info() {
+    static const EngineInfo info = []() {
+        EngineInfo out{};
+        HMODULE mod = GetModuleHandleW(L"empire.retail.dll");
+        wchar_t path[MAX_PATH];
+        char error[128];
+        DWORD size = mod ? GetModuleFileNameW(mod, path, MAX_PATH) : 0;
+        if (size && size < MAX_PATH && ComputeFileSha256W(path, out.sha256, error, sizeof(error))
+            && strcmp(out.sha256, "07cb2215b80591224a5f8889963344d560492f09c4d22696c988b957ca49b2b7") == 0) {
+            out.base = reinterpret_cast<uintptr_t>(mod);
+        }
+        return out;
+    }();
+    return info;
+}
+
 uintptr_t engine() {
-    HMODULE mod = GetModuleHandleW(L"empire.retail.dll");
-    wchar_t path[MAX_PATH];
-    char digest[65], error[128];
-    DWORD size = mod ? GetModuleFileNameW(mod, path, MAX_PATH) : 0;
-    if (!size || size >= MAX_PATH || !ComputeFileSha256W(path, digest, error, sizeof(error))
-        || strcmp(digest, "07cb2215b80591224a5f8889963344d560492f09c4d22696c988b957ca49b2b7"))
-        return 0;
-    return reinterpret_cast<uintptr_t>(mod);
+    return engine_info().base;
 }
 
 template<class T> T read(uintptr_t address) {
@@ -105,6 +119,14 @@ uintptr_t object(uintptr_t base, void* L, int index, const char* interface_name)
     if (!wrapper) return 0;
     return read<uintptr_t>(wrapper + 8);
 }
+}
+
+extern "C" __declspec(dllexport) int version_check(void* L) {
+    const auto& info = engine_info();
+    if (!info.base) return 0;
+    auto push = reinterpret_cast<void(__cdecl*)(void*, float)>(info.base + 0xf4b2d0);
+    push(L, 1.0f);
+    return 1;
 }
 
 extern "C" __declspec(dllexport) int building_health(void* L) {
@@ -684,6 +706,7 @@ extern "C" __declspec(dllexport) int commanders(void* L) {
             if (guards.data) reinterpret_cast<void(__cdecl*)(void*)>(base+0xff7f0)(guards.data);
         }
         reinterpret_cast<void(__thiscall*)(Units*)>(base+0x773ed0)(&pool.people);
+        if (pool.extra.data) reinterpret_cast<void(__cdecl*)(void*)>(base+0xff7f0)(pool.extra.data);
         if (wanted && !appointed) {
             reinterpret_cast<void(__cdecl*)(void*,const char*)>(base+0xf4b2f0)(L,chosen?"refused":wanted);
             return 1;
@@ -786,6 +809,7 @@ extern "C" __declspec(dllexport) int raise_army(void* L) {
             if (guards.data) reinterpret_cast<void(__cdecl*)(void*)>(base+0xff7f0)(guards.data);
         }
         reinterpret_cast<void(__thiscall*)(Units*)>(base+0x773ed0)(&pool.people);
+        if (pool.extra.data) reinterpret_cast<void(__cdecl*)(void*)>(base+0xff7f0)(pool.extra.data);
         if (!wanted) { text(L,site ? out : "no site"); return 1; }
         text(L,force ? "ok" : !site ? "no site" : count>=cap ? "army cap" : !chosen ? "no commander" : "refused");
         push(L,float(spent));
@@ -1041,8 +1065,15 @@ int player_offer(uintptr_t neg) {
         if (i==10) return -1;
         // Without an amount the watcher refuses. Instalments are such a case, as in ATTILA.
         if ((i==6 || i==7) && read<int>(actions[i]+0x18)==1) gold=read<int>(actions[i]+0x14);
-        if (names[i]) used+=snprintf(terms+used,sizeof(terms)-used,"%s%s",used ? "," : "",names[i]);
-        else used+=snprintf(terms+used,sizeof(terms)-used,"%sterm_%u",used ? "," : "",i);
+        if (used + 1 < sizeof(terms)) {
+            int wrote = names[i]
+                ? snprintf(terms + used, sizeof(terms) - used, "%s%s", used ? "," : "", names[i])
+                : snprintf(terms + used, sizeof(terms) - used, "%sterm_%u", used ? "," : "", i);
+            if (wrote > 0) {
+                size_t avail = sizeof(terms) - 1 - used;
+                used += static_cast<size_t>(wrote) < avail ? static_cast<size_t>(wrote) : avail;
+            }
+        }
     }
     if (!used) return -1;
     static unsigned sequence=0;

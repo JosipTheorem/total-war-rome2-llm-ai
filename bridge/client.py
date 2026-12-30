@@ -12,7 +12,9 @@ from __future__ import annotations
 import argparse
 import json
 import msvcrt
+import os
 import sys
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -57,9 +59,26 @@ def keep_waiting(deadline: float, started: float) -> float | None:
     return now + 1.0 if silent_s > HEARTBEAT_LIMIT_S and is_rome2_running() else None
 
 
+def _write_text_atomic(path: Path, text: str) -> None:
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    try:
+        for attempt in range(10):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == 9:
+                    raise
+                time.sleep(0.02)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 @contextmanager
 def _exclusive(folder: Path, op: str, timeout_s: float):
     """One request at a time. The app, the worker and tools share the same two files."""
+    folder.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + timeout_s
     with (folder / "request.lock").open("a+b") as handle:
         while True:
@@ -87,7 +106,7 @@ def request(op: str, args: str = "", *, timeout_s: float = 30.0, game_root: Path
 
 def _exchange(folder: Path, op: str, args: str, timeout_s: float) -> dict[str, Any]:
     req_id = uuid.uuid4().hex
-    (folder / "request.txt").write_text(f"{req_id}|{op}|{args}", encoding="utf-8")
+    _write_text_atomic(folder / "request.txt", f"{req_id}|{op}|{args}")
     response_path = folder / "response.json"
     deadline = time.monotonic() + timeout_s
     last_sig = None

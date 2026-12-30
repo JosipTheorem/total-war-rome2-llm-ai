@@ -7,8 +7,9 @@ local M = {}
 local dir = LLM_BRIDGE.dir .. "/lua/"
 local json = dofile(dir .. "json.lua")
 local loaded, dll = pcall(dofile, dir .. "native_path.lua")
-local health, project, army, siege, attack, recruit, events, negotiate, route, access, cancel, stance, raise, finance, points, relation, terrain, project_info
+local health, project, army, siege, attack, recruit, events, negotiate, route, access, cancel, stance, raise, finance, points, relation, terrain, project_info, version_check
 if loaded and type(dll) == "string" and dll:match("^rome2_%x+%.dll$") and package and package.loadlib then
+    version_check = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "version_check")
     route = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "trade_route")
     access = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "access_turns")
     cancel = package.loadlib(LLM_BRIDGE.dir .. "/" .. dll, "cancel_treaty")
@@ -81,6 +82,13 @@ function M.probe_terrain_map(model, path)
 end
 
 function M.version()
+    if version_check then
+        if not version_check() then
+            return false, { status = "empire.retail.dll SHA-256 mismatch", game = "rome2", engine_sha256_ok = false }
+        end
+        return true, { status = "ok", game = "rome2", backend = "rome2-x86", engine_sha256_ok = true,
+                       build = "empire.retail.dll 2026-04-02", note = "native features active" }
+    end
     return true, { status = "ok", game = "rome2", backend = health and "rome2-x86" or "lua-stand-in",
                    build = "empire.retail.dll 2026-04-02", note = "native features partially emulated" }
 end
@@ -544,9 +552,14 @@ local STANCE_REFUSALS = {
 function cm:force_character_force_into_stance(lookup, key)
     local cqi = tonumber(tostring(lookup):match("character_cqi:(%d+)"))
     local character = cqi and gi():model():character_for_command_queue_index(cqi)
-    -- Fleets recruit in their own stance. The bridge shows it as MUSTER (attila_compat), so nothing else differs.
-    if key == "MILITARY_FORCE_ACTIVE_STANCE_TYPE_MUSTER" and character and character:has_military_force()
-        and character:military_force():is_navy() then key = "MILITARY_FORCE_ACTIVE_STANCE_TYPE_ASSEMBLE_FLEET" end
+    -- Fleets recruit and forced-march in their own naval stances.
+    if character and character:has_military_force() and character:military_force():is_navy() then
+        if key == "MILITARY_FORCE_ACTIVE_STANCE_TYPE_MUSTER" then
+            key = "MILITARY_FORCE_ACTIVE_STANCE_TYPE_ASSEMBLE_FLEET"
+        elseif key == "MILITARY_FORCE_ACTIVE_STANCE_TYPE_MARCH" then
+            key = "MILITARY_FORCE_ACTIVE_STANCE_TYPE_DOUBLE_TIME"
+        end
+    end
     if stance and character and not character:faction():is_human() then
         local ok, code = stance(character, key)
         if ok == 1 then return true end

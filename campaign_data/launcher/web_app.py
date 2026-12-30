@@ -951,7 +951,7 @@ class WebLauncherController(simple_mode.SimpleModeMixin):
             known_keys = set(self.faction_labels.values())
             if key not in known_keys:
                 strict = self.choices_live_scanned
-                if strict or "_fact_" not in key:
+                if strict or "_" not in key or not profiles._KEY.fullmatch(key):
                     q = value.casefold()
                     matching = [
                         lbl

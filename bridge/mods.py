@@ -35,16 +35,37 @@ def launcher_packs(launcher_dir: Path | None = None) -> list[Path]:
     return [Path(m["packfile"]) for m in sorted(entries, key=lambda m: m.get("order") or 0)]
 
 
-def resolve(choice) -> list[Path]:
+def _resolve_pack_path(pack: Path, game_root: Path | None) -> Path:
+    if any(c in str(pack) for c in _BAD_PATH_CHARS) or ".." in pack.parts:
+        raise ValueError(f"Unusable mod pack path: {pack}")
+    if pack.is_absolute():
+        return pack
+    root = game_root
+    if root is None:
+        from game_controler.rome2_paths import detect_game_root
+        root = detect_game_root()
+    if root is None:
+        raise ValueError(f"Unusable mod pack path: {pack}")
+    candidates = [root / "data" / pack, root / pack]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
+
+
+def resolve(choice, game_root: Path | None = None) -> list[Path]:
     """Packs for a profile's `mods` value: a mode name or an explicit list of pack paths."""
     if choice in (None, "vanilla"):
         return []
-    packs = launcher_packs() if choice == "launcher" else [Path(p) for p in choice]
-    for pack in packs:
+    raw_packs = launcher_packs() if choice == "launcher" else [Path(p) for p in choice]
+    packs: list[Path] = []
+    for raw in raw_packs:
+        pack = _resolve_pack_path(raw, game_root)
         if not pack.is_absolute() or pack.suffix.lower() != ".pack" or any(c in str(pack) for c in _BAD_PATH_CHARS):
             raise ValueError(f"Unusable mod pack path: {pack}")
         if not pack.is_file():
             raise ValueError(f"Mod pack is missing: {pack}")
+        packs.append(pack)
     names = [p.name.lower() for p in packs]
     if len(set(names)) != len(names):
         raise ValueError("Two selected mods use the same pack filename.")

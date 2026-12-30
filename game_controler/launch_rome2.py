@@ -64,6 +64,10 @@ def backup_user_data(stamp: str, save_name: str) -> Path:
     """Copy the selected save, the saves the game overwrites by itself, and the scripts folder."""
     target = BACKUP_ROOT / stamp
     (target / "save_games").mkdir(parents=True, exist_ok=False)
+    absent_saves = [
+        name for name in ("auto_save.save", "Quick Save.save")
+        if not (save_dir() / name).is_file()
+    ]
     for src in save_dir().glob("*.save"):
         if src.name == save_name or src.name.lower().startswith(("auto_save", "quick")):
             shutil.copy2(src, target / "save_games" / src.name)
@@ -72,6 +76,7 @@ def backup_user_data(stamp: str, save_name: str) -> Path:
     (target / "manifest.json").write_text(json.dumps({
         "source": str(user_data_dir()),
         "created": stamp,
+        "absent_saves": absent_saves,
         "files": sorted(str(p.relative_to(target)) for p in target.rglob("*") if p.is_file()),
     }, indent=2), encoding="utf-8")
     return target
@@ -92,14 +97,21 @@ def restore_user_data(backup: Path) -> list[str]:
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(file, dst)
                 restored.append(str(dst))
-    # Only remove the copy made by this launch. Older manifests have no ownership record.
+    # Only remove the copy made by this launch and protected saves that were absent before launch.
     manifest = backup / "manifest.json"
-    name = json.loads(manifest.read_text(encoding="utf-8")).get("disposable_save") if manifest.is_file() else None
+    manifest_data = json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else {}
+    name = manifest_data.get("disposable_save")
     if isinstance(name, str) and Path(name).name == name and name.startswith(DISPOSABLE_PREFIX) and name.endswith(".save"):
         disposable = save_dir() / name
         if disposable.is_file() and not (backup / "save_games" / name).exists():
             disposable.unlink()
             restored.append(f"removed {disposable}")
+    for absent_name in manifest_data.get("absent_saves") or []:
+        if absent_name in ("auto_save.save", "Quick Save.save"):
+            created = save_dir() / absent_name
+            if created.is_file() and not (backup / "save_games" / absent_name).exists():
+                created.unlink()
+                restored.append(f"removed {created}")
     # Steam may finish syncing preferences shortly after the game process exits.
     if manifest.is_file():
         import hashlib
@@ -196,11 +208,21 @@ def restore_clean_exit_flag(game_root: Path, menu_wait_s: float = 45.0, check_ca
         while time.monotonic() < deadline:
             check_cancel()
             time.sleep(0.5)
-    except InterruptedError:  # while loading it ignores a normal close; it holds no campaign
+    except BaseException:  # while loading it ignores a normal close; it holds no campaign
         proc.kill()
-        proc.wait(10)
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            pass
         raise
     closed = close_gracefully(proc.pid)
+    if not closed:
+        proc.kill()
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            pass
+        raise RuntimeError(f"ROME II clean-exit recovery (pid {proc.pid}) did not close in time; aborted launch")
     return {"pid": proc.pid, "closed_cleanly": closed, "exit_code": proc.poll()}
 
 

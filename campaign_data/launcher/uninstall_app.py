@@ -110,7 +110,7 @@ def _remove_data_dir(target: Path, keep_personal: bool, protect: Path | None = N
     if target.parent == target or target in (Path.home(), Path.home().parent):
         raise RuntimeError(f"Refusing to clean shared directory {target}")
     kept = []
-    entries = ["state_reader", "state_writer", "cache", "launcher/model_cache.json", "crash.log"]
+    entries = ["state_reader", "state_writer", "cache", "launcher/model_cache.json", "crash.log", "mods.json"]
     if not keep_personal:
         entries.extend(PERSONAL_DATA_PATHS)
     for name in entries:
