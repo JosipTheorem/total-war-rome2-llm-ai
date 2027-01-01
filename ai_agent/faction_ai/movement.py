@@ -94,6 +94,8 @@ def move_readback(
         record["retry_method"] = retry_method
     if order.get("terrain_fallback"):
         record["retry_method"] = "terrain_alternate"
+    if order.get("note"):
+        record["note"] = order["note"]
     end = _xy(after or {})
     if not after or end is None:
         return record

@@ -21,3 +21,10 @@
   changes or the session is dirty (see landmines in architecture.md).
 - Install into the game additively and reversibly; never overwrite stock or third-party packs.
 - Commits: short title only, no body. Push to `main`, never force-push.
+
+## How we work
+
+- Simple, elegant code. Fix the cause with the smallest change. No bloat.
+- Prompts for the LLM rulers give information, not orders, so they think for themselves. Orders are rare exceptions.
+- When a prompt causes a problem, reword or cut what is there. Add text only when really needed, never blocks of it.
+- Prove changes in the real game. Run unit tests only when asked.

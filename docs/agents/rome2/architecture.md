@@ -97,6 +97,29 @@ ROME II process
 - ROME II Lua has no `math.huge`. `character_type(key)`, `campaign_name(key)`, `forename/surname` are boolean
   checks taking a key.
 - `action_points_remaining_percent` is not a reliable "can move" signal yet (ATTILA: 0 = full, 100 = spent).
+  `movement_percent` in snapshots and receipts is movement **spent** (0 = fresh). The briefing's
+  `movement_remaining_pct` is the opposite.
+
+Added from the 200-turn match of 30-31 December 2026:
+
+- `move_to` answers `executed` with `ret=nil` even when the army does not move. Only the position afterwards counts.
+- An attack the engine cannot carry out this turn is refused ("engine refused garrison attack" / "field attack") and
+  the army keeps standing. `run_turn._marches_after_refused_attacks` then marches land armies towards the target.
+- In the observer's own turn many AI armies have already used their movement. A failed test move there proves
+  nothing unless `movement_percent` is low. Always move a second army as a control.
+- Armies inside a city have no field position in simple lists. They are not dead.
+- The stock AI builds, and demolishes, before the court's orders arrive. `cancel_cai_downgrades` remembers what it began
+  (`cai_projects`); `construct_building` may replace it with a refund. Slums: it orders their demolition every turn,
+  500 gold each, and the empty slot becomes a slum again within 1-2 turns unless something is built there.
+- A save made inside an AI round already contains those orders. `hold_loaded_round` cancels them on loading.
+- Buildings use food, armies do not. Food per building is in `building_effects_junction`
+  (`bridge/recruitment.py building_food`); for example `rome_military_main_3` uses 4.
+- `98B0A0` (attack a settlement): the last argument must be 1 for a fleet, or it stops at a walled port without fighting.
+- `Candidates` / `commanders` in `rome2.cpp` need 0x24 bytes. Eight bytes less overwrote a neighbour, and whether it
+  crashed depended on the compiler.
+- The price of a ship is mostly its hull. Landing odds use `crew_value`, not the ship price.
+- The attitude that predicts an answer is the **target's** number, not ours.
+- Embarked armies move about 16 tiles a turn. That is the engine.
 
 ## Fresh campaigns and diplomacy in 0.1.2
 

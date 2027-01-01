@@ -1,0 +1,240 @@
+{
+  "title": "ROME II Imperator Augustus: the final war of the three Romes, observer Armenia",
+  "sides": [
+    {
+      "faction": "emp_octavian",
+      "name": "Octavian's Rome",
+      "agent": "claude",
+      "model": "claude-opus-5-6",
+      "thinking": "low",
+      "prompt_file": "video/matches/four_romes_cleopatra_prompts/octavian.txt",
+      "extra_prompt": ""
+    },
+    {
+      "faction": "emp_antony",
+      "name": "Antony's Rome",
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "thinking": "low",
+      "prompt_file": "video/matches/four_romes_cleopatra_prompts/antony.txt",
+      "extra_prompt": ""
+    },
+    {
+      "faction": "emp_lepidus",
+      "name": "Lepidus's Rome",
+      "agent": "agy",
+      "model": "gemini-4-neon-low",
+      "thinking": "low",
+      "prompt_file": "video/matches/four_romes_cleopatra_prompts/lepidus.txt",
+      "extra_prompt": ""
+    },
+    {
+      "faction": "emp_pompey",
+      "name": "Pompey's Rome",
+      "agent": "claude",
+      "model": "claude-sonnet-5-6",
+      "thinking": "low",
+      "prompt_file": "video/matches/four_romes_cleopatra_prompts/pompey.txt",
+      "extra_prompt": ""
+    }
+  ],
+  "base_save": "video_augustus.save",
+  "mods": "vanilla",
+  "prompt_file": "ai_agent/faction_ai/prompts/archetype_legend_of_total_war.txt",
+  "imperial_mode": "auto",
+  "plan_ahead": "early",
+  "front_agent_mode": "faster",
+  "strategic_thinking": "low",
+  "treaty_rules": "interest",
+  "court_history_turns": 8,
+  "center_region": "emp_latium_roma",
+  "pan_waypoints": [
+    "emp_latium_roma",
+    "emp_italia_cosentia",
+    "emp_sicily_syracuse"
+  ],
+  "pan_shots": [
+    {
+      "name": "octavian_italy",
+      "waypoints": [
+        "emp_latium_arretium",
+        "emp_latium_roma",
+        "emp_italia_beneventum"
+      ],
+      "camera": {
+        "zoom": 0.72,
+        "d": 0.72,
+        "b": 0.0,
+        "h": 0.5
+      },
+      "duration": 10.0
+    },
+    {
+      "name": "octavian_gaul",
+      "waypoints": [
+        "emp_narbonensis_massilia",
+        "emp_gallia_bibracte",
+        "emp_cisalpina_mediolanium"
+      ],
+      "camera": {
+        "zoom": 0.65,
+        "d": 0.65,
+        "b": 0.0,
+        "h": 0.5
+      },
+      "duration": 10.0
+    },
+    {
+      "name": "antony_greece",
+      "waypoints": [
+        "emp_macedonia_thessalonica",
+        "emp_macedonia_pharsalus",
+        "emp_achaia_athenae"
+      ],
+      "camera": {
+        "zoom": 0.72,
+        "d": 0.72,
+        "b": 0.0,
+        "h": 0.5
+      },
+      "duration": 10.0
+    },
+    {
+      "name": "antony_east",
+      "waypoints": [
+        "emp_asia_ephesus",
+        "emp_syria_tarsus",
+        "emp_syria_antioch"
+      ],
+      "camera": {
+        "zoom": 0.65,
+        "d": 0.65,
+        "b": 0.0,
+        "h": 0.5
+      },
+      "duration": 10.0
+    },
+    {
+      "name": "lepidus_hispania",
+      "waypoints": [
+        "emp_tarraconensis_tarraco",
+        "emp_hispania_saguntum",
+        "emp_hispania_nova_carthago"
+      ],
+      "camera": {
+        "zoom": 0.65,
+        "d": 0.65,
+        "b": 0.0,
+        "h": 0.5
+      },
+      "duration": 10.0
+    },
+    {
+      "name": "lepidus_africa",
+      "waypoints": [
+        "emp_africa_leptis_magna",
+        "emp_africa_hadrumentum",
+        "emp_africa_carthago"
+      ],
+      "camera": {
+        "zoom": 0.72,
+        "d": 0.72,
+        "b": 0.0,
+        "h": 0.5
+      },
+      "duration": 10.0
+    },
+    {
+      "name": "pompey_sicily",
+      "waypoints": [
+        "emp_sicily_syracuse",
+        "emp_sicily_agrigentum",
+        "emp_sicily_panormus"
+      ],
+      "camera": {
+        "zoom": 0.8,
+        "d": 0.8,
+        "b": 0.0,
+        "h": 0.5
+      },
+      "duration": 10.0
+    },
+    {
+      "name": "pompey_islands",
+      "waypoints": [
+        "emp_corsica_et_sardinia_caralis",
+        "emp_corsica_et_sardinia_aleria"
+      ],
+      "camera": {
+        "zoom": 0.72,
+        "d": 0.72,
+        "b": 0.0,
+        "h": 0.5
+      },
+      "duration": 8.0
+    },
+    {
+      "name": "adriatic_front",
+      "waypoints": [
+        "emp_italia_brundisium",
+        "emp_illyricum_dyrrachium",
+        "emp_illyricum_salona"
+      ],
+      "camera": {
+        "zoom": 0.72,
+        "d": 0.72,
+        "b": 0.0,
+        "h": 0.5
+      },
+      "duration": 10.0
+    },
+    {
+      "name": "messina_front",
+      "waypoints": [
+        "emp_italia_cosentia",
+        "emp_sicily_syracuse"
+      ],
+      "camera": {
+        "zoom": 0.8,
+        "d": 0.8,
+        "b": 0.0,
+        "h": 0.5
+      },
+      "duration": 8.0
+    },
+    {
+      "name": "cleopatra_egypt",
+      "waypoints": [
+        "emp_libya_paraitonion",
+        "emp_aegyptos_alexandria",
+        "emp_aegyptos_memphis"
+      ],
+      "camera": {
+        "zoom": 0.72,
+        "d": 0.72,
+        "b": 0.0,
+        "h": 0.5
+      },
+      "duration": 10.0
+    },
+    {
+      "name": "mediterranean_sweep",
+      "waypoints": [
+        "emp_tarraconensis_tarraco",
+        "emp_latium_roma",
+        "emp_achaia_athenae",
+        "emp_syria_antioch"
+      ],
+      "camera": {
+        "zoom": 0.55,
+        "d": 0.55,
+        "b": 0.0,
+        "h": 0.5
+      },
+      "duration": 14.0
+    }
+  ],
+  "colour_score_min": 0.12,
+  "observer_peace_every_s": 0,
+  "letters_by_character": true
+}

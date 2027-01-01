@@ -483,7 +483,11 @@ extern "C" __declspec(dllexport) int attack_garrison(void* L) {
                 uintptr_t,uintptr_t*,uintptr_t,int,int,int,int,int,int)>(base+0x98b0a0);
             auto mode = reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0)(L,4,nullptr);
             const int encircle = mode && !strcmp(mode,"encircle");
-            if (!issue(orders,actor,gar,encircle,0,0,0,6,0)) return 0;
+            // Against a walled port the last flag (read by 9C0230) decides what a fleet does: 0 only blockades it, 1 attacks.
+            auto holder = read<uintptr_t>(ch+0x1e4);
+            auto force = holder ? read<uintptr_t>(holder) : 0;
+            const int storm = !encircle && force && read<unsigned char>(force+0x4a8);
+            if (!issue(orders,actor,gar,encircle,0,0,0,6,storm)) return 0;
         }
         reinterpret_cast<void(__cdecl*)(void*,float)>(base+0xf4b2d0)(L,1);
         return 1;
@@ -636,7 +640,9 @@ extern "C" __declspec(dllexport) int mercenaries(void* L) {
 // RecruitCommanderToForce takes its own 0x44-byte copy by value.
 namespace {
 struct Candidate { unsigned fields[14]; Units traits; };
-struct Candidates { uintptr_t type; Units people, extra; };
+// The engine (97F9C0, 7F97F0) also fills two values after `extra`. Without room for them it overwrites our stack.
+struct Candidates { uintptr_t type; Units people, extra; unsigned tail[2]; };
+static_assert(sizeof(Candidates)==0x24);
 static_assert(sizeof(Candidate)==0x44);
 }
 
@@ -990,6 +996,10 @@ struct RivalCourts {
     unsigned count=0;
     uintptr_t player=0;
     char player_key[64]{};
+    // The factions of the stock AI, so that their offers can be named to the watcher.
+    uintptr_t stock[256]{};
+    char stock_keys[256][64]{};
+    unsigned stock_count=0;
     bool open(uintptr_t negotiation) const {
         return count && model && observer.first!=uintptr_t(&observer.tail) &&
             read<uintptr_t>(observer.first+8)==model+0x230 &&
@@ -1086,9 +1096,39 @@ int player_offer(uintptr_t neg) {
     return ask_court(request,id,45000);
 }
 
+// A stock faction offered a free trade, pact or access deal to a court. The
+// rules its model set for such offers answer at once, as in ATTILA. Returns -1
+// for every other offer and if the rules leave it open: the model sees it later.
+int stock_offer(uintptr_t neg) {
+    auto from=read<uintptr_t>(neg+0x10), to=read<uintptr_t>(neg+0x14);
+    unsigned rival=0, sender=0;
+    while (rival<courts.count && courts.factions[rival]!=to) ++rival;
+    while (sender<courts.stock_count && courts.stock[sender]!=from) ++sender;
+    auto actions=read<uintptr_t*>(neg+0x514);
+    auto n=read<unsigned>(neg+0x510);
+    if (rival==courts.count || sender==courts.stock_count || courts.watched(from) || !actions || n>32) return -1;
+    char terms[128]{}, id[48], request[512];
+    size_t used=0;
+    for (unsigned i=0;i<n;++i) {
+        if (!actions[i] || !reinterpret_cast<bool(__thiscall*)(uintptr_t)>(observer.module+0x9a7030)(actions[i])) continue;
+        auto name=i==0 ? "trade_agreement" : i==16 ? "non_aggression_pact" : i==1 || i==17 ? "military_access" : nullptr;
+        if (!name) return -1;
+        used+=snprintf(terms+used,sizeof(terms)-used,"%s%s",used ? "," : "",name);
+    }
+    if (!used) return -1;
+    static unsigned sequence=0;
+    snprintf(id,sizeof(id),"dip-pol-%lu-%u",GetTickCount(),++sequence);
+    snprintf(request,sizeof(request),
+        "{\"request_id\":\"%s\",\"proposer\":\"%s\",\"recipient\":\"%s\",\"actions\":\"%s\","
+        "\"offer_gold\":0,\"demand_gold\":0,\"policy_only\":true}\n",
+        id,courts.stock_keys[sender],courts.keys[rival],terms);
+    return ask_court(request,id,250);
+}
+
 void __fastcall respond_to_rival(uintptr_t cai, uintptr_t, uintptr_t neg, int arg) {
     auto base=observer.module;
     int answer=player_offer(neg);
+    if (answer<0 && courts.handles(neg)) answer=stock_offer(neg);
     if (answer>=0) {
         reinterpret_cast<void(__thiscall*)(uintptr_t)>(base+(answer ? 0x9e9e00 : 0x9eb600))(neg);
         return;
@@ -1103,26 +1143,52 @@ void __fastcall respond_to_rival(uintptr_t cai, uintptr_t, uintptr_t neg, int ar
     reinterpret_cast<void(__thiscall*)(uintptr_t,uintptr_t,int)>(base+0x813a30)(cai,neg,arg);
 }
 
-// April 2026 x86 campaign thread only. The operand of this particular
-// CALL is aligned. Leave other builds and other mods' handlers untouched.
+// The stock AI combines the weak units of an army into fewer full ones if one
+// of them needs more than a turn to replenish. It asks only here. Units of a
+// court report no wait, so they stay as they are and replenish.
+unsigned kept_apart=0;
+int __fastcall turns_to_replenish(uintptr_t card, uintptr_t) {
+    auto turns=reinterpret_cast<int(__thiscall*)(uintptr_t)>(observer.module+0x86de00)(card);
+    if (turns<=1) return turns;
+    __try {
+        auto force=force_of(read<uintptr_t>(card+0xa8));
+        auto units=force ? read<uintptr_t*>(force+0x450) : nullptr;
+        for (unsigned i=0;units && i<read<unsigned>(force+0x44c);++i) {
+            auto commander=read<uintptr_t>(read<uintptr_t>(units[i])+0x114);
+            auto ch=commander ? read<uintptr_t>(commander) : 0;
+            if (!ch) continue;
+            if (courts.watched(read<uintptr_t>(read<uintptr_t>(ch+0x1dc)))) { ++kept_apart; return 0; }
+            break;
+        }
+    } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    return turns;
+}
+
+// April 2026 x86 campaign thread only. The operand of these particular
+// CALLs is aligned. Leave other builds and other mods' handlers untouched.
 // No generated code or changes to the game files.
-bool court_response(bool enabled) {
+bool redirect(uintptr_t call, uintptr_t target, uintptr_t ours, bool enabled) {
     auto base=observer.module;
-    if (!base || read<unsigned char>(base+0x9ecc2f)!=0xe8) return false;
-    auto destination=reinterpret_cast<volatile LONG*>(base+0x9ecc30);
-    auto stock=LONG(0x813a30-0x9ecc34);
-    auto rival=LONG(uintptr_t(&respond_to_rival)-(base+0x9ecc34));
+    if (!base || read<unsigned char>(base+call)!=0xe8) return false;
+    auto destination=reinterpret_cast<volatile LONG*>(base+call+1);
+    auto stock=LONG(target-(call+5));
+    auto rival=LONG(ours-(base+call+5));
     auto expected=enabled ? stock : rival;
     auto desired=enabled ? rival : stock;
     if (*destination==desired) return true;
     if (*destination!=expected) return false;
     DWORD protection=0,ignored=0;
-    auto operand=reinterpret_cast<void*>(base+0x9ecc30);
+    auto operand=reinterpret_cast<void*>(base+call+1);
     if (!VirtualProtect(operand,4,PAGE_EXECUTE_READWRITE,&protection)) return false;
     LONG previous=InterlockedCompareExchange(destination,desired,expected);
     VirtualProtect(operand,4,protection,&ignored);
     FlushInstructionCache(GetCurrentProcess(),operand,4);
     return previous==expected;
+}
+
+bool court_response(bool enabled) {
+    return redirect(0x9ecc2f,0x813a30,uintptr_t(&respond_to_rival),enabled) &&
+        redirect(0xbc5653,0x86de00,uintptr_t(&turns_to_replenish),enabled);
 }
 }
 
@@ -1144,6 +1210,14 @@ extern "C" __declspec(dllexport) int diplomacy_events(void* L) {
             strcpy_s(courts.keys[courts.count],key);
             courts.factions[courts.count++]=f;
             strcpy_s(buf,"ok");
+        } else if (!strcmp(op,"stock")) {
+            auto f=object(base,L,3,"FACTION_SCRIPT_INTERFACE");
+            auto key=reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0)(L,4,nullptr);
+            if (!f || courts.model!=model || courts.stock_count>=256 ||
+                !key || strlen(key)>=sizeof(courts.stock_keys[0])) return 0;
+            strcpy_s(courts.stock_keys[courts.stock_count],key);
+            courts.stock[courts.stock_count++]=f;
+            strcpy_s(buf,"ok");
         } else if (!strcmp(op,"player")) {
             auto f=object(base,L,3,"FACTION_SCRIPT_INTERFACE");
             auto key=reinterpret_cast<const char*(__cdecl*)(void*,int,size_t*)>(base+0xf4b9d0)(L,4,nullptr);
@@ -1158,6 +1232,8 @@ extern "C" __declspec(dllexport) int diplomacy_events(void* L) {
             snprintf(buf,sizeof(buf),"%x",f);
         } else if (!strcmp(op,"declined")) {
             snprintf(buf,sizeof(buf),"%u",declined_outgoing);
+        } else if (!strcmp(op,"kept_apart")) {
+            snprintf(buf,sizeof(buf),"%u",kept_apart);
         } else if (!strcmp(op,"pop")) {
             size_t used=0;
             for (unsigned i=0;i<o.count;++i) {
@@ -1172,6 +1248,7 @@ extern "C" __declspec(dllexport) int diplomacy_events(void* L) {
             if (!start && strcmp(op,"stop")) return 0;
             courts.count=0;
             courts.player=0;
+            courts.stock_count=0;
             courts.model=start ? model : 0;
             if (o.module && !court_response(false)) return 0;
             if (start) {

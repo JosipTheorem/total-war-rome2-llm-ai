@@ -50,7 +50,7 @@ _G.twase.unit = function(key)
     local u = db.units[key]
     if u then return { recruitment_cost = u.recruitment_cost, upkeep_cost = u.upkeep_cost, create_time = u.create_time } end
     local ship = db.ships and db.ships[key]
-    if ship then return { recruitment_cost = ship[1], upkeep_cost = ship[2], create_time = ship[3] } end
+    if ship then return { recruitment_cost = ship[1], upkeep_cost = ship[2], create_time = ship[3], crew_value = ship[4] } end
 end
 -- ROME II's buildings have no upkeep in gold.
 _G.twase.building_level = function(key)
@@ -60,6 +60,7 @@ _G.twase.building_level = function(key)
                  walls = row[5] == true }
     end
 end
+_G.twase.building_food = function(key) return key and db.food and db.food[key] or 0 end
 _G.twase.faction_attitude = function(f, other)
     local tick = LLM_BRIDGE.ticks
     if LLM_BRIDGE.attitude_tick ~= tick then
@@ -210,7 +211,10 @@ function M.enable_diplomacy_hook(keys)
             if f:is_human() then
                 -- The court answers the player's own proposals at once.
                 events(model,"player",f,f:name())
-            elseif watched[f:name()] and events(model,"watch",f,f:name())=="ok" then
+            elseif not watched[f:name()] then
+                -- Its free routine offers are answered by the rules the court's model set.
+                events(model,"stock",f,f:name())
+            elseif events(model,"watch",f,f:name())=="ok" then
                 remaining[f:name()]=nil
             end
         end
@@ -228,6 +232,10 @@ end
 -- Offers the stock AI tried to send for a watched rival since the DLL loaded.
 function M.declined_outgoing()
     return events and tonumber(events(gi():model(), "declined"))
+end
+-- Weak units of watched rivals that the stock AI would have combined, counted since the DLL loaded.
+function M.merges_refused()
+    return events and tonumber(events(gi():model(), "kept_apart"))
 end
 function M.pop_incoming_offers()
     if not events or not next(watched) then return true,"[]" end
@@ -312,7 +320,9 @@ end
 
 -- Units this army or fleet can take now, with the free places in the province's queue this turn.
 -- Mercenaries and levies join at once, so they need neither muster nor a place in the queue.
-local function pool(ch)
+-- `blocked`, if given, receives the units that are there but cannot be taken now.
+local function pool(ch, blocked)
+    blocked = blocked or {}
     if ch:faction():is_human() or not ch:has_military_force()
         or ch:character_type("colonel") or ch:is_besieging()
         or ch:military_force():unit_list():num_items() >= 20 then return {} end
@@ -328,6 +338,8 @@ local function pool(ch)
                 -- The writer enters muster immediately before submission.
                 if left > 0 and (flags == "0" or flags == "16384") then
                     options[#options+1] = {key=key, cost=tonumber(cost), flags=0, instant=false, native=true, slots=left}
+                else
+                    blocked[key] = {cost=tonumber(cost), flags=flags, queue_full=left == 0}
                 end
             end
         end
@@ -340,6 +352,8 @@ local function pool(ch)
         if flags == "0" and not seen[key] then
             seen[key] = true
             options[#options+1] = {key=key, cost=tonumber(cost), flags=0, instant=true, mercenary=true, stock=tonumber(stock)}
+        elseif not seen[key] then
+            blocked[key] = blocked[key] or {cost=tonumber(cost), flags=flags, sold_out=stock == "0"}
         end
     end
     return options
@@ -409,7 +423,7 @@ end
 
 function M.propose_deal(model,a,b,spec,offer,demand,consent)
     if not negotiate then return false,"native diplomacy unavailable" end
-    if consent==false then return false,"recipient court declined" end
+    if consent==false then return false,b:name().." declined" end
     if a:is_human() or a:name()==b:name() then return false,"requires another faction" end
     local ask_player=b:is_human()
     offer,demand=tonumber(offer),tonumber(demand)
@@ -476,7 +490,14 @@ function M.propose_deal(model,a,b,spec,offer,demand,consent)
         else settled=settled and active(a,b,name) and active(b,a,name) end
     end
     if not settled then
-        return false,"native deal declined or settlement unconfirmed"
+        local what=#terms>0 and package_terms or "gift"
+        -- The game closes every offer it has answered (-2). If nothing changed, the answer was no.
+        local changed=a:treasury()~=aa or b:treasury()~=bb
+        for _,name in ipairs(terms) do
+            changed=changed or active(a,b,name=="make_tributary" and "vassal" or name)
+        end
+        if not changed and (result==-2 or result==2) then return false,b:name().." declined "..what end
+        return false,what.." with "..b:name().." not confirmed by the game"
     end
     return true,"native agreement verified "..(#terms>0 and package_terms or "gift").." net="..gold
 end
@@ -737,6 +758,10 @@ end
 function M.probe_character_recruit(model, ch)
     local b = LLM_BRIDGE
     local options = pool(ch)
+    for _, option in ipairs(options) do
+        local unit = _G.twase.unit(option.key) or {}
+        option.upkeep_cost, option.create_time = unit.upkeep_cost, unit.create_time
+    end
     return true, { status = "rome2_local", pool = options, pool_json = #options == 0 and "[]" or nil }
 end
 
@@ -812,12 +837,25 @@ function M.restore_orders(data)
     if has_pending() then watch_deliveries() end
 end
 
+local function why_not(ch, unit)
+    if ch:military_force():unit_list():num_items() >= 20 then return "army already has 20 units" end
+    if ch:is_besieging() then return "the army is besieging" end
+    if not unit then return "not available where the army is now" end
+    if unit.sold_out then return "none left for hire here this turn" end
+    local gold = available(ch:faction())
+    if unit.cost > gold then return "not enough gold: costs " .. unit.cost .. ", " .. gold .. " left" end
+    if unit.queue_full then return "the province's recruitment queue is full" end
+    if math.floor(tonumber(unit.flags) / 32768) % 2 == 1 then return "army has 20 units with those in training" end
+    return "the game refuses this unit here now (code " .. unit.flags .. ")"
+end
+
 function M.recruit_unit(model, ch, unit_key)
     local f, cost, native, mercenary = ch:faction(), nil, false, false
-    for _, entry in ipairs(pool(ch)) do
+    local blocked = {}
+    for _, entry in ipairs(pool(ch, blocked)) do
         if entry.key == unit_key then cost, native, mercenary = entry.cost, entry.native, entry.mercenary end
     end
-    if not cost then return false, "unit unavailable in local recruitment pool" end
+    if not cost then return false, why_not(ch, blocked[unit_key]) end
     local b = LLM_BRIDGE
     if b.recruit_turn ~= model:turn_number() then b.recruit_turn, b.recruits = model:turn_number(), {} end
     b.recruit_pending = b.recruit_pending or {}
@@ -939,6 +977,8 @@ function M.probe_slot(model, slot)
             local cost_num = tonumber(cost)
             keys[#keys+1] = key
             result.options[key] = {create_cost=cost_num, create_time=tonumber(turns)}
+            local change = _G.twase.building_food(key) - _G.twase.building_food(result.building_key)
+            if change ~= 0 then result.options[key].food_change = {[result.building_key or ""] = change} end
             if cost_num then
                 costs[key] = cost_num
                 has_costs = true
@@ -962,6 +1002,7 @@ local function start_project(model, slot, key, owner)
     end
     local ok, info = M.probe_slot(model, slot)
     if not ok then return false, info end
+    if key == "@dismantle" and info.project_kind == "dismantle" then return true, "already being demolished" end
     if info.is_constructing or not info.has_site then return false, "busy or unavailable site" end
     local budget = available(f)
     if not key then
@@ -1060,9 +1101,10 @@ function M.merge_units(model, ch, ...) return army_order(model, "merge", ch, nil
 function M.transfer_units(model, ch, target, ...) return army_order(model, "transfer", ch, target, ...) end
 
 function M.attack_character(model,ch,target,expected)
+    if not target then return false,"the target army no longer exists" end
     local f, enemy = ch:faction(),target:faction()
     if f:is_human() or not ch:has_military_force() or not target:has_military_force()
-        or (expected and expected~=enemy:name()) or not f:at_war_with(enemy)
+        or (expected and expected~=enemy:name()) or not (enemy:name()=="rebels" or f:at_war_with(enemy))
         or target:military_force():general_character():cqi()~=target:cqi() then
         return false,"invalid enemy general"
     end

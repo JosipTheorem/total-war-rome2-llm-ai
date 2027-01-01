@@ -24,7 +24,7 @@ _ROLE_SHORT = {
 
 # One line: early_turn.py and front_checks.py pick rules by line.
 _BUILD_LEGEND = (
-    '`build_options` "slot_index:u|s|n:building_key:cost g/turns t[/upk upkeep_cost]", u = upgrade of the building now in '
+    '`build_options` "slot_index:u|s|n:building_key:cost g/turns t[/upk upkeep_cost][/food change of `our_faction.food`]", u = upgrade of the building now in '
     "that slot, s = swaps it for another building of the same or lower level, n = new building in an empty slot. "
     '`repair_options` "slot_index:building_key@health%:cost g". '
     "`interior_summary.top_interior_upgrades` = more upgrades you can order, in quiet cities. "
@@ -85,9 +85,11 @@ def build_option(option: Any, buildings: dict[str, str] | None = None) -> Any:
         text += f"/{option['create_time']}t"
     if option.get("upkeep_cost"):
         text += f"/upk{option['upkeep_cost']}"
+    if option.get("food"):
+        text += f"/food{option['food']:+d}"
     if old and (buildings or {}).get(str(slot)) != old:
         text += f"|from={old}"
-    known = ("kind", "slot_index", "building_key", "cost", "create_time", "upkeep_cost", "from_building")
+    known = ("kind", "slot_index", "building_key", "cost", "create_time", "upkeep_cost", "from_building", "food")
     return "|".join([text, *_extras(option, known)])
 
 
@@ -214,13 +216,17 @@ def our_faction(own: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
         out["armies"] = [own_army(a, names) for a in out["armies"]]
     if isinstance(out.get("force_management"), dict):
         force = dict(out["force_management"])
-        if "treasury" in own and force.get("treasury") == own["treasury"]:
-            force.pop("treasury")
+        if "treasury" in own:  # the one figure to plan with, already lowered to what can be spent
+            force.pop("treasury", None)
+            force.pop("rome2_available_gold", None)
         if isinstance(force.get("candidates"), list):
             force["candidates"] = _candidates(force["candidates"])
         out["force_management"] = force
     if isinstance(out.get("levy_pool"), dict):
         out["levy_pool"] = {k: _levy(k, v) for k, v in out["levy_pool"].items()}
+    if isinstance(out.get("empty_slots"), dict):
+        empty = out["empty_slots"]
+        out["empty_slots"] = {**empty, "cities": {k: [build_option(o) for o in v] for k, v in empty["cities"].items()}}
     if isinstance(out.get("interior_summary"), dict):
         inner = dict(out["interior_summary"])
         # `top_interior_upgrades` stays as it is: as short text, a model once built one city's upgrade in another city.
@@ -328,6 +334,10 @@ def foreign_faction(fac: Any, own_key: Any = None) -> Any:
             parts.append(f"{label}={fac[key]}")
     if fac.get("trade"):
         parts.append("trade")
+    if fac.get("court"):
+        parts.append(f"court={fac['court']}")
+    if fac.get("no_contact"):
+        parts.append("no_contact")
     if fac.get("religion"):
         parts.append(f"rel={fac['religion']}")
     if fac.get("rel") == "at_war" and own_key in (fac.get("wars") or []):  # the relation already says so
@@ -335,7 +345,7 @@ def foreign_faction(fac: Any, own_key: Any = None) -> Any:
     for key, label in (("treaties", "treaties"), ("wars", "war"), ("allies", "allies"), ("vassals", "vassals"), ("overlord", "overlord")):
         if fac.get(key):
             parts.append(f"{label}={','.join(map(str, fac[key]))}")
-    parts += _extras(fac, ("key", "rel", "reg", "dist", "dir", "rank", "att", "trade", "religion", "treaties", "wars",
+    parts += _extras(fac, ("key", "rel", "reg", "dist", "dir", "rank", "att", "trade", "court", "no_contact", "religion", "treaties", "wars",
                            "allies", "vassals", "overlord", "regs", "armies"))
     out: dict[str, Any] = {"f": "|".join(parts)}
     if fac.get("regs"):

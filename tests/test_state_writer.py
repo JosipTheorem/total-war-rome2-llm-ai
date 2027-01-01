@@ -2723,7 +2723,7 @@ class TestOptimizedReaderAndWriterBundles(unittest.TestCase):
             by_k = {f["key"]: f for f in dc["factions"]}
             self.assertIn("attitudes", by_k["f2"])
             self.assertIn("attitudes", by_k["f1"])
-            self.assertNotIn("attitudes", by_k["f3"])
+            self.assertEqual(by_k["f3"]["attitudes"], {"f2": 15})  # only toward the focus faction
 
             (td_path / "request.txt").write_text("tok-f|full=1", encoding="utf-8")
             lua.globals().state_reader.check_request()

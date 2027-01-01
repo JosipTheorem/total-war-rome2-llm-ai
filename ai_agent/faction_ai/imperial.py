@@ -283,6 +283,7 @@ def build_hybrid_briefing(
                     "building_key": opt.get("building_key"),
                     "cost": opt.get("cost"),
                     "kind": opt.get("kind"),
+                    **({"food_change": opt["food"]} if opt.get("food") else {}),
                     **({"recommended_reason": opt["recommended_reason"]} if "recommended_reason" in opt else {}),
                 },
             ))

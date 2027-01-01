@@ -82,7 +82,15 @@ A reusable guide for any AI assistant creating or editing my Total War / strateg
 - **User-supplied audio comes first:** Whenever I give specific sound effects or music files, always use those exact files.
 - **Bass booms:** Use subtle cinematic low booms sparingly, lined up precisely with major turning points.
 
-## 9. How to Communicate With Me
+## 9. Filming (from the Four Romes match)
+- **Film the action, never empty land.** Move the camera to new, interesting places every 5 turns.
+- **Big moments get a short still clip before and after.** No fancy camera move needed; reload a save if the moment was missed.
+- **Review every 5 turns** and fix bugs that are found. Report in plain words: a small table, what happened, the best letter lines.
+- **Keep filming until a quota runs out,** unless told otherwise, and go on after the reset.
+- **Prompts give information, not commands.** The characters decide for themselves. Exceptions come from the user only.
+- **Be open about changes.** If prompts or players changed during the match, the video says so.
+
+## 10. How to Communicate With Me
 - Explain changes in **plain, everyday words** — describe sections by what appears on screen and their timestamp, not internal IDs, file names, or coding terms (unless I ask).
 - Point out clearly if I missed a popular movie character picture, and tell me straight if a name is minor/book-only (like Bergil or Imrahil).
 - When I ask a factual question about a moment in the game, verify it from the real campaign data before answering.

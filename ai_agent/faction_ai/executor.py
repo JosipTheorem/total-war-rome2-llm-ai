@@ -65,6 +65,8 @@ STANCE_RESET_POLL_S = 0.15
 STANCE_RESET_POLLS = 4
 # Multiple cm.attack() calls in one Lua tick drop earlier attacks; separate them across ticks.
 ATTACK_BATCH_GAP_S = 0.35
+# ROME II has one battle open at a time and refuses every attack until it is over.
+BATTLE_OVER_LIMIT_S = 10.0
 
 _TREATY_ALIASES = {
     "trade": "trade_agreement",
@@ -598,6 +600,9 @@ def validate_orders(
         otype = order.get("type")
         if otype == "upgrade_building":
             otype = "construct_building"
+        if otype == "offer_peace" and (order.get("offer_gold") or order.get("demand_gold")):
+            otype = "propose_deal"  # only a deal can carry the gold
+            order = {**order, "type": otype, "actions": ["peace"]}
 
         if otype in DIPLOMACY_ORDER_TYPES:
             target = order.get("target_faction_key")
@@ -611,6 +616,10 @@ def validate_orders(
                 continue
             if target not in notable_by_key and target not in effective_war:
                 rejected.append({"order": order, "reason": f"target_faction_key {target!r} not in briefing"})
+                continue
+
+            if otype == "propose_deal" and target == config.PEACEFUL_OBSERVER_FACTION:
+                rejected.append({"order": order, "reason": "this faction only observes: it makes no deals"})
                 continue
 
             if otype == "declare_war":
@@ -694,8 +703,11 @@ def validate_orders(
                 if not norm_acts and offer_gold == 0 and demand_gold == 0:
                     rejected.append({"order": order, "reason": "propose_deal requires actions/treaty or gold"})
                     continue
-                if offer_gold > remaining_treasury:
+                if offer_gold and offer_gold > remaining_treasury:
                     rejected.append({"order": order, "reason": f"insufficient treasury ({remaining_treasury} < {offer_gold}) for offer_gold"})
+                    continue
+                if config.is_rome2_faction(own_key) and (notable_by_key.get(target) or {}).get("no_contact"):
+                    rejected.append({"order": order, "reason": f"no diplomatic contact with {target!r} yet; no deal is possible until we meet"})
                     continue
                 at_war = target in effective_war
                 if "peace" in norm_acts and not at_war:
@@ -1060,7 +1072,8 @@ def validate_orders(
             cur_units = int(army.get("unit_count") or 0) + (recruits_already_queued or {}).get(cqi, 0)
             max_units = int(army.get("max_units") or 20)
             if cur_units + rec_done >= max_units:
-                rejected.append({"order": order, "reason": f"army {cqi} is already at unit cap ({cur_units}/{max_units})"})
+                ordered = f" units + {rec_done} ordered this turn" if rec_done else ""
+                rejected.append({"order": order, "reason": f"army {cqi} is already at unit cap ({cur_units}{ordered}/{max_units})"})
                 continue
             rec_opts = army.get("recruit_options")
             if not isinstance(rec_opts, list):
@@ -1310,19 +1323,6 @@ def validate_orders(
                         }
                     )
                     continue
-            # ROME II reports how many items there are, not which ones.
-            has_items = bool(
-                siege_info.get("completed") or siege_info.get("queued")
-                or siege_info.get("completed_count") or siege_info.get("queued_count")
-            )
-            explicit_equip = order.get("equipment") is not None or order.get("item_key") is not None
-            build_flag = order.get("build_equipment")
-            should_build = (
-                otype == "build_siege_equipment"
-                or build_flag is True
-                or explicit_equip
-                or (build_flag is not False and not has_items)
-            )
             seen_cqis.add(cqi)
             valid.append(
                 {
@@ -1330,7 +1330,6 @@ def validate_orders(
                     "cqi": cqi,
                     "besieging_region_key": army.get("besieging_region_key"),
                     "equipment": spec,
-                    "build_equipment": bool(should_build),
                     "reason": order.get("reason", ""),
                 }
             )
@@ -1591,6 +1590,22 @@ def validate_orders(
                         f"({ix}, {iy}) lies across the sea with no land route, and the game does not board ships by itself. "
                         f'To cross, send move_army with "embark": true to ({board[0]}, {board[1]}), then sail on from there.')})
                     continue
+            inside_no_stop_sea = None
+            if (
+                target_city is None and terrain_map is not None
+                and terrain_map.is_open_sea(ix, iy) and not terrain_map.can_stop_at_sea(ix, iy)
+            ):
+                taken = {(round(a["x"]), round(a["y"])) for a in own_armies.values() if _is_number(a.get("x")) and _is_number(a.get("y"))}
+                taken |= {(v["x"], v["y"]) for v in valid if v.get("type") == "move_army"}
+                stop = terrain_map.nearest_sea_stop(ix, iy, taken)
+                if stop is None or (
+                    _is_number(army.get("x")) and _is_number(army.get("y")) and math.dist(stop, (army["x"], army["y"])) <= 2
+                ):
+                    rejected.append({"order": order, "reason": (
+                        f"ships can sail across the sea at ({ix}, {iy}) but not stop in it, and army {cqi} is already at the stop "
+                        "nearest to that point. A destination beyond that sea works.")})
+                    continue
+                inside_no_stop_sea, (ix, iy) = [ix, iy], stop
             if target_city is None and land_army:
                 target_city = city_at.get((ix, iy))
             # Only our own goal translation may supply these; the model's fields are ignored.
@@ -1619,7 +1634,8 @@ def validate_orders(
                     approach_region, city = hostile_city
                     learned = config.closest_staging(briefing.get("campaign_name"), approach_region)
                     blocked, _ = collect_astar_obstacles(briefing, str(own_key or ""))
-                    tiles = [] if learned is not None and math.dist(here, city) <= learned + 0.1 else city_approach_tiles(
+                    tiles = [] if learned is not None and math.dist(here, city) <= min(
+                        learned + 0.1, config.SURE_CITY_STAGING_TILES) else city_approach_tiles(
                         terrain_map, here, city, blocked - {here})
                     if not tiles:
                         rejected.append({"order": order, "reason": (
@@ -1638,7 +1654,7 @@ def validate_orders(
                 if holder is not None and holder != cqi and land_army:
                     rejected.append({"order": order, "reason": (
                         f"army {holder} is already inside {target_city} and a city holds one army; entering would move your "
-                        "units into it. Use move_army to a tile beside the city, or merge_units/transfer_units when close.")})
+                        "units into it. Use move_army to a tile beside the city, or transfer_units when close.")})
                     continue
             start = (int(round(army["x"])), int(round(army["y"]))) if (
                 _is_number(army.get("x")) and _is_number(army.get("y"))
@@ -1697,6 +1713,10 @@ def validate_orders(
             }
             if fallback is not None:
                 valid_move["terrain_fallback"] = True
+            if inside_no_stop_sea:
+                valid_move.update(terrain_fallback=True, requested_xy=inside_no_stop_sea, note=(
+                    f"ships can sail across the sea at ({inside_no_stop_sea[0]}, {inside_no_stop_sea[1]}) but not stop in it; "
+                    f"army {cqi} was sent to ({ix}, {iy}), the nearest stop"))
             if target_city:
                 # The game's own "enter this city" order, from any distance. Aimed at coordinates, an army stops
                 # beside the city and can jump from one side to the other every turn (Salona, WRE/ERE run T13-25).
@@ -2188,7 +2208,7 @@ def build_state_writer_batches(
             lock_and_unlock(order["cqi"])
         elif otype in ("maintain_siege", "build_siege_equipment"):
             cqi = order["cqi"]
-            if order.get("build_equipment"):
+            if otype == "build_siege_equipment":
                 b_act = {
                     "type": "build_siege_equipment",
                     "faction_key": faction_key,
@@ -2593,7 +2613,7 @@ def _retry_transient_immediate_batch(
         sub_results = list(sub_ack.get("actions") or [])
         if len(cur_results) == len(orig_actions) and len(sub_results) == len(retry_indices):
             for idx, new_res in zip(retry_indices, sub_results):
-                cur_results[idx] = new_res
+                cur_results[idx] = {**new_res, "index": idx + 1}  # its place in the original batch
             all_ok = all(bool(a.get("ok")) for a in cur_results)
             any_ok = any(bool(a.get("ok")) for a in cur_results)
             cur_ack = {
@@ -2878,7 +2898,9 @@ def submit_batches(
         if a.get("type") in ("move_to", "join_garrison") and _is_int(a.get("character_cqi"))
     }
     acks: list[dict[str, Any]] = []
-    new_army_acks: list[dict[str, Any]] = []  # returned last: callers pair batches and acks by position
+    # Recruits of new armies go last in both lists: callers pair batches and acks by position.
+    new_army_batches: list[dict[str, Any]] = []
+    new_army_acks: list[dict[str, Any]] = []
     saw_move_to = False
     saw_stance_flip = False
     saw_attack = False
@@ -2912,6 +2934,7 @@ def submit_batches(
         if is_siege_followup and undefended_fallback_cqis:
             acts = [action for action in acts if action.get("character_cqi") not in undefended_fallback_cqis]
             if not acts:
+                acks.append({"command_id": batch["command_id"], "status": "skipped", "actions": []})
                 continue
             batch = {**batch, "actions": acts}
         if is_siege_followup and siege_wait_s > 0:
@@ -2986,6 +3009,22 @@ def submit_batches(
                 ack = sw_write.wait_for_result(
                     dispatch_batch["command_id"], result_path, timeout_s=timeout_s,
                     accept_queued=dispatch_batch["turn_phase"] != "immediate",
+                )
+        refused = next((
+            a for a, r in zip(acts, ack.get("actions") or [])
+            if a.get("type") == "attack" and "engine refused" in str(r.get("message") or "")
+        ), None)
+        if refused and ((ack.get("after") or {}).get("pending_battle") or {}).get("is_active"):
+            with measure("open_battle_wait"):
+                battle_over = settle.battle_over(
+                    refused["character_cqi"], BATTLE_OVER_LIMIT_S, sleep_fn=sleep_fn,
+                    command_path=command_path, result_path=result_path,
+                )
+            if battle_over:
+                ack = _retry_transient_immediate_batch(
+                    batch, ack, error_needle="engine refused", prefix="attack_retry", retry_wait_s=0.0, max_retries=1,
+                    command_path=command_path, result_path=result_path, timeout_s=timeout_s, sleep_fn=sleep_fn,
+                    before_write=before_write,
                 )
         if is_siege_followup:
             ack = _retry_transient_immediate_batch(
@@ -3079,6 +3118,7 @@ def submit_batches(
                                 "ok": isinstance(rec_res, dict) and rec_res.get("ok") is True,
                                 "message": str(rec_res.get("message") or "") if isinstance(rec_res, dict) else "",
                             })
+                new_army_batches.append(rec_batch)
                 new_army_acks.append(rec_ack)
         if muster_dependencies:
             muster_confirmed.update(_observed_muster(ack))
@@ -3105,4 +3145,5 @@ def submit_batches(
             saw_siege_attack = True
         if is_propose_deal_batch:
             saw_propose_deal = True
+    batches.extend(new_army_batches)
     return acks + new_army_acks

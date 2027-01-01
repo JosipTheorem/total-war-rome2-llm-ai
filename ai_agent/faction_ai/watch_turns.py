@@ -799,6 +799,7 @@ def handle_pending_diplomacy_request(
                     player_faction_key=player_faction_key,
                     locked_slots=memory.get("locked_slots"),
                     include_leader_profile=include_faction_lore,
+                    answering=proposer,
                 )
             except Exception:  # noqa: BLE001
                 pass
@@ -984,6 +985,7 @@ def handle_pending_player_chat(
                 player_faction_key=player_faction_key,
                 locked_slots=memory.get("locked_slots"),
                 include_leader_profile=include_faction_lore,
+                answering=player_faction_key,
             )
         except Exception as exc:  # noqa: BLE001
             _log(f"WARNING: could not build chat briefing for {faction_key}: {exc}")
@@ -2607,6 +2609,8 @@ def watch_turns(
         terrain = _rt_mod.load_or_probe_terrain_map(state, refresh_state=False)
         shared_cache: dict[str, Any] = {}
         launched = []
+        for key, peer in (prepared.get("peers") or {}).items():
+            _rt_mod.remember_treaties(key, (peer or {}).get("treaty"))
         for key in factions:
             mode = imperial_mode or config.IMPERIAL_MODE_BY_FACTION.get(key, config.IMPERIAL_MODE)
             if key in spec_futures and spec_futures[key][0] != turn:
@@ -2653,7 +2657,7 @@ def watch_turns(
                     "debug_reasons": debug_reasons,
                     "chat_dir": chat_dir,
                     "chat_recipients": (
-                        (set(profiles) - {key}) | ({player_faction_key} if player_faction_key else set())
+                        (set(profiles) - {key}) | ({player_faction_key} if player_faction_key and not config.PLAYER_IS_OBSERVER else set())
                         if chat_dir is not None else None
                     ),
                     "ready_strategic_plan": ready_plan,
@@ -2711,7 +2715,7 @@ def watch_turns(
                 terrain_map=_rt_mod.load_or_probe_terrain_map(state, refresh_state=False), imperial_mode=imperial_mode,
                 chat_dir=chat_dir,
                 chat_recipients=(
-                    (set(profiles) - {key}) | ({player_faction_key} if player_faction_key else set())
+                    (set(profiles) - {key}) | ({player_faction_key} if player_faction_key and not config.PLAYER_IS_OBSERVER else set())
                     if chat_dir is not None else None
                 ),
                 ready_strategic_plan=ready_plan, derived_cache={}, include_faction_lore=include_faction_lore,
@@ -3660,7 +3664,7 @@ def watch_turns(
                     turn_kwargs["chat_profiles"] = {key: profile for key, profile in profiles.items() if key != faction_key}
                     turn_kwargs["chat_ai_settings"] = ai_settings
                     turn_kwargs["chat_recipients"] = set(profiles) - {faction_key}
-                    if player_faction_key:
+                    if player_faction_key and not config.PLAYER_IS_OBSERVER:
                         turn_kwargs["chat_recipients"].add(player_faction_key)
                 with rpc_lock:
                     current_turn_faction = faction_key

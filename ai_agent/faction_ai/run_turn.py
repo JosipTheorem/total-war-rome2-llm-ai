@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from . import config, diplomatic_chat, rolling_session
-from .briefing import build_briefing, hand_construction_to_native_ai
+from .briefing import build_briefing, hand_construction_to_native_ai, met_courts
 from .unfinished_orders import REPLACING_ORDERS, refused_entries, show_unfinished_orders, unfinished_orders
 from .combat import acknowledged_characters, observe_attacks, reconcile_delayed_attacks
 from .executor import (
@@ -344,8 +344,11 @@ def attach_chat_context(
     ]
     out = dict(briefing)
     if include_court_chat:
+        since_turn = int(since_court_turn or 0)
+        if config.COURT_HISTORY_TURNS > 0 and turn_num > 0:
+            since_turn = min(since_turn, max(1, turn_num - config.COURT_HISTORY_TURNS + 1))
         court_history = [
-            m for m in diplomatic_chat.court_history(chat_dir, faction_key, int(since_court_turn or 0))
+            m for m in diplomatic_chat.court_history(chat_dir, faction_key, since_turn)
             if isinstance(m.get("turn"), int) and m["turn"] <= turn_num
         ]
         if court_history:
@@ -408,6 +411,33 @@ def _without(orders: list[dict[str, Any]], removed: list[Any]) -> list[dict[str,
         else:
             kept.append(order)
     return kept
+
+
+def offer_cai_slots(draft_briefing: dict[str, Any], orders: Any, briefing: dict[str, Any], cai_projects: Any) -> set[str]:
+    """The game's own AI builds before the LLM's orders arrive. Offer a drafted building again if that AI has just
+    begun another one in its slot; the writer then replaces it. Returns the slots that already get the drafted one."""
+    if not isinstance(cai_projects, dict):
+        return set()
+    drafted = {r.get("key"): r for r in (draft_briefing.get("our_faction") or {}).get("regions") or []}
+    current = {r.get("key"): r for r in (briefing.get("our_faction") or {}).get("regions") or []}
+    done: set[str] = set()
+    for order in orders or []:
+        if not isinstance(order, dict) or order.get("type") != "construct_building":
+            continue
+        rkey, slot, bkey = order.get("region_key"), order.get("slot_index"), order.get("building_key")
+        begun = cai_projects.get(f"{rkey}:{slot}")
+        if begun is None or rkey not in current:
+            continue
+        if begun == bkey:
+            done.add(f"{rkey}:{slot}")
+            continue
+        options = {o.get("building_key"): o for o in (drafted.get(rkey) or {}).get("build_options") or []
+                   if o.get("slot_index") == slot}
+        if bkey in options:
+            refund = int((options.get(begun) or {}).get("cost") or 0)  # the writer cancels that project first
+            option = {**options[bkey], "cost": max(0, int(options[bkey].get("cost") or 0) - refund)}
+            current[rkey].setdefault("build_options", []).append(option)
+    return done
 
 
 def settle_early_draft(
@@ -695,16 +725,25 @@ def check_fronts(
 
 
 def ask_front_agents(asks: list[tuple[TurnSession, str]]) -> tuple[list[dict[str, Any]], dict[str, int] | None]:
-    """All questions at the same time. Returns each answer with its time, and the tokens of all of them together."""
+    """All questions at the same time. Returns each answer with its time, and the tokens of all of them together.
+
+    A front whose agent fails changes nothing; the others count. Only if all fail is that an error.
+    """
     def ask(item: tuple[TurnSession, str]) -> dict[str, Any]:
         agent, prompt = item
         text = prompt if agent.uses_custom_system_prompt or agent.has_context else f"{agent.system_prompt}\n\n{prompt}"
         started = time.monotonic()
-        answer = agent.plan_prompt(text)["plan"]
+        try:
+            answer = agent.plan_prompt(text)["plan"]
+        except Exception as exc:  # noqa: BLE001
+            agent.close()  # a later question to this front goes to a new agent
+            return {"answer": {}, "seconds": round(time.monotonic() - started, 2), "usage": None, "error": str(exc)}
         return {"answer": answer, "seconds": round(time.monotonic() - started, 2), "usage": agent.last_usage}
 
     with ThreadPoolExecutor(max_workers=max(1, len(asks)), thread_name_prefix="front") as pool:
         replies = list(pool.map(ask, asks))
+    if replies and all("error" in reply for reply in replies):
+        raise RuntimeError(replies[0]["error"])
     usage: dict[str, int] = {}
     for reply in replies:
         for name, value in (reply["usage"] or {}).items():
@@ -756,8 +795,9 @@ def start_front_agents(session: TurnSession, count: int, *, rome2: bool | None =
     if session.draft_seconds is not None:
         limit = min(limit, max(config.FRONT_AGENT_MIN_TIMEOUT_S, session.draft_seconds))
     timeout = min(session.timeout, config.provider_timeout(session.agent, limit))
+    front_model, front_thinking = config.resolve_front_agent_ai(session.agent, session.model, session.thinking)
     agents = [TurnSession(
-        agent=session.agent, model=session.model, thinking=session.thinking, timeout=timeout, steps_budget=1,
+        agent=session.agent, model=front_model, thinking=front_thinking, timeout=timeout, steps_budget=1,
         system_prompt=front_checks.build_front_system_prompt(rome2=rome2),
     ) for _ in range(max(0, count))]
     for agent in agents:
@@ -841,6 +881,10 @@ def draft_turn(
 
     `native_spend_share` (plan_ahead.py): share of the treasury Attila's own AI usually spends before our hold.
     """
+    if chat_recipients is not None:
+        chat_recipients = met_courts(state, faction_key, chat_recipients)
+    if court_profiles is not None:
+        court_profiles = {key: court_profiles[key] for key in met_courts(state, faction_key, court_profiles)}
     personality = _load_personality_text(
         prompt_file,
         faction_key,
@@ -1058,6 +1102,7 @@ def _order_receipt_summary(
     results: list[dict[str, Any]],
     rejected_orders: list[dict[str, Any]] = (),
     combat_updates: list[dict[str, Any]] = (),
+    movement_outcomes: list[dict[str, Any]] = (),
 ) -> str:
     """Summarize observed results, dispatches, and orders stopped before dispatch."""
     summaries = []
@@ -1077,7 +1122,11 @@ def _order_receipt_summary(
         counts = [f"{confirmed} {success}"]
         if skipped or action == "recruit_unit":
             counts.append(f"{skipped} skipped")
-        counts.append(f"{len(failures) - skipped} rejected by ROME II")
+        reasons = list(dict.fromkeys(
+            str(result["message"]) for result in failures
+            if action == "recruit_unit" and result.get("message") and not str(result["message"]).startswith("Skipped ")
+        ))
+        counts.append(f"{len(failures) - skipped} rejected by ROME II" + (f" ({'; '.join(reasons[:3])})" if reasons else ""))
         failed_slots = list(dict.fromkeys(result["slot_name"] for result in failures if result.get("slot_name")))
         locations = f" (affected slots: {', '.join(failed_slots)})" if failed_slots else ""
         summaries.append(f"{label} results — {', '.join(counts)}{locations}.")
@@ -1090,6 +1139,9 @@ def _order_receipt_summary(
         summaries.append("Not done: " + "; ".join(
             f"{n}x {kind} ({why})" for (kind, why), n in refused.most_common(3)
         ) + (f"; {len(refused) - 3} more" if len(refused) > 3 else "") + ".")
+
+    if notes := list(dict.fromkeys(o["note"] for o in movement_outcomes if o.get("note"))):
+        summaries.append("Moves: " + "; ".join(notes[:3]) + ".")
 
     other_failures = dict.fromkeys(
         str(result.get("type") or "unknown")
@@ -1949,10 +2001,37 @@ def _load_and_probe_briefing(
     return state, briefing, probe_ok
 
 
+_TREATY_LISTS = ("non_aggression_pacts_with", "defensive_allies_with", "military_allies_with",
+                 "military_access_with", "vassals", "vassal_of")
+_latest_treaties: dict[str, dict[str, Any]] = {}  # per faction, the last native treaty lists read this session
+
+
+def remember_treaties(faction_key: str, treaty: Any) -> None:
+    """Keep a court's own treaty lists, so that it also knows them when it answers a letter outside its turn."""
+    if isinstance(treaty, dict):
+        _latest_treaties[faction_key] = treaty
+
+
+def _with_own_treaties(state: dict[str, Any], faction_key: str) -> dict[str, Any]:
+    """Return the state with this court's remembered pacts and subjects; the reader's snapshot has none."""
+    treaty = _latest_treaties.get(faction_key)
+    if treaty is None:
+        return state
+    factions = []
+    for fac in state.get("factions") or []:
+        if fac.get("key") == faction_key:
+            wars = set(fac.get("at_war_with") or [])  # a war since then ended the pact
+            fac = {**fac, **{field: [k for k in treaty[field] if k not in wars]
+                             for field in _TREATY_LISTS if isinstance(treaty.get(field), list) and not fac.get(field)}}
+        factions.append(fac)
+    return {**state, "factions": factions}
+
+
 def _copy_treaties(own_fac: dict[str, Any], treaty: dict[str, Any]) -> None:
     """Add the native treaty lists, which the reader's snapshot lacks."""
-    for field in ("non_aggression_pacts_with", "defensive_allies_with", "military_allies_with",
-                  "military_access_with", "vassals", "vassal_of"):
+    if own_fac.get("key"):
+        remember_treaties(own_fac["key"], treaty)
+    for field in _TREATY_LISTS:
         if isinstance(treaty.get(field), list):
             own_fac[field] = treaty[field]
     if treaty.get("can_take_subjects"):
@@ -2133,6 +2212,52 @@ def _hold_back_reason(cqi: int, combat_updates: list[dict[str, Any]], movement_o
                 outcome["status"] == "settlement_not_entered" and outcome.get("movement_left_pct") != 0)):
             return "the army did not get there"
     return None
+
+
+def _marches_after_refused_attacks(
+    orders: list[dict[str, Any]], batches: list[dict[str, Any]], acks: list[dict[str, Any]],
+    briefing: dict[str, Any], state: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Moves towards the target for land armies whose attack the game refused.
+
+    The game refuses an attack it cannot carry out this turn and leaves the army standing with all its movement.
+    """
+    refused: set[int] = set()
+    for batch, ack in zip(batches, acks):
+        actions = batch.get("actions") or []
+        for position, result in enumerate(ack.get("actions") or [], start=1):
+            index = result.get("index", position)
+            if (result.get("type") == "attack" and result.get("ok") is not True and isinstance(index, int)
+                    and 1 <= index <= len(actions) and "engine refused" in str(result.get("message") or "")):
+                refused.add(actions[index - 1].get("character_cqi"))
+    refused -= acknowledged_characters(batches, acks, "attack", "initiate_siege_assault", *MOVEMENT_ACTIONS)
+    if not refused:
+        return []
+    armies = {a["cqi"]: a for a in (briefing.get("our_faction") or {}).get("armies") or []}
+    factions = state.get("factions") or []
+    factions = factions.values() if isinstance(factions, dict) else factions
+    cities = {r.get("key"): (r.get("x"), r.get("y")) for r in state.get("regions") or []}
+    generals = {c.get("cqi"): (c.get("x"), c.get("y")) for f in factions for c in f.get("characters") or []}
+    marches = []
+    for order in orders:
+        army = armies.get(order.get("cqi")) or {}
+        if order.get("type") not in ("attack_settlement", "attack_army") or order["cqi"] not in refused:
+            continue
+        if (army.get("is_navy") or army.get("is_at_sea") or army.get("is_besieging") or army.get("is_blockading")
+                or (army.get("movement_remaining_pct") or 0) < 15):
+            continue
+        target = cities.get(order.get("target_region_key")) or generals.get(order.get("target_cqi")) or (None, None)
+        here = (army.get("x"), army.get("y"))
+        if not all(isinstance(v, (int, float)) for v in (*target, *here)):
+            continue
+        distance = math.dist(here, target)
+        if distance <= 4:
+            continue
+        # Two tiles short of the target; next to a hostile city the validator turns this into a march up to its walls.
+        x, y = (round(t + (h - t) * 2 / distance) for h, t in zip(here, target))
+        marches.append({"type": "move_army", "cqi": order["cqi"], "x": x, "y": y,
+                        "reason": "march towards the target after the game refused the attack"})
+    return marches
 
 
 def _attacks_finished(attackers: set[int], combat_updates: list[dict[str, Any]], done_after: set[int]) -> bool:
@@ -2343,7 +2468,7 @@ def _apply_movement_estimates(
 
 _PROMPT_MOVEMENT_FIELDS = (
     "cqi", "status", "to_xy", "requested_xy", "target_region_key", "movement_left_pct", "retry_method",
-    "units_before", "units_left",
+    "units_before", "units_left", "note",
 )
 
 
@@ -2648,7 +2773,7 @@ def _court_reply(
     if briefing is None:
         briefing = compact_chat_briefing(
             build_briefing(
-                state,
+                _with_own_treaties(state, recipient),
                 recipient,
                 player_faction_key=player_faction_key,
                 include_map=False,
@@ -2970,6 +3095,9 @@ def run_faction_turn(
             our["home_region"] = memory["home_region"]
         if isinstance(our_f, dict) and "treasury_change_last_turn" in our_f:
             our["treasury_change_last_turn"] = our_f["treasury_change_last_turn"]
+        for key in ("income", "expenses", "net_income"):  # the last finished round's totals, read only at turn start
+            if isinstance(our_f, dict) and key in our_f:
+                our.setdefault(key, our_f[key])
         show_unfinished_orders(memory, refreshed, replaced={
             o.get("cqi") for o in valid_orders if o.get("type") in REPLACING_ORDERS
         })
@@ -3051,7 +3179,9 @@ def run_faction_turn(
         key: (chat_ai_settings or {}).get(key) or config.ai_for_faction(key, defaults)
         for key in court_profiles
     }
-    recipients = (set(chat_recipients or ()) | court_profiles.keys()) - {faction_key}
+    met = met_courts(state, faction_key, set(chat_recipients or ()) | court_profiles.keys())
+    court_profiles = {key: profile for key, profile in court_profiles.items() if key in met}
+    recipients = met - {faction_key}
     briefing, inbox = attach_chat_context(
         briefing,
         chat_dir=chat_dir,
@@ -3288,6 +3418,16 @@ def run_faction_turn(
 
         if early is not None:
             with timing.measure("draft_comparison"):
+                begun_already = offer_cai_slots(
+                    early["briefing"], early["plan"].get("orders"), current_briefing,
+                    (prepared_briefing or {}).get("cai_projects") if isinstance(prepared_briefing, dict) else None,
+                )
+                if begun_already:
+                    early["plan"]["orders"] = [
+                        o for o in early["plan"]["orders"]
+                        if not (isinstance(o, dict) and o.get("type") == "construct_building"
+                                and f"{o.get('region_key')}:{o.get('slot_index')}" in begun_already)
+                    ]
                 settled = settle_early_draft(
                     early, current_briefing, prompt_facts(memory, prompt_briefing), terrain_map=terrain_map,
                     movement_goals=movement_goals if directed_movement else None, native_construction=native_construction,
@@ -3664,7 +3804,7 @@ def run_faction_turn(
                         if rec_k not in court_briefing_cache:
                             court_briefing_cache[rec_k] = compact_chat_briefing(
                                 build_briefing(
-                                    current_state,
+                                    _with_own_treaties(current_state, rec_k),
                                     rec_k,
                                     player_faction_key=player_faction_key,
                                     include_map=False,
@@ -3979,6 +4119,28 @@ def run_faction_turn(
                     step_imm = step_imm + _extract_immediate_results(fb_acks)
                     step_deals = step_deals + fb_deals
 
+            if execute and mid_turn and step_acks:
+                marches = _marches_after_refused_attacks(
+                    step_valid, step_batches, step_acks, current_briefing, current_state)
+                march_valid, march_rejected = validate_orders(
+                    marches, current_briefing, terrain_map=terrain_map) if marches else ([], [])
+                if marches:
+                    print(f"[run_turn] {faction_key}: attack refused, marching instead: "
+                          f"{[(o['cqi'], o['x'], o['y']) for o in march_valid]}"
+                          + (f"; not possible: {[(r['order']['cqi'], r['reason'][:90]) for r in march_rejected]}" if march_rejected else ""),
+                          flush=True)
+                if march_valid:
+                    march_batches = build_state_writer_batches(march_valid, faction_key, mid_turn=mid_turn)
+                    march_options = {"before_write": publish_order} if publish_order is not None else {}
+                    with timing.measure("refused_attack_march", step=step):
+                        march_acks = submit_batches(march_batches, timing=timing, timing_step=step, **march_options)
+                    if audit is not None:
+                        audit("refused_attack_march", step=step, valid_orders=march_valid, receipts=march_acks)
+                    step_valid = step_valid + march_valid
+                    step_batches = step_batches + march_batches
+                    step_acks = step_acks + march_acks
+                    step_imm = step_imm + _extract_immediate_results(march_acks)
+
             valid_orders.extend(step_valid)
             rejected_orders.extend(step_rejected)
             batches.extend(step_batches)
@@ -4277,6 +4439,9 @@ def run_faction_turn(
                         option for option in region.get("build_options") or []
                         if option.get("kind") != "new_building"
                     ]
+            empty = ((next_briefing.get("our_faction") or {}).get("empty_slots") or {}).get("cities") or {}
+            for region_key in rejected_empty_regions:
+                empty.pop(region_key, None)
 
             if live_refreshed and after_execute_fn is not None and any(d.get("dispatched_to_human") for d in step_deals):
                 temp_mem = apply_memory_update(
@@ -4516,7 +4681,7 @@ def run_faction_turn(
             )
             active_sessions[faction_key] = session
 
-    receipt_summary = _order_receipt_summary(immediate_results, rejected_orders, combat_history)
+    receipt_summary = _order_receipt_summary(immediate_results, rejected_orders, combat_history, movement_history)
     if first_thought_summary:
         first_thought_summary = f"{receipt_summary} Model plan — {first_thought_summary}".strip()
     elif receipt_summary:

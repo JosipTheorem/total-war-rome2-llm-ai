@@ -78,6 +78,17 @@ def ships(data):
             for row in _records(data, 14, "oisibsiiioiiiiioosioiobbiqboso") if row[4] and row[14] > 0 and row[18] >= 0}
 
 
+def ship_crews(data):
+    """What each ship's soldiers would cost as a land unit. A ship's own price is mostly the hull."""
+    rows = list(_records(data, 14, "oisibsiiioiiiiioosioiobbiqboso"))
+    per_man = {}
+    for row in rows:
+        if not row[4] and row[6] > 0:
+            per_man[row[5]] = max(per_man.get(row[5], 0), row[14] / row[6])
+    # Crews without a land version, mostly artillery, count as cheap light infantry.
+    return {row[17]: round(row[6] * per_man.get(row[5], 1.7)) for row in rows if row[4]}
+
+
 def building_levels(packs: PackSet) -> dict[str, tuple]:
     """Chain, level (from 0), price, turns and walls of every building.
 
@@ -90,6 +101,21 @@ def building_levels(packs: PackSet) -> dict[str, tuple]:
             _records(data, 7, "ssibb" + "i" * 17 + "b" * 8 + "oo" + "sibosbb"))):
         levels.setdefault(row[0], (row[1], row[2], row[6], row[5], row[0] in walled))
     return levels
+
+
+def building_food(packs: PackSet) -> dict[str, int]:
+    """What each building adds to (or takes from) the empire's food, without technologies and characters."""
+    food: dict[str, float] = defaultdict(float)
+    for building, effect, scope, value, _, _ in packs.table(
+            "building_effects_junction", lambda data: list(_records(data, 3, "sssfff"))):
+        if scope not in ("this_region", "regions_in_this_province"):
+            continue
+        if effect == "rom_building_food_consumption":
+            food[building] -= value
+        elif effect.startswith(("rom_building_food_farming", "rom_building_food_fishing", "rom_building_food_trade",
+                                "inv_building_economy_food")):
+            food[building] += value
+    return {key: round(value) for key, value in food.items() if round(value)}
 
 
 def active_land_units(packs: PackSet) -> dict:
@@ -151,12 +177,15 @@ def recruitment_lua(packs: PackSet) -> str:
         denied = sequence(k for k, v in exclusive[key].items() if not v)
         lines.append(f"[{quote(key)}]={{recruitment_cost={cost},upkeep_cost={upkeep},create_time={turns},"
                      f"groups={sequence(permissions[key])},allowed={allowed},denied={denied}}},")
+    crews = dict(reversed(packs.table("main_units", lambda data: list(ship_crews(data).items()))))
     lines.append("}, ships = {")
     for key, row in dict(reversed(packs.table("main_units", lambda data: list(ships(data).items())))).items():
-        lines.append(f"[{quote(key)}]={{{row[0]},{row[1]},{row[2]}}},")
+        lines.append(f"[{quote(key)}]={{{row[0]},{row[1]},{row[2]},{crews[key]}}},")
     lines.append("}, levels = {")
     for key, (chain, level, cost, turns, walls) in sorted(building_levels(packs).items()):
         lines.append(f"[{quote(key)}]={{{quote(chain)},{level},{cost},{turns}{',true' if walls else ''}}},")
+    lines.append("}, food = {")
+    lines.extend(f"[{quote(key)}]={value}," for key, value in sorted(building_food(packs).items()))
     return "\n".join(lines + ["}}", ""])
 
 

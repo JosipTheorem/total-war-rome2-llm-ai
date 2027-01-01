@@ -132,6 +132,8 @@ MAX_COMBAT_HISTORY: int = 8
 MAX_DIPLOMACY_NOTES: int = 8
 MAX_COURT_ROUNDS: int = 8
 CHAT_HISTORY_TURNS: int = 2
+# Letters between AI courts shown again in the prompt, in turns. 0 = only those since the court's last turn.
+COURT_HISTORY_TURNS: int = 8
 
 # Straight-line planning hint for field battles; the game decides who joins. MK 1212, 28 Dec 2026: an enemy army
 # 7.3 tiles from the target joined, our own army at 8.6 did not.
@@ -141,8 +143,12 @@ TILE_AP_COST: float = 86.0
 # At a city whose closest tile is not known yet: at Minas Morgul (Dawnless Days) armies 7.2 tiles away did not join.
 DEFAULT_CITY_SUPPORT_RADIUS: float = 6.0
 # How close a field army may stand to a hostile city differs per city, and an army on the closest tile the game
-# accepts joins the assault (live 28 Dec 2026: 4.1 tiles at Isengard, 10.8 at Sinope). Learned from observed marches.
-MAX_CITY_STAGING_TILES: float = 11.0
+# accepts joins the assault (live 28 Dec 2026: 4.1 tiles at Isengard, 10.8 at Sinope; ROME II, 1 Jan 2027: 12.2 at
+# Ctesiphon). Learned from observed marches.
+MAX_CITY_STAGING_TILES: float = 14.0
+# Farther out than this an army counts as staged but may try again: in the Four Romes match the same army got closer
+# within three turns at 5 of 10 cities.
+SURE_CITY_STAGING_TILES: float = 11.0
 _CLOSEST_STAGING: dict[tuple[str, str], float] = {}
 
 
@@ -177,6 +183,47 @@ TRADE_PROBE_INTERVAL_TURNS: int = 5
 #                    sent as drafted (impossible ones are skipped) and only army orders can still be changed (default).
 PLAN_AHEAD_MODES = ("off", "early")
 PLAN_AHEAD: str = "early"
+# Model choice for parallel front-check agents in "early" mode:
+#   "same"   -> use the faction's own model and thinking level (default).
+#   "faster" -> step heavy frontier models down to a smaller/faster model of the same provider (low thinking).
+FRONT_AGENT_MODES = ("same", "faster")
+FRONT_AGENT_MODE: str = "same"
+# These factions answer each other's treaty offers by their own interests and character. Everyone else goes by the
+# game's attitude score and refuses factions they hate. Filled by film_match.py ("treaty_rules": "interest").
+TREATY_INTEREST_FACTIONS: frozenset[str] = frozenset()
+
+
+def resolve_front_agent_ai(
+    agent: str,
+    model: str | None,
+    thinking: str | None,
+    *,
+    mode: str | None = None,
+) -> tuple[str | None, str | None]:
+    """Return (model, thinking) for parallel front-check agents."""
+    chosen = (mode or FRONT_AGENT_MODE or "same").strip().lower()
+    if chosen != "faster":
+        return model, thinking
+    ag = (agent or "").strip().lower()
+    m = (model or "").strip()
+    ml = m.lower()
+    if ag == "claude":
+        if "opus" in ml:
+            return "sonnet", "low"
+        if "sonnet" in ml:
+            return "haiku", "low"
+        return m or "haiku", "low"
+    if ag == "codex":
+        if any(k in ml for k in ("astra", "sol")) or not m:
+            return "gpt-6.1-terra", "low"
+        return m, "low"
+    if ag == "agy":
+        if "neon" in ml:
+            return "gemini-4-carbon-low", "low"
+        if "carbon" in ml or not m:
+            return "gemini-helium-low", "low"
+        return m, "low"
+    return model, thinking
 # Longest wait for one front agent. They answered in 2-18 s in the recorded runs; twice one hung until the full timeout.
 # Then the question goes to a new process or to the drafting session. The limit is the time this turn's draft took, at
 # least FRONT_AGENT_MIN_TIMEOUT_S, so that slow models and high thinking levels get more.
@@ -203,6 +250,10 @@ SKIP_DEAL_ONLY_FOLLOWUP: bool = True
 NEUTRAL_THREAT_MAX_ATTITUDE: int = 5
 # Runtime only: filled by watch_turns with the factions it controls (not a user setting).
 LLM_CONTROLLED_FACTIONS: set[str] = set()
+# The human faction only watches (filmed matches): nobody writes to it, because nobody would answer.
+PLAYER_IS_OBSERVER = False
+# The character prompts say how often to write (filmed matches). The general rule against routine letters silenced them.
+LETTERS_BY_CHARACTER = False
 # Named multi-turn land movement goals (enter_settlement, rally_with, stage_near_settlement).
 DIRECTED_MOVEMENT_ENABLED: bool = True
 # Straight-line radius within which an army counts as one turn away: a full turn on open ground (action points 3168,

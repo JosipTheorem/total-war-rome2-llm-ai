@@ -67,7 +67,7 @@ def leave_muster_first(orders: list[dict[str, Any]], briefing: dict[str, Any]) -
 
 # Left out of a review: derived from other fields, or never a reason to change a drafted order.
 _DRIFT_FIELDS = frozenset({
-    "rank", "dist", "dir", "reinf", "distant", "milestones", "recent_events", "top_interior_upgrades",
+    "rank", "dist", "dir", "reinf", "distant", "milestones", "recent_events", "top_interior_upgrades", "empty_slots",
     "recruit_options", "build_options", "upkeep", "army_value", "avg_unit_cost", "role_summary", "role", "tiers",
     "potential_reinforcements", "treasury_change_last_turn", "wealth", "power_rank", "total_army_upkeep", "trade_value",
     "tax_level", "gravitas", "force_management", "rally_opportunities", "squalor", "slots",

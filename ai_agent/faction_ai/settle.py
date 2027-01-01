@@ -142,6 +142,22 @@ def attack_started(
     return False
 
 
+def battle_over(
+    cqi: int, limit_s: float, *,
+    sleep_fn: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic, **paths: Any,
+) -> bool:
+    """Wait until the game has no battle open. `cqi` is any army to ask about. False after `limit_s`."""
+    deadline = clock() + limit_s
+    while clock() < deadline:
+        try:
+            if not read_characters([cqi], **paths)[1]:
+                return True
+        except (OSError, RuntimeError, TimeoutError, ValueError, KeyError):
+            pass  # ask again
+        sleep_fn(0.1)
+    return False
+
+
 def read_characters(cqis: list[int], *, timeout_s: float = 3.0, **paths: Any) -> tuple[Characters, bool]:
     """Current character facts and whether a battle is pending."""
     command = sw_write.build_command(

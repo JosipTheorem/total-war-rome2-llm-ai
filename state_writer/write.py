@@ -807,7 +807,7 @@ def write_command(cmd: dict[str, Any], command_path: Path = DEFAULT_COMMAND_PATH
                 except PermissionError:
                     if attempt == 9:
                         raise
-                    time.sleep(0.05)
+                    time.sleep(0.05 * (attempt + 1))  # another program can hold the file for over a second
         finally:
             tmp_path.unlink(missing_ok=True)
         if _SERIAL_WRITE_ENABLED:

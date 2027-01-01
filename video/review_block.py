@@ -16,9 +16,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import obs_auto_film as obs_mod  # noqa: E402
 
-FACTIONS = ("rom_rome", "rom_carthage")
-
-
 def _faction(snap: dict, key: str) -> dict:
     for field in ("factions", "faction_states", "watched_factions"):
         val = snap.get(field)
@@ -44,15 +41,14 @@ def main() -> int:
     ap.add_argument("end_turn", type=int)
     ap.add_argument("--block", type=int, default=5)
     ap.add_argument("--sheets", type=Path, default=None)
-    ap.add_argument("--factions", default=",".join(FACTIONS), help="Comma-separated faction keys of the two sides.")
+    ap.add_argument("--factions", default="", help="Comma-separated faction keys (default: every faction that played in the run).")
     args = ap.parse_args()
-    factions = tuple(f.strip() for f in args.factions.split(",") if f.strip())
     run, end, start = args.run_dir, args.end_turn, args.end_turn - args.block
 
     ends = [e for e in json.loads((run / "end_turns.json").read_text(encoding="utf-8")) if start <= e["from"] < end]
     print("END TURNS:", [(e["from"], e["to"], e["status"], e["seconds"]) for e in ends])
 
-    reports = []
+    reports, played = [], []
     jl = run / "turn_reports.jsonl"
     if jl.exists():
         for line in jl.read_text(encoding="utf-8").splitlines():
@@ -60,8 +56,11 @@ def main() -> int:
                 rep = json.loads(line)
             except ValueError:
                 continue
+            if rep.get("faction_key") and rep["faction_key"] not in played:
+                played.append(rep["faction_key"])
             if start <= int(rep.get("turn") or 0) < end:
                 reports.append(rep)
+    factions = tuple(f.strip() for f in args.factions.split(",") if f.strip()) or tuple(played)
     for fk in factions:
         reps = [r for r in reports if r.get("faction_key") == fk]
         print(f"{fk}: turns={sorted(r.get('turn') for r in reps)} valid={sum(len(r.get('valid_orders') or []) for r in reps)} "

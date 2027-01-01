@@ -215,6 +215,8 @@ function M.dispatch(B, req_id, op, args)
             local native = rawget(_G, "STATE_WRITER_NATIVE_MOCK")
             local ok, count = pcall(function() return native.declined_outgoing() end)
             if ok then out.declined_outgoing = count end
+            ok, count = pcall(function() return native.merges_refused() end)
+            if ok then out.merges_refused = count end
         end
         return respond(req_id, out)
     end

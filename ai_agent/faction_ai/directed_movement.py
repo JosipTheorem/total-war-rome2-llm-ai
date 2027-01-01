@@ -41,7 +41,7 @@ def _reach(goal: dict, briefing: dict) -> float:
     """Distance at which a goal counts as staged; at an enemy city only the closest tile the game accepts does."""
     if goal["type"] == "stage_near_settlement" and goal.get("target_owner") in (briefing["our_faction"].get("at_war_with") or []):
         learned = config.closest_staging(briefing.get("campaign_name"), goal["target_region_key"])
-        return 3.0 if learned is None else learned + 0.1
+        return 3.0 if learned is None else min(learned + 0.1, config.SURE_CITY_STAGING_TILES)
     return REINFORCEMENT_CANDIDATE_RADIUS
 
 

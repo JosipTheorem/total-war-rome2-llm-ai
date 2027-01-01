@@ -152,13 +152,23 @@ local cm_instance = setmetatable({ name = "rome2_compat" }, { __index = CM })
 -- Polyfills: add ATTILA methods that ROME II interfaces lack, directly into the interface method tables
 -- (getmetatable(obj).__index is a plain Lua table shared by every object of that interface type).
 local function find_character_by_cqi(model, cqi)
-    local list = model:world():faction_list()
-    for i = 0, list:num_items() - 1 do
-        local chars = list:item_at(i):character_list()
+    local function among(faction)
+        local chars = faction:character_list()
         for j = 0, chars:num_items() - 1 do
             local ch = chars:item_at(j)
             if ch:cqi() == cqi then return ch end
         end
+    end
+    local list = model:world():faction_list()
+    for i = 0, list:num_items() - 1 do
+        local ch = among(list:item_at(i))
+        if ch then return ch end
+    end
+    -- faction_list() leaves out the rebels. Only a region they hold leads to them.
+    local regions = model:world():region_manager():region_list()
+    for i = 0, regions:num_items() - 1 do
+        local owner = regions:item_at(i):owning_faction()
+        if owner:name() == "rebels" then return among(owner) end
     end
     return nil
 end

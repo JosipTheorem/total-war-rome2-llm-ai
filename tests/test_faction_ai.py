@@ -936,7 +936,7 @@ class TestPlannerAndExecutor(unittest.TestCase):
         self.assertIn("can_assault=false", r_bad_atk[0]["reason"])
 
         v_maint, r_maint = ex.validate_orders(
-            [{"type": "maintain_siege", "cqi": 38, "equipment": ["siege_tower_8m_light"]}],
+            [{"type": "build_siege_equipment", "cqi": 38, "equipment": ["siege_tower_8m_light"]}],
             brief_wait,
         )
         self.assertEqual(r_maint, [])
@@ -8441,8 +8441,8 @@ class TestCompassInitiativeAndPrewarm(unittest.TestCase):
         # 20 units at 15% HP (~3 full units power) must NOT trigger enemy_1turn_threat against 10 full units + city garrison
         self.assertNotIn("enemy_1turn_threat", b_thr["our_faction"]["armies"][0])
 
-        # 6. disband_army is never offered in the prompt, even for a 1-unit non-leader army outside cities:
-        #    a small army may be one the model is building up, so the prompt does not call it disposable.
+        # 6. disband_army is a plain option in the prompt. A small army may be one the model is building up,
+        #    so the prompt does not call it disposable.
         st_dis = json.loads(json.dumps(_sample_state()))
         st_dis["factions"][0]["leader_cqi"] = 38
         st_dis["factions"][0]["characters"] = [
@@ -8457,12 +8457,12 @@ class TestCompassInitiativeAndPrewarm(unittest.TestCase):
         st_dis["factions"][1]["at_war_with"] = []
         b_in_city = br.build_briefing(st_dis, "mk_fact_scotland", include_map=False)
         p_in_city = pl.build_turn_prompt("Lead.", {}, b_in_city)
-        self.assertNotIn('"disband_army"', p_in_city)
+        self.assertIn('"disband_army"', p_in_city)
         st_dis["factions"][0]["characters"][1]["in_settlement"] = False
         st_dis["factions"][0]["characters"][1]["x"] = 122
         b_outside = br.build_briefing(st_dis, "mk_fact_scotland", include_map=False)
         p_outside = pl.build_turn_prompt("Lead.", {}, b_outside)
-        self.assertNotIn('"disband_army"', p_outside)
+        self.assertIn('"disband_army"', p_outside)
         self.assertNotIn("Idle shell army reminder", p_outside)
 
         # 7. winter_attrition_risk: NOT triggered by turns_in_enemy_regions in summer on plains; triggered on desert attrition tile.

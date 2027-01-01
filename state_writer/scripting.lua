@@ -1927,7 +1927,21 @@ local function run_single_action(cm, model, world, action)
                 if not slot_obj then
                     detail = find_err or "slot not found"
                 else
+                    local cai = M.cai_projects and M.cai_projects[action.faction_key]
+                    local tag = action.region_key .. ":" .. tostring(action.slot_index)
+                    local replaced = cai and cai.turn == model:turn_number() and cai.slots[tag]
+                    if replaced then
+                        local ok_c, c_ok = pcall(nat.cancel_construction, model, slot_obj)
+                        if not (ok_c and c_ok == true) then replaced = nil else cai.slots[tag] = nil end
+                    end
                     local ok_p, n_ok, n_msg = pcall(nat.construct_building, model, slot_obj, action.building_key, action.faction_key)
+                    if replaced then
+                        if ok_p and n_ok == true then
+                            n_msg = tostring(n_msg) .. " (replaced " .. replaced .. " of the game's AI)"
+                        else  -- give the slot back to what the game's AI had begun
+                            pcall(nat.construct_building, model, slot_obj, replaced, action.faction_key)
+                        end
+                    end
                     if not ok_p then
                         detail = "native construct_building exception: " .. tostring(n_ok)
                     else
@@ -4469,6 +4483,14 @@ local function collect_faction_prep_data(cm, model, world, target_fk, prep)
                                                     end
                                                     if n_info.options then
                                                         for key, meta in pairs(n_info.options) do
+                                                            -- The same building can replace different ones: keep each change of food.
+                                                            local known = buildable_meta[key]
+                                                            if known and known.food_change then
+                                                                meta.food_change = meta.food_change or {}
+                                                                for old, change in pairs(known.food_change) do
+                                                                    if meta.food_change[old] == nil then meta.food_change[old] = change end
+                                                                end
+                                                            end
                                                             buildable_meta[key] = meta
                                                             has_buildable_meta = true
                                                         end
@@ -4616,7 +4638,10 @@ function M.snapshot_turn_start_projects(model, world, fkey)
     local nat = ensure_native()
     if not nat or type(nat.cancel_construction) ~= "function" then return end
     local ids = {}
+    local loaded = M.loaded_round_turn == model:turn_number()
     each_slot_project(model, world, fkey, function(rname, idx, _, info)
+        -- In a loaded round the native AI may have ordered these before the save; a dismantling takes one turn.
+        if loaded and info.project_kind == "dismantle" then return end
         ids[rname .. ":" .. idx] = project_id(info)
     end)
     M.turn_start_projects[fkey] = { turn = model:turn_number(), ids = ids }
@@ -4633,20 +4658,65 @@ local function cancel_cai_downgrades(model, world, fkey)
     local start = M.turn_start_projects[fkey]
     M.turn_start_projects[fkey] = nil
     local nat = ensure_native()
+    -- A save written inside the AI round resumes after the turn start of its first faction: only its dismantlings
+    -- are surely of this turn.
+    local only_dismantle = not start and M.loaded_round_turn == model:turn_number()
+    if only_dismantle then start = { turn = model:turn_number(), ids = {} } end
     if not start or start.turn ~= model:turn_number() or not nat or type(nat.cancel_construction) ~= "function" then
         return nil
     end
     local cancelled = {}
+    -- What the game's own AI began this turn: an order of the LLM for the same slot may replace it.
+    local begun = {}
+    M.cai_projects = M.cai_projects or {}
+    M.cai_projects[fkey] = { turn = model:turn_number(), slots = begun }
+    -- Food once everything now being built stands. The native AI does not look at it.
+    local food_of = _G.twase and _G.twase.building_food
+    local function food_change(slot, info)
+        if not food_of or info.project_kind ~= "construct" then return 0 end
+        return food_of(tostring(info.project_key)) - (slot:has_building() and food_of(slot:building():name()) or 0)
+    end
+    local food
+    if food_of and not only_dismantle then
+        local ok_f, total = pcall(function() return world:faction_by_key(fkey):total_food() end)
+        if ok_f and type(total) == "number" then
+            food = total
+            each_slot_project(model, world, fkey, function(_, _, slot, info) food = food + food_change(slot, info) end)
+        end
+    end
     each_slot_project(model, world, fkey, function(rname, idx, slot, info)
-        if start.ids[rname .. ":" .. idx] == project_id(info) or not slot:has_building() then return end
+        local tag = rname .. ":" .. idx
+        if start.ids[tag] == project_id(info) then return end
+        local change = food_change(slot, info)
+        if food and food < 0 and change < 0 then
+            local ok_c, ok, msg = pcall(nat.cancel_construction, model, slot)
+            cancelled[#cancelled + 1] = {
+                region_key = rname, slot_index = idx, ordered = "construct " .. tostring(info.project_key),
+                building_key = slot:has_building() and slot:building():name() or "an empty slot",
+                ok = ok_c and ok == true, message = tostring(ok_c and msg or ok) .. " (food " .. change .. ")",
+            }
+            if ok_c and ok == true then
+                food = food - change
+                return
+            end
+        end
+        if info.project_kind == "construct" and not only_dismantle then begun[tag] = tostring(info.project_key) end
+        if not slot:has_building() then return end
         local current = slot:building():name()
         local target = tostring(info.project_key)
         local level, target_level = building_level(current), building_level(target)
         local is_loss = info.project_kind == "dismantle"
-            or (info.project_kind == "construct" and level and target_level and target_level <= level
+            or (not only_dismantle and info.project_kind == "construct" and level and target_level and target_level <= level
                 and not string.match(current, "generic"))  -- 4-arg string.find corrupts Attila's Lua stack
+        if is_loss and string.match(current, "_slum") then
+            -- Clearing a slum is wanted if the gold left still pays for a new building: an empty slot turns into
+            -- a slum again within about two turns.
+            local ok_t, gold = pcall(function() return world:faction_by_key(fkey):treasury() end)
+            if ok_t and type(gold) == "number" and gold >= 1500 then return end
+        end
         if is_loss then
             local ok_c, ok, msg = pcall(nat.cancel_construction, model, slot)
+            if ok_c and ok == true then begun[tag] = nil end
             cancelled[#cancelled + 1] = {
                 region_key = rname, slot_index = idx, building_key = current, ordered = info.project_kind .. " " .. target,
                 ok = ok_c and ok == true, message = tostring(ok_c and msg or ok),
@@ -4754,6 +4824,8 @@ local function build_prepared_briefing(cm, model, world, fkey, prep, cmd_id)
         local ok_cd, cancelled = pcall(cancel_cai_downgrades, model, world, fkey)
         if ok_cd then
             out.cancelled_cai_downgrades = cancelled
+            local begun = M.cai_projects and M.cai_projects[fkey]
+            if begun and begun.turn == model:turn_number() and next(begun.slots) ~= nil then out.cai_projects = begun.slots end
         else
             log_msg("cancel_cai_downgrades failed: " .. tostring(cancelled))
         end
@@ -5145,6 +5217,7 @@ local function hold_loaded_round()
     cm:disable_end_turn(true)
     M.load_hold_keys = {}
     for key in text:gmatch("[%a_][%w_]*") do M.load_hold_keys[key] = true end
+    M.loaded_round_turn = cm:model():turn_number()
     M.load_hold_until = os.clock() + LOAD_HOLD_SECONDS -- 32-bit floats: os.time() is too coarse
     write_file_atomic(join_path(M.base_dir, "round_held.txt"), tostring(M.session_id) .. "\n")
     log_msg("loaded round held for the watcher, player turn " .. tostring(cm:model():is_player_turn()))

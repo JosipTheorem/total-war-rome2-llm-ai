@@ -193,6 +193,13 @@ def _nonzero_upkeep(building: dict[str, Any]) -> dict[str, Any]:
     return {"upkeep_cost": building["upkeep_cost"]} if building.get("upkeep_cost") else {}
 
 
+def _food_change(building: dict[str, Any], old: Any) -> dict[str, Any]:
+    """What the option changes in the empire's food, if the game told us and it is not 0."""
+    change = building.get("food_change")
+    value = change.get(str(old or "")) if isinstance(change, dict) else None
+    return {"food": int(value)} if value else {}
+
+
 def _extract_levy_keys(levy_pool: Any) -> set[str]:
     """Normalize faction levy/mercenary pool entries to a set of unit_key strings."""
     keys: set[str] = set()
@@ -492,18 +499,60 @@ def _naval_garrison_power(
     return power
 
 
+def _port_ships_power(factions: list[dict[str, Any]], db_units: dict[str, dict[str, Any]]) -> dict[str, float]:
+    """Value of the ships that belong to each port itself. They cost no upkeep, field fleets do."""
+    power: dict[str, float] = {}
+    for faction in factions:
+        for force in faction.get("forces") or []:
+            region = force.get("garrison_region")
+            if region and force.get("is_navy") and force.get("upkeep") == 0 and force.get("units"):
+                power[region] = power.get(region, 0.0) + _estimate_combat_power(_summarize_units(force["units"], db_units))
+    return power
+
+
+# Soldiers landing from warships fight far below their land price. At Agrigentum (four_romes_50t, turn 5)
+# crews worth 1.32x the defenders lost two thirds of their strength and destroyed about 15% of the defence.
+_FLEET_STORM_FACTOR = 0.4
+
+
+def _ship_crew_power(
+    factions: list[dict[str, Any]], db_units: dict[str, dict[str, Any]],
+) -> tuple[dict[int, float], dict[str, float]]:
+    """Value of the soldiers aboard per fleet, and of the ships' crews in each city's port (ROME II only).
+
+    A fleet takes a city with its soldiers, but a ship's price is mostly the hull.
+    """
+    by_fleet: dict[int, float] = {}
+    by_city: dict[str, float] = {}
+    for faction in factions:
+        for force in faction.get("forces") or []:
+            units = force.get("units") or []
+            crews = [(db_units.get(str(u.get("key"))) or {}).get("crew_value") for u in units]
+            if not force.get("is_navy") or not units or None in crews:
+                continue
+            value = sum(crew * float(100 if u.get("strength_pct") is None else u["strength_pct"]) / 100
+                        for crew, u in zip(crews, units))
+            by_fleet[force.get("general_cqi")] = value
+            if force.get("garrison_region"):
+                by_city[force["garrison_region"]] = by_city.get(force["garrison_region"], 0.0) + value
+    return by_fleet, by_city
+
+
 def _annotate_naval_assault_odds(
     regions: list[dict[str, Any]],
     own_fleets: list[dict[str, Any]],
     naval_garrison_power: dict[str, float],
+    crew_power: tuple[dict[int, float], dict[str, float]] = ({}, {}),
+    defending_armies: list[dict[str, Any]] | None = None,
 ) -> None:
     """Estimate a solo fleet attack on a port using the writer's defender preference."""
+    fleet_crews, city_crews = crew_power
     for region in regions:
         x, y = region.get("x"), region.get("y")
         if not region.get("has_port") or x is None or y is None:
             continue
         candidates = [
-            (_estimate_combat_power(fleet), -_distance(fleet["x"], fleet["y"], x, y), fleet["cqi"])
+            (fleet_crews.get(fleet["cqi"], _estimate_combat_power(fleet)), -_distance(fleet["x"], fleet["y"], x, y), fleet["cqi"])
             for fleet in own_fleets
             if fleet.get("x") is not None and fleet.get("y") is not None
             and _distance(fleet["x"], fleet["y"], x, y) <= config.NEARBY_RADIUS
@@ -511,7 +560,15 @@ def _annotate_naval_assault_odds(
         if not candidates:
             continue
         strength, _, cqi = max(candidates)
-        if region.get("has_naval_garrison"):
+        if cqi in fleet_crews:  # ROME II: the crews storm the city against everyone inside
+            strength *= _FLEET_STORM_FACTOR
+            inside = [a for a in defending_armies or [] if not a.get("is_navy") and a.get("x") is not None
+                      and a.get("y") is not None and _distance(a["x"], a["y"], x, y) <= 1.0]
+            defender = "+".join(["garrison", *(["ships"] if region["key"] in city_crews else []),
+                                 *(["army"] if inside else []), *(["walls(not in ratio)"] if region.get("is_walled") else [])])
+            defender_power = (_estimate_combat_power(region, is_region=True) + city_crews.get(region["key"], 0.0)
+                              + sum(_estimate_combat_power(a) for a in inside))
+        elif region.get("has_naval_garrison"):
             defender = "naval_garrison"
             defender_power = naval_garrison_power.get(region["key"])
         else:
@@ -547,6 +604,7 @@ def _annotate_assault_odds(
     terrain_map: TerrainMap | None = None,
     if_war_declared: bool = False,
     campaign_name: str | None = None,
+    port_ships_power: dict[str, float] | None = None,
 ) -> None:
     """Estimate assault strength and visible relief for current or prospective targets."""
     own_land = [
@@ -582,6 +640,12 @@ def _annotate_assault_odds(
             continue
 
         def_power = _estimate_combat_power(target, is_region=is_reg)
+        if is_reg and target.get("has_port"):
+            # Ships in port defend the city. In 36 port battles of four_romes_50t their full value fitted best.
+            def_power += (port_ships_power or {}).get(target.get("key"), 0.0) + sum(
+                _estimate_combat_power(a) for a in armies
+                if a.get("is_navy") and a.get("in_port") and a.get("region_key") == target.get("key")
+            )
         pot = target.get("potential_reinforcements") if isinstance(target.get("potential_reinforcements"), dict) else {}
         for da in pot.get("defending_armies") or []:
             da_fk = da.get("faction")
@@ -1114,7 +1178,7 @@ def _attach_recruit_options(
             if cost <= 0 or cost > treasury:
                 continue
             seen_keys.add(ukey)
-            uinfo = db_units.get(ukey) or {}
+            uinfo = db_units.get(ukey) or entry  # db_units has only units that some army on the map already has
             low_k = ukey.lower()
             is_instant = (
                 bool(entry.get("instant"))
@@ -1397,6 +1461,42 @@ def extract_leader_profile(faction: dict[str, Any]) -> dict[str, Any] | None:
     return out
 
 
+def _attitudes_toward_us(
+    own: dict[str, Any], factions: list[dict[str, Any]], answering: str | None = None,
+) -> dict[str, Any]:
+    """What each faction thinks of us, for `att`. Other AI courts are left out: the number does not bind them.
+
+    ROME II: a faction's own `attitudes` say what it thinks of others. In 99 recorded offers to native factions
+    our own number did not predict the answer (AUC 0.49), the target's did (0.67, trade only 0.74).
+    `answering` is the faction whose offer or letter we answer: there our own opinion of it counts.
+    """
+    key = own.get("key")
+    if not config.is_rome2_faction(key):
+        return own.get("attitudes") or {}
+    attitudes = {
+        f["key"]: f["attitudes"][key] for f in factions
+        if isinstance(f, dict) and f.get("key") and f["key"] not in config.LLM_CONTROLLED_FACTIONS
+        and isinstance(f.get("attitudes"), dict) and f["attitudes"].get(key) is not None
+    }
+    if answering and answering not in config.LLM_CONTROLLED_FACTIONS:
+        attitudes[answering] = (own.get("attitudes") or {}).get(answering)
+    return attitudes
+
+
+def _no_contact(own_key: Any, other: dict[str, Any]) -> bool:
+    """ROME II refuses treaties until the target has met us."""
+    return config.is_rome2_faction(own_key) and isinstance(other.get("attitudes"), dict) and other["attitudes"].get(own_key) is None
+
+
+def met_courts(state: dict[str, Any], faction_key: str, keys: Any) -> set[str]:
+    """`keys` without the AI courts we have not met in ROME II: first they meet, then they write."""
+    factions = {f.get("key"): f for f in state.get("factions") or [] if isinstance(f, dict)}
+    return {
+        k for k in keys
+        if k not in config.LLM_CONTROLLED_FACTIONS or not _no_contact(faction_key, factions.get(k) or {})
+    }
+
+
 def proposer_diplomatic_standing(
     state: dict[str, Any] | None,
     faction_key: str,
@@ -1410,7 +1510,7 @@ def proposer_diplomatic_standing(
     if not own:
         return None
     other = next((f for f in factions if isinstance(f, dict) and f.get("key") == other_key), None)
-    att = (own.get("attitudes") or {}).get(other_key)
+    att = _attitudes_toward_us(own, factions, answering=other_key).get(other_key)
     tier = attitude_tier(att)
     standing: dict[str, Any] = {
         "faction_key": other_key,
@@ -1418,6 +1518,8 @@ def proposer_diplomatic_standing(
     }
     if other and other.get("name"):
         standing["name"] = other["name"]
+    if config.is_rome2_faction(faction_key) and other_key in config.LLM_CONTROLLED_FACTIONS:
+        standing["court"] = "ai"
     if att is not None:
         standing["attitude"] = int(round(att)) if isinstance(att, (int, float)) and not isinstance(att, bool) else att
     if tier is not None:
@@ -1584,7 +1686,7 @@ def hand_construction_to_native_ai(briefing: dict[str, Any]) -> dict[str, Any]:
     own = briefing.get("our_faction")
     if not isinstance(own, dict):
         return {**briefing, "native_construction": True}
-    our = {k: v for k, v in own.items() if k != "redevelop_for_military_hint"}
+    our = {k: v for k, v in own.items() if k not in ("redevelop_for_military_hint", "empty_slots")}
     if isinstance(our.get("regions"), list):
         our["regions"] = [
             {k: v for k, v in reg.items() if k not in ("build_options", "repair_options")}
@@ -1932,6 +2034,7 @@ def _build_region_slots_and_options(
                             "cost": cost,
                             "create_time": cinfo.get("create_time"),
                             **_nonzero_upkeep(cinfo),
+                            **_food_change(cinfo, bkey),
                         }
                     )
                 else:
@@ -1948,6 +2051,7 @@ def _build_region_slots_and_options(
                                 "cost": cost,
                                 "create_time": cinfo.get("create_time"),
                                 **_nonzero_upkeep(cinfo),
+                                **_food_change(cinfo, None),
                             },
                         )
                     )
@@ -2019,6 +2123,17 @@ def _build_region_slots_and_options(
             has_food_shortage=has_food_shortage,
             losing_money=losing_money,
         )
+        if not any(o["kind"] == "new_building" for o in ranked_probed):  # upgrades must not hide an empty slot
+            ranked_probed += rank_and_diversify_build_options(
+                reg,
+                [o for o in all_probed if o["kind"] == "new_building"],
+                max_options=2,
+                db_buildings=db_buildings,
+                slot_types_by_idx=slot_types_by_idx,
+                prior_rank_by_key=prior_map,
+                has_food_shortage=has_food_shortage,
+                losing_money=losing_money,
+            )
         return slot_summaries, ranked_probed
 
     # Add base building options for the lowest empty secondary slot (unprobed/offline fallback).
@@ -2228,6 +2343,7 @@ def build_briefing(
     include_map: bool = True,
     derived_cache: dict[str, Any] | None = None,
     include_leader_profile: bool = True,
+    answering: str | None = None,
 ) -> dict[str, Any]:
     """Extract a compact strategic, economic, and diplomatic briefing for `faction_key`."""
     factions = state.get("factions") or []
@@ -2550,7 +2666,7 @@ def build_briefing(
             return dist_r, f"at {rlabel}"
         return dist_r, f"{_compass_bearing(ax, ay, tx, ty)} of {rlabel}"
 
-    attitudes = own.get("attitudes") or {}
+    attitudes = _attitudes_toward_us(own, factions, answering)
     war_set = set(own.get("at_war_with") or [])
     ally_set = set(own.get("allied_with") or [])
     trade_set = set(own.get("trading_with") or [])
@@ -2669,7 +2785,10 @@ def build_briefing(
             and min_other_dist <= diplomacy_radius
         )
         can_trade = other_key in verified_trade_partners
-        if not is_tactical and not in_diplomacy_ring and not can_trade:
+        is_court = config.is_rome2_faction(faction_key) and other_key in config.LLM_CONTROLLED_FACTIONS
+        # A court we have met can write to us from anywhere, so we always know who it is.
+        met_court = is_court and not _no_contact(faction_key, other)
+        if not is_tactical and not in_diplomacy_ring and not can_trade and not met_court:
             continue
 
         relation = _relation_to(own, other_key)
@@ -2695,6 +2814,12 @@ def build_briefing(
                 other_entry["attitude_tier"] = tier_val
         if can_trade:
             other_entry["can_trade"] = True
+        if is_court:
+            other_entry["court"] = "ai"
+        if _no_contact(faction_key, other):
+            other_entry["no_contact"] = True
+        if other_key == config.PEACEFUL_OBSERVER_FACTION:
+            other_entry["court"] = "observer"
         other_rel = other.get("state_religion")
         if other_rel and own_religion and other_rel != own_religion:
             other_entry["religion"] = other_rel
@@ -2709,6 +2834,7 @@ def build_briefing(
             or other_key in offer_proposers
             or bool(nearby_armies)
             or bool(nearby_regions)
+            or met_court
         )
         for fld, val in (
             ("at_war_with", list(other.get("at_war_with") or []) if is_nearby_or_active else []),
@@ -2720,7 +2846,7 @@ def build_briefing(
         ):
             if val:
                 other_entry[fld] = val
-        if is_tactical or can_trade:
+        if is_tactical or can_trade or met_court:
             other_factions.append(other_entry)
         else:
             diplomatic_ring_candidates.append((float(min_other_dist), other_key, other_entry))
@@ -2779,6 +2905,8 @@ def build_briefing(
     seen_hostile_cqis: set[int] = set()
     own_fleets = [army for army in own_armies if army.get("is_navy")]
     naval_garrison_power = _naval_garrison_power(factions, regions, db_units) if own_fleets else {}
+    crew_power = _ship_crew_power(factions, db_units) if own_fleets else ({}, {})
+    port_ships_power = _port_ships_power(factions, db_units)
     hostile_army_groups: list[list[dict[str, Any]]] = []
     for fac in other_factions:
         fk = str(fac.get("key") or "")
@@ -2830,9 +2958,11 @@ def build_briefing(
             terrain_map=terrain_map if is_hostile else None,
             if_war_declared=not is_hostile,
             campaign_name=campaign_name,
+            port_ships_power=port_ships_power,
         )
         if own_fleets:
-            _annotate_naval_assault_odds(fac.get("nearby_regions") or [], own_fleets, naval_garrison_power)
+            _annotate_naval_assault_odds(fac.get("nearby_regions") or [], own_fleets, naval_garrison_power,
+                                         crew_power, fac.get("nearby_armies"))
             if not is_hostile:
                 for reg in fac.get("nearby_regions") or []:
                     if "naval_assault_odds" in reg:
@@ -3109,8 +3239,6 @@ def build_briefing(
         our_entry["has_food_shortage"] = True
     if own.get("imperium_level") is not None:
         our_entry["imperium_level"] = own.get("imperium_level")
-    if own.get("tax_level") is not None:
-        our_entry["tax_level"] = own.get("tax_level")
     for dip_key in (
         "at_war_with",
         "allied_with",
@@ -3244,6 +3372,17 @@ def build_briefing(
         if not has_any_new_or_mil_opt and not has_damaged_mil_opt and not has_working_own_mil_bld and slot_candidates:
             slot_candidates.sort(key=lambda item: item[0])
             our_entry["redevelop_for_military_hint"] = slot_candidates[0][1]
+
+    empty_slots = {
+        r["key"]: new for r in our_entry.get("regions") or []
+        if (new := [o for o in r.get("build_options") or [] if o.get("kind") == "new_building"][:2])
+    }
+    if empty_slots:
+        our_entry["empty_slots"] = {
+            "cities": empty_slots,
+            "note": "Empty building slots and what fits there. A slot left empty often turns into a slum within about "
+                    "2 turns: -6 food, and -6 public order in the province.",
+        }
 
     out_brief: dict[str, Any] = {
         "turn": state.get("turn"),

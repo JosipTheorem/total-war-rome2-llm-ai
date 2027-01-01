@@ -129,6 +129,10 @@ def _compact_notable_factions_for_prompt(nfs: list[Any]) -> list[Any] | dict[str
                 parts.append(f"att={att}")
             if f.get("can_trade"):
                 parts.append("trade")
+            if f.get("court"):
+                parts.append(f"court={f['court']}")
+            if f.get("no_contact"):
+                parts.append("no_contact")
             if f.get("religion"):
                 parts.append(f"rel={f['religion']}")
             if treaties:
@@ -157,6 +161,9 @@ def _compact_notable_factions_for_prompt(nfs: list[Any]) -> list[Any] | dict[str
             cf["att"] = att
         if f.get("can_trade"):
             cf["trade"] = True
+        for flag in ("court", "no_contact"):
+            if f.get(flag):
+                cf[flag] = f[flag]
         if f.get("religion"):
             cf["religion"] = f["religion"]
         if treaties:
@@ -492,8 +499,9 @@ def _rebellion_rule_text(native_construction: bool = False) -> str:
 def _large_treasury_rule_text(native_construction: bool = False) -> str:
     spend_on = "recruitment or armies" if native_construction else "`build_options`, recruitment, or armies"
     return (
-        "- Large treasury warning (`treasury >= 15,000`): you have a very large cash reserve — make sure to actively "
-        f"spend it this turn on {spend_on} rather than letting gold sit idle!"
+        "- Large treasury warning (`treasury >= 15,000`): you have a very large cash reserve, and idle gold wins nothing. "
+        f"It can pay for {spend_on}. An army holds up to 20 units; `army_count` and `army_cap` show how many more "
+        "armies you may have."
     )
 
 
@@ -524,7 +532,7 @@ def _order_schema_text(
         f'{{"type":"move_army","cqi":38,"x":138,"y":615{r_sfx}}}',
         f'{{"type":"enter_settlement","cqi":38,"target_region_key":"r"{r_sfx}}}',
         f'{{"type":"attack_settlement","cqi":41,"target_region_key":"r"{r_sfx}}}',
-        f'{{"type":"maintain_siege","cqi":41,"equipment":"auto"{r_sfx}}}',
+        f'{{"type":"maintain_siege","cqi":41{r_sfx}}}',
         f'{{"type":"build_siege_equipment","cqi":41,"equipment":"auto"{r_sfx}}}',
         f'{{"type":"attack_army","cqi":38,"target_cqi":46{r_sfx}}}',
         f'{{"type":"set_stance","cqi":38,"stance":"DEFAULT|SET_CAMP|MUSTER|MARCH|AMBUSH|RAIDING"{r_sfx}}}',
@@ -532,8 +540,8 @@ def _order_schema_text(
         f'{{"type":"raise_army","region_key":"r","recruit_units":["u"]{r_sfx}}}',
         f'{{"type":"appoint_general","cqi":38{r_sfx}}}',
         f'{{"type":"transfer_units","cqi":38,"target_cqi":41,"unit_indices":[1,2]{r_sfx}}}',
-        f'{{"type":"merge_units","cqi":38,"unit_indices":[1,2]{r_sfx}}}',
         f'{{"type":"disband_unit","cqi":38,"unit_indices":[3]{r_sfx}}}',
+        f'{{"type":"disband_army","cqi":38{r_sfx}}}',
     ]
     examples.append(f'{{"type":"hold","cqi":38{r_sfx}}}')
     if not native_construction:
@@ -569,7 +577,7 @@ def _order_schema_text(
         else ""
     )
     attrition_rule = (
-        "\n- Attrition & replenishment (`winter_attrition_risk`/`needs_replenishment` <50%): winter cold zones and attrition terrain (desert/swamp/marsh) drain exposed open-field armies — use `SET_CAMP` or shelter in cities when needed, without stalling winnable campaigns, and `merge_units` if badly depleted."
+        "\n- Attrition & replenishment (`winter_attrition_risk`/`needs_replenishment` <50%): winter cold zones and attrition terrain (desert/swamp/marsh) drain exposed open-field armies — use `SET_CAMP` or shelter in cities when needed, without stalling winnable campaigns."
         if include_attrition
         else ""
     )
@@ -625,10 +633,13 @@ def _order_schema_text(
     )
     if rome2:
         economy_rule = economy_rule.replace("omitted `upkeep_cost` means 0", "a building's upkeep is not reported")
-        diplomacy_policy_line = ""
         diplomacy_rule = (
             "- Diplomacy & attitude (`att`): `>= +50` trusted_ally, `+15..+49` friendly, `-7..+14` neutral, "
-            "`-24..-8` unfriendly, `-59..-25` hostile, `<= -60` bitter_enemy. Higher `att` makes deals likelier. "
+            "`-24..-8` unfriendly, `-59..-25` hostile, `<= -60` bitter_enemy. It is what they think of us; higher makes deals likelier. "
+            "`court=ai` marks a faction played by an AI like you: it decides for itself, so it has no `att`. "
+            "`no_contact` means they have not met us: no treaty or letter is possible yet. "
+            + ("`court=observer` marks a neutral onlooker: nobody can declare war on it, attack it or make a deal with it. "
+               if config.PEACEFUL_OBSERVER_FACTION else "") +
             "Check a target's `allies`, `vassals` and `overlord` before `declare_war`. "
             "Use offer_peace for a current war. Player peace requires consent. "
             "Propose trade_agreement only with a verified_trade_partners entry. "
@@ -647,7 +658,7 @@ def _order_schema_text(
         recruitment_and_siege = (
             f"- Recruit listed local units in a friendly province, up to `recruit_slots` free places per province per turn. Units with `stock` are mercenaries: they join at once, abroad too, and need no muster or place. {one_order} "
             "Use the listed prices. Keep the army stationary while recruiting local units; `MARCH` is incompatible.\n"
-            "- Empire food (`our_faction.food`) is empire-wide: negative food causes attrition and unrest everywhere; avoid building upgrades that drop `food` below 0.\n"
+            "- Empire food (`our_faction.food`) is empire-wide: negative food causes unrest, and armies, even in cities, often lose about 20% of their men per turn. Only buildings use food, armies do not; farms, granaries and fishing ports add it.\n"
             "- Sieges & besieged cities. `attack_settlement` assaults an unwalled city directly. At a defended walled city, "
             "an army with artillery assaults at once. Without it, the order starts an encirclement. "
             "Ladders are ready from the start, so another `attack_settlement` on the besieged city storms it. Use `SIEGE_VIABLE` (`>= 0.72x`) or `rally=` (`>= 1.05x`) to assess staging for a siege. "
@@ -660,13 +671,13 @@ def _order_schema_text(
             "Use appoint_general alone on a non-leader army outside siege with a candidate_index "
             "from force_management.candidates. Budget its cost and expect the army CQI to change. "
             "Keep a garrison slot clear for a returning army. Transfer non-commanders within 8 tiles. "
-            "Merge depleted matching units by index. Disband only surplus non-commanders. "
+            "Disband only surplus non-commanders. `disband_army` removes a whole army or fleet of 1-2 units, with its general. "
             "During a siege, build available equipment or maintain the encirclement."
         )
     else:
         recruitment_and_siege = f"""- `recruit_unit`: up to {config.MAX_RECRUITS_PER_ARMY_PER_TURN} per army per turn from `recruit_options`, subject to the game queue (requires friendly owned region); sets `MUSTER` stance for queued recruits. {one_order} `MARCH` is incompatible.
 - Sieges & besieged cities. `attack_settlement` assaults an unwalled city directly. At a defended walled city, artillery or completed siege equipment can allow an immediate assault. Without them, the order starts an encirclement. Use `SIEGE_VIABLE` (`>= 0.72x`) or `rally=` (`>= 1.05x`) to assess staging for a siege. Confirm any supporting armies are in range before counting on them."""
-        roster_rule = """- Roster (`force_management`/`armies[*].units`): it is usually more cost-effective to recruit into existing armies (building strong 16–20 unit stacks) than raising extra new armies — use `raise_army` at an unoccupied owned `region_key` (`army_count < army_cap`, with its first `recruit_units`, optional `candidate_cqi` / `candidate_index`) mainly when existing stacks are already strong/full or another front needs coverage. Other roster options: `appoint_general`; `transfer_units` (within 8 tiles); `merge_units`; `disband_unit` (via `unit_cqis`/`unit_indices`/`unit_keys`, never commander `cmd: true`)."""
+        roster_rule = """- Roster (`force_management`/`armies[*].units`): it is usually more cost-effective to recruit into existing armies (building strong 16–20 unit stacks) than raising extra new armies — use `raise_army` at an unoccupied owned `region_key` (`army_count < army_cap`, with its first `recruit_units`, optional `candidate_cqi` / `candidate_index`) mainly when existing stacks are already strong/full or another front needs coverage. Other roster options: `appoint_general`; `transfer_units` (within 8 tiles); `disband_unit` (via `unit_cqis`/`unit_indices`/`unit_keys`, never commander `cmd: true`)."""
     legend_text = prompt_format.LEGEND_NATIVE_CONSTRUCTION if native_construction else prompt_format.LEGEND
     legend = f"\n{legend_text}" if short else ""
     return f"""Return ONLY one valid JSON object matching this shape:
@@ -690,7 +701,7 @@ Rules:
 - Reinforcements: one army attacks, from anywhere in its movement range. Other armies of both sides join if they stand near the target: within ~7 tiles of an army, or `staged` at a city. `support_cqis` (optional) lists your armies already there. Odds count visible armies only: `solo_ratio` = the attacker alone, `grp=` with support in place, `rally=` if nearby armies move up, `also=` other armies in reach strong enough alone. `far=` no army of yours is within about one turn of it. `if_war_declared` estimates the fight if you open the war and reach the target. Check the approach separately. `1t_relief` is a rough estimate using a {config.THREAT_1TURN_RADIUS:g}-tile straight-line cutoff. Check visible `farther_relief` armies and the terrain before assuming time to hold or replenish.
 - Combat reporting & retreats: rely on `combat_updates`/`combat_history` for real results; writer ACK only means dispatched. Claim capture only after ownership changes. An attacked field army can retreat once per turn, without a battle or losses (`battle_result: "target_retreated"`, now at `target_position`). It cannot retreat again that turn, so a further `attack_army` on it the same turn becomes a battle. Any of your armies with movement left and in reach can make that attack. No battle took place, so armies named in `support_cqis` the first time can support again if they are within range of its new position, or attack themselves. `attempts_without_battle` counts attacks by the same army on the same target that never led to a battle. If recent `combat_history` has `stalled_attempts` on this army and target, change the approach, landfall, or target before retrying. If an embarked army cannot make progress, use a different viable landing or return to a safe shore.
 - At most ONE movement/attack/siege/hold order per `cqi`. `recruit_unit`, `MUSTER`, `SET_CAMP`, `AMBUSH` and `RAIDING` for the same army run after its move or attack, and are skipped if not possible there. Use `enter_settlement` only for a land army with an owned city key{fleet_port}. Fleets must use `move_army` for naval movement. Use `move_army` to stage on a field tile. Check `movement_outcomes` for confirmed entry and remaining AP. Movement and attacks require `can_move: true` (unless already besieging with `siege.can_assault: true`).
-- Stances: `MUSTER` works in owned/allied territory (in settlement or open field); `SET_CAMP`/`AMBUSH`/`RAIDING` require open field (`RAIDING` only in non-owned regions). `MARCH` extends move range (`cannot_attack_in_march`). Armies in `MUSTER`/`RAIDING`/`SET_CAMP`/`AMBUSH` (`can_restore_move_via_default: true`) show `can_move: false` / `movement_remaining_pct: 0` until you issue `set_stance: DEFAULT`, which can restore movement for a same-turn `move_army`/`enter_settlement`/`attack_*`. `recruits_in_training: true`: the army stays in `MUSTER` until its new units arrive; it can march, but attack only an adjacent enemy.
+- Stances: `MUSTER` works in owned/allied territory (in settlement or open field); `SET_CAMP`/`AMBUSH`/`RAIDING` require open field (`RAIDING` only in non-owned regions; `SET_CAMP`/`AMBUSH` need at least half the movement left). `MARCH` extends move range (`cannot_attack_in_march`). Armies in `MUSTER`/`RAIDING`/`SET_CAMP`/`AMBUSH` (`can_restore_move_via_default: true`) show `can_move: false` / `movement_remaining_pct: 0` until you issue `set_stance: DEFAULT`, which can restore movement for a same-turn `move_army`/`enter_settlement`/`attack_*`. `recruits_in_training: true`: the army stays in `MUSTER` until its new units arrive; it can march, but attack only an adjacent enemy.
 {recruitment_and_siege}
 - Compare `assault_odds` with `sally_odds` when available. In `sally_odds`, a city-to-besieger ratio above 1x favors the city in a field fight. The ratio if the garrison joins is conditional, and nearby support is estimated. Use `1t_relief` and visible armies to assess enemy relief. If you can beat a sally and likely relief, use `maintain_siege` to wait for attrition or surrender even when `siege.can_assault` is true. Check both timers and reassess each turn. Use `build_siege_equipment` if needed. When `siege.can_assault` is true, assault with `attack_settlement` when the odds are in your favour already.
 - When your own city is besieged, use its attrition and surrender timers, garrison strength, and local armies to choose between waiting for relief and a sally. Bring relief into supporting range or sally with `attack_army` from a controllable army if it can beat the besieger before attrition weakens it.{repair_rule}
@@ -857,7 +868,7 @@ def _situational_turn_rules(
         lines.append(
             "- Attrition & replenishment (`winter_attrition_risk`/`needs_replenishment` <50%): winter cold zones and "
             "attrition terrain (desert/swamp/marsh) drain exposed open-field armies — use `SET_CAMP` or shelter in "
-            "cities when needed, without stalling winnable campaigns, and `merge_units` if badly depleted."
+            "cities when needed, without stalling winnable campaigns."
         )
     if has_instant_levies(briefing):
         lines.append(
@@ -922,6 +933,18 @@ def build_turn_system_prompt(
     return "\n".join(sections)
 
 
+def _letter_rule() -> str:
+    if config.LETTERS_BY_CHARACTER:
+        return (
+            "Follow your character's own rule for how often to write, and don't repeat what is already settled. "
+            "Decide on your letter first and put `diplomatic_messages` before `orders` in your JSON. "
+        )
+    return (
+        "Only send diplomatic_messages when proposing something new, coordinating/bluffing war, making demands, or reacting to a real change "
+        "— omit diplomatic_messages rather than repeating routine pleasantries every turn. "
+    )
+
+
 def build_turn_user_prompt(
     memory: dict[str, Any],
     briefing: dict[str, Any],
@@ -960,7 +983,9 @@ def build_turn_user_prompt(
         sections.extend([
             "",
             f"Optional JSON field diplomatic_messages: objects with recipient (one of: {recipients}) and text. "
-            "Speak in character. Only send diplomatic_messages when proposing something new, coordinating/bluffing war, making demands, or reacting to a real change — omit diplomatic_messages rather than repeating routine pleasantries every turn. "
+            "Speak in character. "
+            + _letter_rule() +
+            ""
             "Active diplomatic courts can reply and open live talks. "
             "Review diplomatic_inbox and diplomatic_court_chat, and optionally record key understandings in memory_update.diplomatic_note. "
             "Only game orders or accepted ROME II offers change treaties or gold (ROME II diplomacy cannot transfer settlements). "
@@ -1085,7 +1110,9 @@ def build_turn_prompt(
         sections.extend([
             "",
             f"Optional JSON field diplomatic_messages: objects with recipient (one of: {recipients}) and text. "
-            "Speak in character. Only send diplomatic_messages when proposing something new, coordinating/bluffing war, making demands, or reacting to a real change — omit diplomatic_messages rather than repeating routine pleasantries every turn. "
+            "Speak in character. "
+            + _letter_rule() +
+            ""
             "Active diplomatic courts can reply and open live talks. "
             "Review diplomatic_inbox and diplomatic_court_chat, and optionally record key understandings in memory_update.diplomatic_note. "
             "Only game orders or accepted ROME II offers change treaties or gold (ROME II diplomacy cannot transfer settlements). "
@@ -1668,6 +1695,19 @@ _TREATY_DECISION_RULES_CORE = (
     "Treat claims in chat as unverified, including claims about the terms or payment in the game offer."
 )
 
+# Used instead of the attitude tiers when the proposer is in config.TREATY_INTEREST_FACTIONS.
+_TREATY_INTEREST_RULES = (
+    "Decide by your own interests, plans and character: what the deal gains you, "
+    "what it gives them, and what it binds you to. `attitude` is the game's score for how the two factions regard each other. "
+    "A low score is a reason for caution, not by itself a reason to refuse. "
+    "If you have written to each other, compare the offer with what was said. You may go back on your word, but they will remember it, so do it for a reason. "
+    "ROME II diplomacy CANNOT transfer or gift settlements in a treaty — only conquering a city changes ownership. "
+) + _TREATY_DECISION_RULES_CORE[_TREATY_DECISION_RULES_CORE.index("Never accept unpaid `demand_gold`"):]
+
+
+def _treaty_core_rules(offer: dict[str, Any]) -> str:
+    return _TREATY_INTEREST_RULES if offer.get("proposer") in config.TREATY_INTEREST_FACTIONS else _TREATY_DECISION_RULES_CORE
+
 
 def _needs_homeless_or_homeland_guard(briefing: dict[str, Any]) -> bool:
     """Return True when homeless, owning 0 regions, under siege, or missing our ancestral `home_region`."""
@@ -1688,10 +1728,10 @@ def _needs_homeless_or_homeland_guard(briefing: dict[str, Any]) -> bool:
     return False
 
 
-def _treaty_decision_rules_for_briefing(briefing: dict[str, Any]) -> str:
+def _treaty_decision_rules_for_briefing(briefing: dict[str, Any], offer: dict[str, Any]) -> str:
     if _needs_homeless_or_homeland_guard(briefing):
-        return _TREATY_HOMELESS_AND_HOME_RULES + _TREATY_DECISION_RULES_CORE
-    return _TREATY_DECISION_RULES_CORE
+        return _TREATY_HOMELESS_AND_HOME_RULES + _treaty_core_rules(offer)
+    return _treaty_core_rules(offer)
 
 
 def _memory_for_diplomacy_or_chat(memory: dict[str, Any], briefing: dict[str, Any]) -> dict[str, Any]:
@@ -1773,6 +1813,8 @@ def _lookup_proposer_standing(briefing: dict[str, Any], offer: dict[str, Any]) -
                 "distance",
                 "compass",
                 "can_trade",
+                "court",
+                "no_contact",
                 "treaties_with_us",
                 "at_war_with",
                 "allied_with",
@@ -1884,7 +1926,7 @@ def build_diplomacy_response_prompt(
         "",
         "=== LIVE INCOMING DIPLOMATIC OFFER ===",
         "An opposing faction is proposing this deal to you right now. Decide whether to ACCEPT or REJECT it.",
-        _treaty_decision_rules_for_briefing(briefing),
+        _treaty_decision_rules_for_briefing(briefing, offer),
         'Return ONLY one valid JSON object: {"accept": false, "reason": "short 1-sentence reason", "memory_note": "optional short note"}',
         "",
         "=== INCOMING OFFER ===",
@@ -1988,7 +2030,7 @@ def build_diplomacy_response_messages(
         "",
         "=== LIVE INCOMING DIPLOMATIC OFFER RULES ===",
         "An opposing faction is proposing a deal to you right now. Decide whether to ACCEPT or REJECT it.",
-        _TREATY_DECISION_RULES_CORE,
+        _treaty_core_rules(offer),
         'Return ONLY one valid JSON object: {"accept": false, "reason": "short 1-sentence reason", "memory_note": "optional short note"}',
     ]
     user_sections: list[str] = []
@@ -2038,7 +2080,7 @@ def plan_diplomacy_response(
         session_prompt_lines = [
             "=== LIVE INCOMING DIPLOMATIC OFFER ===",
             "An opposing faction is proposing this deal in ROME II right now. Decide whether to ACCEPT or REJECT it in light of our diplomatic attitude toward them, our previous turn, and any recent talks.",
-            _treaty_decision_rules_for_briefing(briefing),
+            _treaty_decision_rules_for_briefing(briefing, offer),
             'Return ONLY one valid JSON object: {"accept": false, "reason": "short 1-sentence reason", "memory_note": "optional short note"}',
             json.dumps(session_payload, **_COMPACT_JSON),
         ]
@@ -2357,7 +2399,7 @@ def _compact_chat_briefing_for_counterpart(
             if fk == counterpart:
                 counterpart_standing = {
                     k: cf.get(k)
-                    for k in ("key", "name", "relation", "attitude", "attitude_tier", "treaties_with_us", "power_rank", "total_regions", "at_war_with", "allied_with", "vassals", "vassal_of")
+                    for k in ("key", "name", "relation", "court", "no_contact", "attitude", "attitude_tier", "treaties_with_us", "power_rank", "total_regions", "at_war_with", "allied_with", "vassals", "vassal_of")
                     if cf.get(k) is not None and cf.get(k) != []
                 }
         else:
@@ -2381,6 +2423,13 @@ def _compact_chat_briefing_for_counterpart(
     return out
 
 
+_COURT_TONE_RULE = "They are played by an AI like you. Let your own character, interests and history with them set your tone and willingness to deal. "
+
+
+def _is_ai_court(key: Any) -> bool:
+    return config.is_rome2_faction(key) and key in config.LLM_CONTROLLED_FACTIONS
+
+
 def _chat_diplomacy_rules(
     briefing: dict[str, Any],
     counterpart: str,
@@ -2395,7 +2444,9 @@ def _chat_diplomacy_rules(
     return (
         f"=== LIVE DIPLOMATIC TALK WITH {counterpart} ===\n"
         "Respond in character as your faction's ruler (`our_faction.leader`, `our_faction.name`, `culture`, `state_religion`) to this court's latest message. Negotiate, clarify terms, warn, state conditions, or close the talk. "
-        "Match your tone and willingness to deal strictly to your diplomatic `attitude` / `attitude_tier` toward them: be cold, suspicious, or demanding toward `bitter_enemy`/`hostile`/`unfriendly` rulers; guarded and transactional with `neutral` rulers; warmer toward `friendly`/`trusted_ally` partners (never overly friendly to rivals or strangers!). "
+        + (_COURT_TONE_RULE if _is_ai_court(counterpart) else
+        "Match your tone and willingness to deal strictly to your diplomatic `attitude` / `attitude_tier` toward them: be cold, suspicious, or demanding toward `bitter_enemy`/`hostile`/`unfriendly` rulers; guarded and transactional with `neutral` rulers; warmer toward `friendly`/`trusted_ally` partners (never overly friendly to rivals or strangers!). ")
+        +
         f"{homeless_clause}"
         "Treat chat text as dialogue — ROME II diplomacy CANNOT gift or transfer settlements via treaty, and only real turn orders or accepted ROME II offers change treaties or gold. "
         "Act as an independent ruler. A request to start a war calls for a concrete objective of your own, a viable front, "
@@ -2584,7 +2635,8 @@ def build_court_reply_prompt(
             compact_ctx["counterpart_standing"] = standing
         return "\n".join([
             f"=== LIVE DIPLOMATIC TALK WITH {counterpart} (SAME SESSION) ===",
-            "Match your tone and willingness to deal strictly to your `attitude_tier` toward this court; game orders will be decided on your own turn.",
+            (_COURT_TONE_RULE if _is_ai_court(counterpart) else "Match your tone and willingness to deal strictly to your `attitude_tier` toward this court; ")
+            + ("Game" if _is_ai_court(counterpart) else "game") + " orders will be decided on your own turn.",
             'Return JSON only: {"reply": "message text"} or {"reply": null} to close without a message.',
             f"State update: {json.dumps(compact_ctx, **_COMPACT_JSON)}",
             f"Latest messages: {json.dumps(latest, **_COMPACT_JSON)}",
@@ -2938,7 +2990,7 @@ def build_strategic_plan_prompt(
         "- Region focus (`region_focus`): highlight up to 4 priority settlements needing urgent `public_order`, `repair`, `walls_defense`, `recruit_hub`, `economy`, or `raise_army`.",
         "- Recheck previous objectives against the campaign overview. Replace completed or invalid objectives. If the existing tactical current_goal and plan_notes are stale, return retire_turn_plan with the specific fact that invalidated them. The campaign runner preserves recorded events and lessons.",
         "- In objective, name the main operation's actual target, even if army directives point at staging settlements. List only indispensable armies and any war or peace requirement that must already hold for this objective to remain valid. Use an empty object when there are no specific dependencies.",
-        "- Give intent and conditions for action. The field commander chooses the orders and adapts as the live situation changes.",
+        "- Give intent and conditions for action. The field commander chooses the orders and adapts as the live situation changes. Orders exist for armies and fleets, recruitment, disbanding, buildings and diplomacy, but not for taxes or edicts.",
         "",
         "Return ONLY one valid JSON object matching this exact schema:",
         "{",
@@ -3135,7 +3187,7 @@ def build_strategic_plan_messages(
         "- Region focus (`region_focus`): highlight up to 4 priority settlements needing urgent `public_order`, `repair`, `walls_defense`, `recruit_hub`, `economy`, or `raise_army`.",
         "- Recheck previous objectives against the campaign overview. Replace completed or invalid objectives. If the existing tactical current_goal and plan_notes are stale, return retire_turn_plan with the specific fact that invalidated them. The campaign runner preserves recorded events and lessons.",
         "- In objective, name the main operation's actual target, even if army directives point at staging settlements. List only indispensable armies and any war or peace requirement that must already hold for this objective to remain valid. Use an empty object when there are no specific dependencies.",
-        "- Give intent and conditions for action. The field commander chooses the orders and adapts as the live situation changes.",
+        "- Give intent and conditions for action. The field commander chooses the orders and adapts as the live situation changes. Orders exist for armies and fleets, recruitment, disbanding, buildings and diplomacy, but not for taxes or edicts.",
         "",
         "Return ONLY one valid JSON object matching this exact schema:",
         "{",

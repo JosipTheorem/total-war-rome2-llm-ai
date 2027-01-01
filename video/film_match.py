@@ -1,9 +1,12 @@
-"""Filmed two-LLM campaign match runner for Total War: ROME II.
+"""Filmed LLM campaign match runner for Total War: ROME II (two or more LLM sides).
 
 Uses a match JSON (`--match video/matches/<name>.json`) with ATTILA-compatible keys:
   sides, base_save, disposable_save, mods, prompt_file, rival_goal / team_goal,
   goal_turns, ally_lock, isolate_sides, observer_peace_every_s, imperial_mode,
-  center_region, pan_waypoints, pan_shots, pan_camera, colour_score_min.
+  center_region, pan_waypoints, pan_shots, pan_camera, colour_score_min,
+  plan_ahead, front_agent_mode, strategic_thinking, treaty_rules.
+Each side may have its own `prompt_file` and `extra_prompt`. rival_goal, team_goal, ally_lock and
+isolate_sides need exactly two sides.
 
 Operating procedure: video/AI_VS_AI_MATCH_RUNBOOK.md.
 """
@@ -51,6 +54,7 @@ MODS_SPEC: str | list[str] = "vanilla"
 PROMPT_FILE = REPO_ROOT / "ai_agent" / "faction_ai" / "prompts" / "archetype_legend_of_total_war.txt"
 SIDE_A = "rom_rome"
 SIDE_B = "rom_carthage"
+SIDES: list[str] = [SIDE_A, SIDE_B]  # every LLM side; SIDE_A and SIDE_B are the first two
 AI_MAP = {
     SIDE_A: config.AISettings(agent="claude", model="haiku", thinking="low"),
     SIDE_B: config.AISettings(agent="claude", model="haiku", thinking="low"),
@@ -104,6 +108,7 @@ IMPERIAL_MODE = "hybrid"
 COLOUR_SCORE_MIN = 0.08
 OBSERVER_PEACE_EVERY_S = 0.0
 ISOLATE_SIDES = False
+PLAN_AHEAD: str = config.PLAN_AHEAD
 
 CAPTURE_SCENE = "ROME II LLM AI capture"
 CAPTURE_INPUT = "ROME II window (LLM AI)"
@@ -116,15 +121,20 @@ MAP_DIPLO_BTN = "campaign_tactical_map/tactical_hud/radar_menu/radar_mode_toggle
 
 def _apply_match(match_path: Path, out_dir: Path) -> None:
     """Load match settings from JSON (ATTILA-compatible keys plus ROME II `mods` and `pan_shots`)."""
-    global BASE_SAVE, DISPOSABLE_SAVE, MODS_SPEC, PROMPT_FILE, SIDE_A, SIDE_B, AI_MAP
+    global BASE_SAVE, DISPOSABLE_SAVE, MODS_SPEC, PROMPT_FILE, SIDE_A, SIDE_B, SIDES, AI_MAP, PLAN_AHEAD
     global CENTER_REGION, PAN_WAYPOINTS, PAN_SHOTS, PAN_CAMERA, PAN_DURATION_S
     global COLOUR_SCORE_MIN, OBSERVER_PEACE_EVERY_S, ISOLATE_SIDES, ALLY_LOCK, GOAL_TURNS, IMPERIAL_MODE
 
     m = json.loads(match_path.read_text(encoding="utf-8"))
     sides = m["sides"]
-    if len(sides) != 2:
-        raise ValueError("match needs exactly two sides")
-    SIDE_A, SIDE_B = sides[0]["faction"], sides[1]["faction"]
+    SIDES = [s["faction"] for s in sides]
+    if len(SIDES) < 2 or len(set(SIDES)) != len(SIDES):
+        raise ValueError("match needs at least two different sides")
+    SIDE_A, SIDE_B = SIDES[:2]
+    if len(SIDES) > 2:
+        two_only = [k for k in ("rival_goal", "team_goal", "ally_lock", "isolate_sides") if m.get(k)]
+        if two_only:
+            raise ValueError(f"{', '.join(two_only)} need exactly two sides; this match has {len(SIDES)}")
     AI_MAP = {
         s["faction"]: config.AISettings(agent=s["agent"], model=s.get("model"), thinking=s.get("thinking"))
         for s in sides
@@ -154,23 +164,42 @@ def _apply_match(match_path: Path, out_dir: Path) -> None:
     IMPERIAL_MODE = str(m.get("imperial_mode", IMPERIAL_MODE))
     if IMPERIAL_MODE not in ("hybrid", "full", "council", "auto"):
         raise ValueError(f"bad imperial_mode {IMPERIAL_MODE!r}")
+    PLAN_AHEAD = str(m.get("plan_ahead", PLAN_AHEAD))
+    if PLAN_AHEAD not in config.PLAN_AHEAD_MODES:
+        raise ValueError(f"bad plan_ahead {PLAN_AHEAD!r}")
+    config.FRONT_AGENT_MODE = str(m.get("front_agent_mode", config.FRONT_AGENT_MODE))
+    if config.FRONT_AGENT_MODE not in config.FRONT_AGENT_MODES:
+        raise ValueError(f"bad front_agent_mode {config.FRONT_AGENT_MODE!r}")
+    treaty_rules = m.get("treaty_rules", "attitude")
+    if treaty_rules not in ("attitude", "interest"):
+        raise ValueError(f"bad treaty_rules {treaty_rules!r}")
+    config.PLAYER_IS_OBSERVER = True
+    config.LETTERS_BY_CHARACTER = bool(m.get("letters_by_character"))
+    config.COURT_HISTORY_TURNS = int(m.get("court_history_turns", config.COURT_HISTORY_TURNS))
+    config.TREATY_INTEREST_FACTIONS = frozenset(SIDES if treaty_rules == "interest" else ())
+    config.STRATEGIC_THINKING = m.get("strategic_thinking", config.STRATEGIC_THINKING)
     if ISOLATE_SIDES and ALLY_LOCK:
         raise ValueError("isolate_sides (duel) and ally_lock (partners) cannot both be on")
     if not PROMPT_FILE.is_file():
         raise FileNotFoundError(f"match file points to a missing prompt_file: {PROMPT_FILE}")
+
+    def base_prompt(side: dict[str, Any]) -> str:
+        path = (REPO_ROOT / side["prompt_file"]).resolve() if side.get("prompt_file") else PROMPT_FILE
+        if not path.is_file():
+            raise FileNotFoundError(f"{side['faction']} points to a missing prompt_file: {path}")
+        return path.read_text(encoding="utf-8").rstrip("\n") + "\n"
 
     if m.get("team_goal") == "allies_defend":
         if m.get("rival_goal"):
             raise ValueError("use either rival_goal or team_goal, not both")
         prompt_dir = out_dir / "prompts"
         prompt_dir.mkdir(parents=True, exist_ok=True)
-        base = PROMPT_FILE.read_text(encoding="utf-8").rstrip("\n") + "\n"
         template = m.get("goal_text") or ALLY_DEFEND_GOAL
         for me, ally in ((sides[0], sides[1]), (sides[1], sides[0])):
             path = prompt_dir / f"{me['faction']}.txt"
             extra = (me.get("extra_prompt") or "").strip()
             path.write_text(
-                base
+                base_prompt(me)
                 + template.format(
                     ally_name=ally.get("name") or ally["faction"],
                     ally_key=ally["faction"],
@@ -183,13 +212,12 @@ def _apply_match(match_path: Path, out_dir: Path) -> None:
     elif m.get("rival_goal"):
         prompt_dir = out_dir / "prompts"
         prompt_dir.mkdir(parents=True, exist_ok=True)
-        base = PROMPT_FILE.read_text(encoding="utf-8").rstrip("\n") + "\n"
         for me, rival in ((sides[0], sides[1]), (sides[1], sides[0])):
             path = prompt_dir / f"{me['faction']}.txt"
             template = RIVAL_GOAL_AGGRESSIVE if m.get("rival_goal") == "aggressive" else RIVAL_GOAL
             extra = (me.get("extra_prompt") or "").strip()
             path.write_text(
-                base
+                base_prompt(me)
                 + template.format(
                     rival_name=rival.get("name") or rival["faction"],
                     rival_key=rival["faction"],
@@ -197,6 +225,14 @@ def _apply_match(match_path: Path, out_dir: Path) -> None:
                 + (f"- {extra}\n" if extra else ""),
                 encoding="utf-8",
             )
+            PROMPT_BY_FACTION[me["faction"]] = path
+    elif any(side.get("prompt_file") or (side.get("extra_prompt") or "").strip() for side in sides):
+        prompt_dir = out_dir / "prompts"
+        prompt_dir.mkdir(parents=True, exist_ok=True)
+        for me in sides:
+            path = prompt_dir / f"{me['faction']}.txt"
+            extra = (me.get("extra_prompt") or "").strip()
+            path.write_text(base_prompt(me) + (f"\n- {extra}\n" if extra else ""), encoding="utf-8")
             PROMPT_BY_FACTION[me["faction"]] = path
 
 
@@ -585,6 +621,7 @@ def _capture_strategic_map(
             print(f"[capture] owner filter click note: {exc}", flush=True)
 
     time.sleep(1.0)
+    _hide_selection_panels()  # the map itself shows a tooltip for the region under the resting cursor
     shot = frames_dir / f"turn_{turn:03d}.png"
     frame_ok = _save_frame(obs, shot) and opened
     score = _ownership_colour_score(shot) if frame_ok else 0.0
@@ -639,7 +676,10 @@ def _record_pan(
     name: str = "",
     duration_s: float | None = None,
 ) -> Path | None:
-    """Record one smooth 3D camera pan through `waypoints` via OBS, re-encode, and delete the raw OBS file."""
+    """Record one smooth 3D camera pan through `waypoints` via OBS, re-encode, and delete the raw OBS file.
+    One place alone gives a still shot."""
+    # A flight to the spot the camera is already on freezes the game's scripts (live, 31 Dec 2026).
+    still = len(set(waypoints)) < 2
     cam_in = {**PAN_CAMERA, **(camera or {})}
     zoom = float(cam_in.get("zoom", cam_in.get("d", 0.65)))
     cam = {"d": float(cam_in.get("d", zoom)), "b": float(cam_in.get("b", 0.0)), "h": float(cam_in.get("h", 0.5))}
@@ -662,11 +702,12 @@ def _record_pan(
     rec_path = None
     try:
         time.sleep(0.5)
-        _send_immediate(
-            [{"type": "set_camera", "region_waypoints": waypoints, "duration": dur, **cam}],
-            f"pan_{tag}",
-            log,
-        )
+        if not still:
+            _send_immediate(
+                [{"type": "set_camera", "region_waypoints": waypoints, "duration": dur, **cam}],
+                f"pan_{tag}",
+                log,
+            )
         time.sleep(dur + 1.5)
     finally:
         rec_path = _stop_recording(obs)
@@ -692,20 +733,132 @@ def _record_pan(
     return dst
 
 
+def _battle_shots(turn: int, block: int = 5, limit: int = 8) -> list[dict[str, Any]]:
+    """Shots of where the AIs fought in the last `block` turns: captured cities first, then sieges and attacks.
+    Quiet blocks are filled up with cities on the border of two AIs, other ones each time."""
+    try:
+        snaps = {}
+        for t in range(turn - block, turn + 1):
+            path = OUT_DIR / "snapshots" / f"turn_{t:03d}.json"
+            if path.is_file():
+                snaps[t] = {r["key"]: r for r in json.loads(path.read_text(encoding="utf-8")).get("regions") or []}
+        now = snaps[turn]
+        score: dict[str, float] = {}
+
+        def add(key: Any, attacker: Any, defender: Any, points: float) -> None:
+            ais = (attacker in SIDES) + (defender in SIDES)
+            if key in now and ais and attacker != defender:
+                score[key] = score.get(key, 0.0) + points * ais
+
+        turns = sorted(snaps)
+        for a, b in zip(turns, turns[1:]):
+            for key, reg in snaps[b].items():
+                before = (snaps[a].get(key) or {}).get("owner")
+                if before != reg.get("owner"):
+                    add(key, reg.get("owner"), before, 3.0)
+        log_path = OUT_DIR / "turn_logs.jsonl"
+        for line in log_path.read_text(encoding="utf-8").splitlines() if log_path.is_file() else []:
+            row = json.loads(line)
+            if turn - block <= int(row.get("turn") or 0) < turn:
+                for c in row.get("combat_updates") or []:
+                    add(c.get("target_region"), row.get("faction_key"), c.get("owner_before"), 4.0 if c.get("besieging") else 1.0)
+
+        def dist(a: str, b: str) -> float:
+            return ((now[a]["x"] - now[b]["x"]) ** 2 + (now[a]["y"] - now[b]["y"]) ** 2) ** 0.5
+
+        groups: list[list[str]] = []
+        used: set[str] = set()
+        for key in sorted(score, key=lambda k: (-score[k], k)):
+            if score[key] <= 2.0 and len(groups) >= 5:  # an attack that has not arrived: nothing to see yet
+                break
+            if key not in used and len(groups) < limit:
+                near = [k for k in score if k != key and k not in used and dist(k, key) <= 60]
+                group = [key, *sorted(near, key=lambda k: dist(k, key))[:2]]
+                used.update(group)
+                groups.append(group)
+        border = sorted(
+            k for k, reg in now.items() if k not in used and reg.get("owner") in SIDES
+            and any((now.get(n) or {}).get("owner") in SIDES and now[n]["owner"] != reg["owner"]
+                    for n in reg.get("adjacent") or [])
+        )
+        start = turn // block * 3
+        for i in range(len(border)):
+            key = border[(start + i) % len(border)]
+            if len(groups) < 5 and all(dist(key, k) > 60 for g in groups for k in g):
+                groups.append([key])
+        shots = []
+        for group in groups:
+            if len(group) == 1:  # a pan needs two places
+                near = [n for n in now[group[0]].get("adjacent") or [] if n in now and n != group[0]]
+                near = near or [n for n in now if n != group[0]]  # an island has no land neighbour
+                group = [min(near, key=lambda k: dist(k, group[0])), group[0]]
+                name = group[1]
+            else:
+                name = group[0]
+                group = sorted(group, key=lambda k: (now[k]["x"], now[k]["y"]))
+            shots.append({"name": "battle_" + name.removeprefix("emp_"), "waypoints": group, "duration": 8.0,
+                          "camera": {"zoom": 0.85, "d": 0.85, "b": 0.0, "h": 0.5}})
+        return shots
+    except (KeyError, OSError, TypeError, ValueError) as exc:
+        print(f"[pan] could not choose the battle shots: {exc!r}", flush=True)
+        return []
+
+
+def _event_spots(turn: int) -> list[tuple[str, str]]:
+    """Cities the AIs captured (`taken`) or began to besiege (`siege`) in the turn just played."""
+    before, now = (
+        {r["key"]: r.get("owner") for r in json.loads(
+            (OUT_DIR / "snapshots" / f"turn_{t:03d}.json").read_text(encoding="utf-8")).get("regions") or []}
+        for t in (turn - 1, turn)
+    )
+    taken = [k for k, o in now.items() if o != before.get(k) and (o in SIDES or before.get(k) in SIDES)]
+    taken.sort(key=lambda k: -((now[k] in SIDES) + (before.get(k) in SIDES)))
+    siege: list[str] = []
+    for line in (OUT_DIR / "turn_logs.jsonl").read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        if row.get("turn") == turn - 1:
+            for c in row.get("combat_updates") or []:
+                key = c.get("target_region")
+                if c.get("besieging") and key in now and key not in taken and key not in siege:
+                    siege.append(key)
+    return [(k, "taken") for k in taken] + [(k, "siege") for k in siege]
+
+
+def _record_event_clips(
+    obs: obs_mod.OBSWebSocketClient, turn: int, log: list[dict[str, Any]], filmed: dict[str, int], limit: int = 4,
+) -> None:
+    """Short still shots of this turn's events. A siege that goes on is filmed again after 3 turns."""
+    try:
+        spots = [(k, what) for k, what in _event_spots(turn) if what == "taken" or turn - filmed.get(k, -9) >= 3]
+    except (KeyError, OSError, TypeError, ValueError) as exc:
+        print(f"[clip] no event clips for turn {turn}: {exc!r}", flush=True)
+        return
+    for key, what in spots[:limit]:
+        try:
+            _record_pan(obs, turn, [key], log, {"zoom": 1.0}, name=f"clip_{what}_{key.removeprefix('emp_')}", duration_s=4.0)
+            filmed[key] = turn
+        except Exception as exc:
+            print(f"[ERROR] clip {key} failed: {exc!r}", flush=True)
+
+
 def _record_block_pans(
     obs: obs_mod.OBSWebSocketClient,
     turn: int,
     ctl: dict[str, Any],
     log: list[dict[str, Any]],
 ) -> list[Path]:
-    """Record either all named `pan_shots` (from control.json or match JSON) or the single default `pan_waypoints`."""
-    shots = ctl.get("pan_shots") or PAN_SHOTS
+    """Record `pan_shots` of control.json if set, else where the AIs fought, else the match's own shots."""
+    shots = ctl.get("pan_shots") or _battle_shots(turn) or PAN_SHOTS
     out: list[Path] = []
     if shots:
         for idx, shot in enumerate(shots):
             wps = list(shot.get("waypoints") or PAN_WAYPOINTS)
             name = str(shot.get("name") or f"shot{idx + 1}").strip()
-            p = _record_pan(obs, turn, wps, log, camera=shot.get("camera"), name=name, duration_s=shot.get("duration"))
+            try:
+                p = _record_pan(obs, turn, wps, log, camera=shot.get("camera"), name=name, duration_s=shot.get("duration"))
+            except Exception as exc:  # the other shots are still wanted
+                print(f"[ERROR] pan {name} failed: {exc!r}", flush=True)
+                continue
             if p:
                 out.append(p)
     else:
@@ -801,6 +954,27 @@ def _prune_checkpoints(ckpt_dir: Path, keep_last: int = 3, keep_every: int = 5) 
             f.unlink(missing_ok=True)
 
 
+def _save_own_turn(autosave: Path, ckpt_dir: Path, turn: int) -> None:
+    """Save inside the observer's own turn: resuming from it plays nothing twice. A failure only costs the checkpoint."""
+    before = autosave.stat().st_mtime_ns if autosave.exists() else 0
+    try:
+        bridge_client.request("cmd", "name=autosave")
+        for _ in range(40):
+            time.sleep(0.25)
+            if autosave.exists() and autosave.stat().st_mtime_ns != before:
+                time.sleep(1.5)  # let the game finish writing
+                shutil.copy2(autosave, ckpt_dir / f"own_turn_{turn:03d}.save")
+                print(f"[checkpoint] own_turn_{turn:03d}.save", flush=True)
+                break
+        else:
+            print(f"[checkpoint] WARNING: no own-turn save for turn {turn}", flush=True)
+    except Exception as exc:
+        print(f"[checkpoint] WARNING: no own-turn save for turn {turn}: {exc!r}", flush=True)
+    for old in sorted(ckpt_dir.glob("own_turn_*.save"))[:-6]:
+        if _own_turn(old) % 5 != 1:  # keep the review stops 6, 11, 16, ...
+            old.unlink(missing_ok=True)
+
+
 def _checkpoint_turn(path: Path) -> int:
     m = re.fullmatch(r"autosave_after_turn_(\d+)", path.stem)
     return int(m.group(1)) if m else 0
@@ -836,30 +1010,39 @@ def _close_rome2() -> None:
     if not rome2_paths.is_rome2_running():
         return
     subprocess.run(["taskkill", "/F", "/IM", "Rome2.exe"], capture_output=True)
+    deadline = time.monotonic() + 60  # the user's saves can only be restored once the game is gone
+    while rome2_paths.is_rome2_running() and time.monotonic() < deadline:
+        time.sleep(0.5)
     time.sleep(2.0)
 
 
 def main() -> int:
     global OUT_DIR
-    parser = argparse.ArgumentParser(description="Filmed two-LLM campaign match runner for Total War: ROME II.")
+    parser = argparse.ArgumentParser(description="Filmed LLM campaign match runner for Total War: ROME II.")
     parser.add_argument("--match", required=True, help="Match JSON (video/matches/<name>.json).")
     parser.add_argument("--label", default="", help="Output folder name under video/ (defaults to match stem).")
     parser.add_argument("--turns", type=int, default=5, help="Total End Turns to play.")
     parser.add_argument("--block", type=int, default=5, help="Turns per block; pan + review gate after each block.")
     parser.add_argument("--target-turn", type=int, default=0, help="Absolute campaign turn to stop at (overrides --turns).")
     parser.add_argument("--resume-checkpoint", default="", help="Checkpoint .save to load instead of base_save.")
+    parser.add_argument("--clip", action="append", default=[], metavar="NAME:REGION[,REGION]",
+                        help="Only load the checkpoint, record these shots and quit; no AI is started. Use an own --label.")
     parser.add_argument("--review-first", action="store_true",
                         help="Wait for review before the first turn, e.g. to record pans again after a resume.")
     parser.add_argument("--export-final-save", default="", help="Copy the last checkpoint to save_games under this name.")
     parser.add_argument("--diag-filter", action="store_true", help="Check Strategic Map capture + one pan, then exit (no LLM calls).")
     args = parser.parse_args()
+    if args.clip and not args.label:
+        parser.error("--clip needs its own --label: a clip under the match's name would cut that match's records")
 
     match_path = Path(args.match).resolve()
     OUT_DIR = REPO_ROOT / "video" / (args.label or match_path.stem)
     _apply_match(match_path, OUT_DIR)
     print(
-        f"Match: {SIDE_A}={AI_MAP[SIDE_A]} vs {SIDE_B}={AI_MAP[SIDE_B]} "
-        f"base_save={BASE_SAVE} mods={MODS_SPEC} imperial={IMPERIAL_MODE}",
+        f"Match: {' vs '.join(f'{fk}={AI_MAP[fk]}' for fk in SIDES)} "
+        f"base_save={BASE_SAVE} mods={MODS_SPEC} imperial={IMPERIAL_MODE} plan_ahead={PLAN_AHEAD} "
+        f"front_agents={config.FRONT_AGENT_MODE} strategist={config.STRATEGIC_THINKING} treaties={'interest' if config.TREATY_INTEREST_FACTIONS else 'attitude'} "
+        f"prompts={ {fk: PROMPT_BY_FACTION.get(fk, PROMPT_FILE).name for fk in SIDES} }",
         flush=True,
     )
 
@@ -971,7 +1154,7 @@ def main() -> int:
             # The autosave resumes inside the AI round: hold that round until the watcher is armed.
             if not own_turn:
                 (app_paths.state_writer_dir() / "hold_on_load.txt").write_text(
-                    "\n".join([str(int(time.time()) + 900), SIDE_A, SIDE_B]), encoding="utf-8")
+                    "\n".join([str(int(time.time()) + 900), *SIDES]), encoding="utf-8")
 
         print(f"Launching ROME II: save={save_to_launch}...", flush=True)
         launch_out = launch_rome2.launch_campaign(game_root, save_to_launch, wait=240.0)
@@ -991,8 +1174,11 @@ def main() -> int:
             (OUT_DIR / "diag_result.json").write_text(json.dumps(res_diag, indent=2), encoding="utf-8")
             return 0 if res_diag["capture"].get("frame_ok") and res_diag.get("pan") else 1
 
-        if observer in (SIDE_A, SIDE_B) or not observer:
-            raise RuntimeError(f"Unexpected observer faction {observer!r} (must be neither {SIDE_A} nor {SIDE_B}).")
+        if observer in SIDES or not observer:
+            raise RuntimeError(f"Unexpected observer faction {observer!r} (must be none of {SIDES}).")
+        missing = [fk for fk in SIDES if not (_faction_entry(init_state, fk).get("regions") or [])]
+        if missing and not args.resume_checkpoint:
+            raise RuntimeError(f"These sides hold no region in the save: {missing}")
 
         first_armed = threading.Event()
 
@@ -1022,6 +1208,8 @@ def main() -> int:
                 flush=True,
             )
 
+        config.PEACEFUL_OBSERVER_FACTION = observer  # the recording ends if the observer loses its last region
+
         def watcher() -> None:
             try:
                 wt.watch_turns(
@@ -1033,7 +1221,7 @@ def main() -> int:
                     prompt_file=PROMPT_BY_FACTION.get(SIDE_A, PROMPT_FILE),
                     memory_file=memory_dir / f"{SIDE_A}.json",
                     additional_factions={
-                        SIDE_B: (PROMPT_BY_FACTION.get(SIDE_B, PROMPT_FILE), memory_dir / f"{SIDE_B}.json"),
+                        fk: (PROMPT_BY_FACTION.get(fk, PROMPT_FILE), memory_dir / f"{fk}.json") for fk in SIDES[1:]
                     },
                     ai_settings_by_faction=AI_MAP,
                     chat_dir=chat_dir,
@@ -1043,6 +1231,7 @@ def main() -> int:
                     continue_on_error=True,
                     timeout=240.0,
                     imperial_mode=IMPERIAL_MODE,
+                    plan_ahead=PLAN_AHEAD,
                     directed_movement=True,
                     include_faction_lore=False,
                     on_turn_fn=on_turn,
@@ -1056,7 +1245,10 @@ def main() -> int:
                 first_armed.set()
 
         w_thread = threading.Thread(target=watcher, daemon=True)
-        w_thread.start()
+        if args.clip:
+            first_armed.set()
+        else:
+            w_thread.start()
         if not first_armed.wait(timeout=120.0):
             print("WARNING: no hold_armed event within 120s; continuing", flush=True)
         time.sleep(2.0)
@@ -1100,7 +1292,7 @@ def main() -> int:
                         "repan_seq": 0,
                         "stop": False,
                         "pan_waypoints": PAN_WAYPOINTS,
-                        "pan_shots": PAN_SHOTS,
+                        "pan_shots": [],
                         "pan_camera": PAN_CAMERA,
                     },
                     indent=2,
@@ -1168,8 +1360,18 @@ def main() -> int:
         consecutive_error_turns = 0
         stopped = False
         bad_frames = 0
+        filmed_events: dict[str, int] = {}
+        out_sides: set[str] = {fk for fk in SIDES if not (_faction_entry(last_state, fk).get("regions") or [])}
 
-        if args.review_first and not gate("waiting_review", current_turn, "review before the first turn"):
+        for spec in args.clip:
+            name, _, places = spec.partition(":")
+            try:
+                _record_pan(obs, current_turn, places.split(","), writer_log, {"zoom": 1.0}, name=name, duration_s=5.0)
+            except Exception as exc:
+                print(f"[ERROR] clip {name} failed: {exc!r}", flush=True)
+        if args.clip:
+            stopped = True
+        elif args.review_first and not gate("waiting_review", current_turn, "review before the first turn"):
             stopped = True
         while current_turn < target_turn and not stopped:
             if _read_control(control_path).get("stop"):
@@ -1238,11 +1440,18 @@ def main() -> int:
                 if not gate("paused", new_turn, f"observer {observer} has no regions left"):
                     break
             played_turn, current_turn = current_turn, new_turn
+            _save_own_turn(autosave, ckpt_dir, current_turn)
+            _record_event_clips(obs, current_turn, writer_log, filmed_events)
 
-            # Match over: a side has no regions left
-            fallen = [fk for fk in (SIDE_A, SIDE_B) if not (_faction_entry(post, fk).get("regions") or [])]
-            if fallen:
-                print(f"[MATCH OVER] T{current_turn}: {fallen} has no regions left", flush=True)
+            # Match over: at most one side still has regions. A side without any may live on in its armies.
+            landless = {fk for fk in SIDES if not (_faction_entry(post, fk).get("regions") or [])}
+            for fk in sorted(landless - out_sides):
+                print(f"[SIDE OUT] T{current_turn}: {fk} has no regions left", flush=True)
+            for fk in sorted(out_sides - landless):
+                print(f"[SIDE BACK] T{current_turn}: {fk} holds a region again", flush=True)
+            out_sides = landless
+            if len(SIDES) - len(landless) <= 1:
+                print(f"[MATCH OVER] T{current_turn}: {sorted(landless)} has no regions left", flush=True)
                 try:
                     capture_log.append(_capture_strategic_map(obs, current_turn, frames_dir, writer_log))
                 except Exception as exc:
@@ -1257,9 +1466,11 @@ def main() -> int:
 
             new_reports = [r for r in turn_reports[reports_before:] if r.get("turn") == played_turn]
             bad: list[str] = []
-            for fk in (SIDE_A, SIDE_B):
+            for fk in SIDES:
                 reps = [r for r in new_reports if r.get("faction_key") == fk]
                 if not reps:
+                    if fk in out_sides:
+                        continue
                     bad.append(f"{fk}: no report for T{played_turn}")
                 elif any(r.get("error") or r.get("model_error") for r in reps):
                     bad.append(f"{fk}: {str(next(r.get('error') or r.get('model_error') for r in reps if r.get('error') or r.get('model_error')))[:400]}")
@@ -1292,7 +1503,7 @@ def main() -> int:
 
             if bad:
                 consecutive_error_turns += 1
-                failing = next((AI_MAP[fk] for fk in (SIDE_A, SIDE_B) if any(b.startswith(fk) for b in bad)), None)
+                failing = next((AI_MAP[fk] for fk in SIDES if any(b.startswith(fk) for b in bad)), None)
                 reason = "; ".join(bad)
                 stopped = not gate("paused", current_turn, f"model error: {reason}", probe=failing)
                 if stopped:

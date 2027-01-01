@@ -29,7 +29,7 @@ _CITY_ECONOMY = (
 )
 _FACTION_ECONOMY = (
     "verified_trade_partners", "trade_eligibility_status", "trade_value", "tax_level", "treasury_change_last_turn",
-    "trading_with", "redevelop_for_military_hint",
+    "trading_with", "redevelop_for_military_hint", "empty_slots",
 )
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import array
+from collections import deque
 from dataclasses import dataclass, replace
 from functools import lru_cache
 import hashlib
@@ -47,6 +48,10 @@ BIT_IS_SEA = 0x0040
 BIT_IS_LANDBRIDGE = 0x0080
 BIT_EDGE_BARRIER = 0x1000
 BIT_CM6_NONZERO = 0x2000
+BIT_NO_STOP_SEA = 0x4000
+
+# Sea zones (pathfinding.ppd zone ids) the game lets ships cross but never stop in. Live 1 Jan 2027: the Ionian Sea.
+ROME2_NO_STOP_ZONES = {"main_emperor": frozenset({0x063})}
 
 import app_paths
 
@@ -167,6 +172,23 @@ class TerrainMap:
             and terrain not in (CGT_RIVER, CGT_SEA_LAKE)
             and (bool(raw & BIT_IS_SEA) or terrain in (CGT_SEA_OCEAN, CGT_SEA_COAST))
         )
+
+    def can_stop_at_sea(self, x: int, y: int) -> bool:
+        return self.is_open_sea(x, y) and not self.tile_raw(x, y) & BIT_NO_STOP_SEA
+
+    def nearest_sea_stop(self, x: int, y: int, taken: set[tuple[int, int]]) -> tuple[int, int] | None:
+        """Nearest tile by water where a ship may end its move, for a target inside a sea it can only cross."""
+        seen, queue = {(x, y)}, deque([(x, y)])
+        while queue:
+            tx, ty = tile = queue.popleft()
+            if self.can_stop_at_sea(tx, ty) and tile not in taken:
+                return tile
+            for near in ((tx + dx, ty + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+                # Only routing class 1 is sailable.
+                if near not in seen and self.is_open_sea(*near) and (self.tile_raw(*near) >> 8) & 0x0F == 1:
+                    seen.add(near)
+                    queue.append(near)
+        return None
 
     def is_water(self, x: int, y: int) -> bool:
         raw = self.tile_raw(x, y)
@@ -331,7 +353,7 @@ def cache_path_for_state(
     return cache_dir / f"terrain_{safe_camp}_{sig}.twmap"
 
 
-def parse_rome2_pathfinding(data: bytes) -> TerrainMap:
+def parse_rome2_pathfinding(data: bytes, no_stop_zones: frozenset[int] = frozenset()) -> TerrainMap:
     """Read static PPD v1 movement classes. Ground types and dynamic obstacles are unknown."""
     if len(data) < 16 or data[:12] != b"\x89PPD\r\n\x1a\n\x01\0\0\0":
         raise ValueError("Unsupported ROME II pathfinding header")
@@ -358,6 +380,10 @@ def parse_rome2_pathfinding(data: bytes) -> TerrainMap:
     # Do not assign ATTILA climate or forest types to ROME II tiles.
     classes = [build_raw_tile(cgt=31, pf_class=i, land_passable=i in (0, 5), is_sea=i == 1) for i in range(16)]
     tiles = array.array("H", (classes[b >> 4] for b in data[offset + 7:end:8]))
+    if no_stop_zones:
+        for i, (low, high) in enumerate(zip(data[offset + 6:end:8], data[offset + 7:end:8])):
+            if high >> 4 == 1 and (low | (high & 0x0F) << 8) in no_stop_zones:
+                tiles[i] |= BIT_NO_STOP_SEA
     return TerrainMap(width, height, tiles, pf_width=width, pf_height=height)
 
 
@@ -370,7 +396,7 @@ def _rome2_grid(campaign: str) -> TerrainMap | None:
     if key not in _GRIDS:
         for path in (f"campaign_maps/{campaign}_map/pathfinding.ppd", f"campaign_maps/{campaign}/pathfinding.ppd"):
             try:
-                grid = parse_rome2_pathfinding(packs.read(path))
+                grid = parse_rome2_pathfinding(packs.read(path), ROME2_NO_STOP_ZONES.get(campaign, frozenset()))
             except KeyError:
                 continue
             grid.source_path = path

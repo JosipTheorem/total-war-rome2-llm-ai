@@ -1440,3 +1440,470 @@ That review also found that the old resume let the native AI replay turn 3, so i
   - The siege item list in the DLL could write past its buffer with very long keys.
   Only the fleet fix was seen live. The others are covered by tests, except the buffer check.
 - User saves: 11 of 11 hashes unchanged after every launch.
+
+## 30 December 2026 — Four Romes, filmed 2-turn trial (`video/four_romes_trial_2t`)
+
+- **Setup:** Imperator Augustus, `video_augustus.save`, observer `emp_armenia`. Octavian `claude-opus-5-6`, Antony `gpt-6.3-astra`, Lepidus `gemini-4-neon-low`, Pompey `claude-sonnet-5-6`, all low. Own character per side, `plan_ahead=early`, `front_agent_mode=faster`. `film_match.py` now takes two or more sides.
+- **Live:** 2 of 2 End Turns (99 s, 152 s), 8 LLM turns without a model error, 95 valid and 2 rejected orders. Both map frames and all 11 camera shots recorded. 943 s in total. User files restored.
+- **Letters:** 40 in 2 turns (0 in the earlier 30-turn and 5-turn runs with the Legend prompt alone).
+- **Treaties:** all 9 offers between the Romes were refused, also after both sides had agreed by letter. Cause: the offer rules demand a refusal at attitude -25 or lower, and the Romes stand near -100.
+- **Change:** `config.TREATY_RULES` (`attitude` default, `interest`; match key `treaty_rules`). With `interest`, a court that has exchanged letters with the proposer decides by its own interests.
+- **Offline replay with the real models:** the 7 offers of turn 2: 1 accepted with `attitude`, 7 with `interest`. 5 made-up bad offers with `interest`: 0 accepted. Not yet run in the game.
+- **Found there, fixed in the next entry:** Lepidus's fleet (cqi 38) stopped at Caralis and never fought, then the engine refused its attack on Pompey's fleet. Antony's `raise_army` failed on both turns ("engine check failed").
+
+## 30 December 2026 — Raising armies and fleet attacks fixed, 3-turn trial without OBS
+
+- **`raise_army`:** failed for Octavian, Antony, Lepidus and Pompey on turn 1. `Candidates` in `rome2.cpp` was 8 bytes too small, so the engine (`97F9C0`, `7F97F0`) overwrote our `model` pointer. Whether it crashed depended on the compiler's stack layout, which is why it worked in earlier builds. `commanders` used the same structure. Now 0x24 bytes. Live: Antony 408, Pompey 409 and Octavian 410 raised and billed.
+- **Fleet against a walled port:** the last argument of `98B0A0` (read by `9C0230`) was always 0, so the fleet stopped at the port without fighting, and the engine then refused its attacks on fleets (reproduced with 417). It is now 1 for a fleet without `encircle`. Live: 38 and 417 both attacked Caralis and lost. Probably also the cause for Tylis 248 on 29 December.
+- **Trial:** `campaign_data/live_test/runs/four_romes_trial_3t`, same four models, `treaty_rules=interest`, shorter-letter prompts. 3 of 3 End Turns (82, 86, 107 s), 122 valid and 3 rejected orders, no model errors. `raise_army` 2 of 2. Lepidus's fleet attacked Caralis and lost.
+- **Letters:** 13 in 3 turns (40 in 2 turns before). **Deals between Romes:** 2 of 6 accepted (0 of 9 before). Two of the four refusals were between courts that had not written to each other, so the old rule applied.
+- **Not seen yet:** a battle between two fleets at sea. Pompey's fleet 26 went for Lepidus's embarked army 40 and ended turn 3 about 4 tiles away.
+- **After the trial, fleet odds:** Lepidus attacked Caralis because the briefing said 2.67x. It compared the ships' price (mostly the hull) with the land garrison only, and left out 3 garrison ships. ROME II odds now use what the soldiers aboard would cost as land units (`crew_value`, from `main_units`) against garrison, port ships and armies inside, and name walls. Same battle: 0.89x (the game recorded a close defeat). Live check on `video_augustus.save`: crew values reach the state, Caralis 0.89x.
+- **After the trial, treaties:** `config.TREATY_RULES` is now `TREATY_INTEREST_FACTIONS`: the match's sides decide by interest with or without letters. Offline replay with the real models and no letters: 3 trade offers accepted, 1 alliance refused.
+
+## 30 December 2026 - four Romes filmed run, first 5-turn block (`video/four_romes_50t`)
+
+- 5 End Turns (95/101/72/61/78 s), no failed planning turns, 11 match pans, 4 extra action pans, 6 clean map frames. The run waits at the turn-6 review gate.
+- 25 letters. Octavian took a trade deal and kept talking with Pompey, then declared war on turn 4. Lepidus refused Pompey's 500 gold and declared war on turn 5. Antony took Edessa.
+- Octavian's army was ordered to attack Aleria on turns 4 and 5 and ran out of movement both times (31.3 -> 16.0 -> 2.2 tiles away). No battle yet. Lepidus's fleet lost at Agrigentum on turn 5.
+- One native order failed in game: Octavian's recruit on turn 2 (`unit unavailable in local recruitment pool`).
+- **Fleet odds corrected again:** Lepidus attacked Agrigentum at a shown 1.32x. His fleet fell to 32.5% strength; the land garrison kept 95% and only the 2 port ships were hit hard. `_FLEET_STORM_FACTOR = 0.4` now scales landing crews (Agrigentum 0.53x, Caralis 0.36x; both were real losses). The factor comes from this single measured battle.
+- Prepared, not run: `video/matches/four_romes_cleopatra.json` adds Egypt as a fifth AI (Opus; Fable needs usage credits). Resume from `checkpoints/own_turn_006.save`. Untested: what a client state may do in game, such as declaring war.
+- **Diplomacy audit after the block (offline checks only, not yet played):**
+  - `att` showed our opinion of them, not theirs of us. In 99 recorded offers to native factions it did not predict the answer (AUC 0.49); the target's own number did (0.67, trade only 0.74). ROME II briefings now use the target's.
+  - Factions played by a model are marked `court=ai`, and carry no `att`. Courts that have met are always listed. Courts that have not met cannot write to each other, sign deals, or see each other beyond the usual distance rules (`met_courts`). Letter replies to them no longer have to match the attitude tier.
+  - `no_contact` marks factions that have not met us. The bridge always refused such deals, but the models were not told. Egypt has met Antony only; Octavian, Lepidus and Pompey have not met Egypt.
+  - Filmed matches no longer offer the observer as a letter recipient (`PLAYER_IS_OBSERVER`).
+
+## 30 December 2026 - four Romes and Cleopatra, turns 6 to 10 (`video/four_romes_50t`)
+
+- Resumed from `own_turn_006.save` with Egypt on `agy`/`gemini-helium-low`. 5 End Turns (114/85/116/95/96 s), no failed planning turns, 12 match pans plus action pans, map frames clean.
+- Octavian took Aleria, Syracuse and Agrigentum and besieges Caralis. Pompey is down to 2 cities. His fleet sank Lepidus's transports on turn 6. Antony took Iconium, Side and Hatra and lost Tyros and Salamis to Palmyra. Egypt took Augila, which ended the Nasamones.
+- Egypt met Lepidus by turn 9 (contact rule confirmed live) and signed a trade deal with them.
+- **Problem:** Egypt and Antony wrote no letters in this block. Both had valid recipients and their prompts loaded. The models left `diplomatic_messages` out every turn.
+
+## 30 December 2026 - four Romes and Cleopatra, turns 11 to 15 (`video/four_romes_50t`)
+
+- No failed planning turns, 12 match pans and 2 action pans. Resume point before the block: `checkpoints/own_turn_011.save`.
+- Octavian took Panormus, Segestica and Caralis. Pompey has no region left on turn 16 (`SIDE OUT`). Antony took Palmyra and lost Hatra. Egypt declared war on the Garamantes on turn 14 and took Garama, so a client state can declare its own wars.
+- Letters: after one changed prompt line Antony (GPT) wrote 13. Egypt (Helium) had the same kind of line in the system prompt and wrote only one reply; its plans leave `diplomatic_messages` empty.
+- **Gap: the choice after a won siege is not ours.** Lepidus stormed Siga to annex it. The Mauri became his client state instead and kept the city. The engine has `CCQ_SET_PENDING_BATTLE_OCCUPATION_DECISION` and occupy, loot, sack, raze, liberate and vassal options; the bridge does not use them.
+- **Fix for the silent Cleopatra:** the general turn text told every court to leave letters out unless something changed. With `letters_by_character` (match key) the character's own rule decides. Replay of her real turns 12, 14 and 15 on Helium: 4 of 4 answers had a letter, against 0 of 1 before and 1 of 2 with only a reminder. Not yet played live.
+
+## 30 December 2026 - four Romes and Cleopatra, turns 16 to 20 (`video/four_romes_50t`)
+
+- Resumed from `own_turn_016.save`. End Turns 83/92/82/61/67 s, no failed planning turns, 12 match pans and 3 action pans. The dead Pompey court got no turns.
+- Octavian took Noreia, Koria and Singidun (28 regions). Antony took Tyros and made peace with Numidia. Lepidus took Rutubis. Egypt ended the Garamantes and signed a non-aggression pact with Lepidus; Numidia's 20-unit army stands near Garama.
+- **`letters_by_character` was not enough for Helium.** Egypt wrote one letter in its first draft (turn 16), then left `diplomatic_messages` out on turns 17 to 20 although the rule was in every draft prompt. The replays were single fresh requests, so they did not show this.
+
+## 30 December 2026 - four Romes and Cleopatra, turns 21 to 25 (`video/four_romes_50t`)
+
+- Fixed before this block: courts answering a letter outside their turn were given the reader snapshot, which has no subjects, non-aggression pacts or alliance types. Lepidus therefore denied his client Numidia and did not know his pact with Egypt. `run_turn._with_own_treaties` now adds the last native treaty lists. Confirmed by one replay and live: he names the pact and calls Numidia his tributary.
+- Egypt now played by `claude-sonnet-5-6` instead of Helium: 7 letters in the block (2 in the block before).
+- Resumed from `own_turn_021.save`. End Turns 82/83/71/59/102 s, no failed planning turns, 3 action pans.
+- Octavian 30 regions (took Aquincum and Istros, broke the pact with Dacia), Antony 24 (took Dura, lost Samosata and Thapsacus), Lepidus 14, Egypt 8. Antony paid Egypt twice.
+- Known limit, not changed: the native AI builds before a court is held, so some drafted building orders are no longer offered (Antony lost all five on turn 23).
+
+## 31 December 2026 - four Romes and Cleopatra, turns 26 to 30 (`video/four_romes_50t`)
+
+- End Turns 82/67/84/69/92 s, no failed planning turns, 32 letters, 3 action pans.
+- Octavian 31 regions (ended Dacia; now at war with the Marcomanni and Quadi, lost Treverorum), Antony 25 (lost Dura, retook Samosata, Thapsacus and Tyros), Lepidus 14, Egypt 9 (beat Akhratan, took Cydamus). Antony and Lepidus signed a non-aggression pact.
+- Antony made peace with Media Atropatene on turns 29 and 30. Both receipts show the war ending; Media, an ally of Parthia, was at war with him again by the next own turn. Engine behaviour, nothing changed.
+
+## 31 December 2026 - four Romes and Cleopatra, turns 31 to 35 (`video/four_romes_50t`)
+
+- End Turns 125/93/105/93/64 s, no failed planning turns, 3 action pans.
+- Octavian 35 regions (took Kelheim, Octoduris, Vesonto, Budorgis, Bergium; the Marcomanni became his client), Antony 25 (peace with Parthia, now at war with nobody, short of food), Lepidus 14 with 15172 gold, Egypt 9 (lost and retook Cydamus, marching on Capsa).
+- Lepidus plans to gather three armies at Leptis Magna, then break his pact and attack Egypt.
+- Fixed: Antony planned a war on Armenia, the observer. `config.PEACEFUL_OBSERVER_FACTION` existed but `film_match.py` never set it, so `declare_war` on Armenia validated. It is set now, deals with the observer are refused, and the briefing marks it `court=observer`. Checked on the turn 36 state: war, deal and city attack all refused. Restarted from `own_turn_036.save`; turn 36 letters written before the restart are in `chat_replaced_turn_36`.
+
+## 31 December 2026 - four Romes and Cleopatra, turns 36 to 40 (`video/four_romes_50t`)
+
+- End Turns 82/73/78/87/86 s, no failed planning turns, 32 letters, 3 action pans. No code changes.
+- Observer protection confirmed live: Antony dropped his Armenian war because "Armenia is an observer and cannot be attacked".
+- Octavian 35 regions (took Tulifurdum, lost Budorgis), Antony 25 (two legions marching on Nahanarvali-held Pulpudeva), Lepidus 14 (still staging three armies against Egypt), Egypt 11 (took Capsa and Cirta).
+- Embarked armies cross slowly (about 16 tiles a turn). The readbacks show all movement spent with the land allowance of 2090, so this is the engine, not our orders.
+
+## 31 December 2026 - four Romes and Cleopatra, turns 41 to 45 (`video/four_romes_50t`)
+
+- End Turns 79/59/76/54/82 s, no failed planning turns, 30 letters, 5 action pans. No code changes.
+- **Turn 45: Lepidus broke his pacts with Egypt and Antony and declared war on Egypt, as he had planned since about turn 35. Antony, her overlord, was at war with him by turn 46.** Octavian stays out and offered Antony a non-aggression pact.
+- Octavian 39 regions (took Treva, Flevium, Virunium, Budorgis), Antony 28 (took Pulpudeva, Antheia, Odessos), Lepidus 14 with four 20-unit armies in Africa, Egypt 13 (took Dimmidi and Iol).
+
+## 31 December 2026 - four Romes and Cleopatra, turns 46 to 50 (`video/four_romes_50t`)
+
+- End Turns 99/100/110/73/68 s. **Antony did not play turn 50: the Codex usage limit ran out.** The run was stopped and round 50 is replayed from `autosave_after_turn_051.save` after the reset; the first version's letters are in `chat_replaced_turn_50`.
+- Turn 46: Lepidus stormed Cirta and destroyed Cleopatra's army. The character Cleopatra VII is gone from the turn 47 state and Ptolemy XV leads Egypt. The Egyptian court still writes as Cleopatra (personality file unchanged; left for the user to decide).
+- By turn 50: Octavian 40 regions (ended the Semnones), Antony 29 (took Macomades), Lepidus 15 (took Cirta, Cydamus, Capsa), Egypt 10 (took Ibossim).
+- Fixed in `film_match.py`: the strategic map showed a tooltip for the region under the resting cursor (10 of 46 pictures). It is hidden right before the picture now. Patched copies of the old pictures are in `strategic_frames_clean`.
+
+### Four Romes film: turn 50 replayed, filming resumed (31 Dec 2026, 01:16)
+
+- After the Codex limit reset, the run resumed from autosave_after_turn_051.save with memory rewound to turn 50. All five courts played the replayed turn 50, Antony included.
+- Turn 50: Octavian took Treverorum, Antony took Olbia (Sarmatia), Lepidus took Dimmidi from Egypt. Six letters. Octavian asked Antony for 4,000 gold to attack the Arii; Antony refused.
+- Regions at turn 51: Octavian 41, Antony 30, Lepidus 16, Egypt 9.
+- The strategic map picture of turn 51 has no cursor tooltip (first live use of the fix), but the map sits 72 px lower than in the turn 50 picture; to be aligned afterwards.
+- 12 standard and 5 action shots recorded at turn 51.
+
+### Four Romes film: turns 51-55, a frozen session and a replayed round 55 (31 Dec 2026)
+
+- Five turns played (72-114 s each), all four courts planned every turn. Octavian destroyed the Marcomanni field armies, broke his pact with the Arii (T52), took Setidava and Arsenium, and divided the Nahanarvali lands with Antony by letter (T53). Antony took Pelendava and Petrodava, lost Antheia and retook it. Lepidus took Ibossim. Egypt took Jerusalem.
+- At the turn 56 stop the game's scripts stopped answering right after an extra shot with a single waypoint (scroll_camera pts=1 to the spot the camera was already on; the only such pan ever sent). Escape did not wake them. The run was stopped cleanly (5 items restored, hashes unchanged).
+- Fix in video/film_match.py, first version: hold the picture and send no scroll. Tested live: the scripts kept answering, but the held picture was framed wrong (open sea, not Macomades). Replaced by a refusal: a pan needs two different places (offline check only; loaded at the next start of the runner).
+- Round 55 was replayed from autosave_after_turn_056.save. Territory came out the same. Side effect of such a replay: the native AI spends the first faction's gold before the watcher takes over (Octavian 1246 -> -3385, then 0 at turn 56 instead of 2475; same at the replay of round 50, 245 -> -2755). Not corrected. A checkpoint is now saved at each stop before any extra shot, so a freeze there costs no replay.
+- Regions at turn 56: Octavian 43, Antony 32, Lepidus 17, Egypt 9. Two Lepidan legions face Antony's Crassus and Egyptian hosts near Macomades. 12 standard and 6 action shots recorded.
+
+### Four Romes film: turn 56 stopped by the Claude usage limit (31 Dec 2026, about 02:10)
+
+- First version of turn 56: Octavian, Antony and Lepidus played; Egypt's Claude call failed with the 5-hour limit (reset 02:50), so she did nothing on the turn Lepidus attacked her army at Macomades (recorded as a defeat for him). The runner paused at turn 57 by itself.
+- After the reset the run was stopped cleanly (5 items restored, hashes unchanged) and turn 56 is played again by all courts from own_turn_056.save. The first version is kept in chat_replaced_turn_56 and replaced_turn_57.
+
+### Four Romes film: turns 56-60 (31 Dec 2026, 02:55-03:05)
+
+- Turn 56 played again by all courts, then turns 57-60; five clean turns (70-106 s). 34 letters (Antony 15, Egypt 12, Octavian 5, Lepidus 2).
+- T56: Lepidus beat Antony's Crassus and Egypt's Glyke and took Macomades; Crassus's army was destroyed. T57: Octavian took Pelplin and eliminated the Arii. T58: Antony took Grinev. T59: Octavian took Carrodunum. T60: Lepidus took Augila with both main armies; Egypt's Theodosia took Leptis Magna behind them.
+- Cleopatra twice offered Lepidus 1,000 gold for a separate peace while urging Antony on; he refused both.
+- Regions at turn 61: Octavian 45, Antony 32, Lepidus 18, Egypt 9.
+- Bug: Antony denied on T59 the division of land he had given his word on at T53. Courts were shown only the letters since their own last turn, and his own note kept only his half of the deal. New config.COURT_HISTORY_TURNS (default 0 = unchanged), match key court_history_turns, set to 8 for this film. Offline check on his real letters at T59: 38 letters of T52-59 instead of 10, the promise included, no letters of other courts, about 3,000 tokens more. Loaded by the restart at turn 61.
+- 12 standard and 8 action shots recorded at turn 61.
+
+### Four Romes film: turns 61-65 (31 Dec 2026, 03:20-03:33)
+
+- Five clean turns (53-95 s), 34 letters (Antony 15, Egypt 12, Octavian 5, Lepidus 2). First block with court_history_turns 8.
+- The longer letter window shows in the letters: Antony writes 'Oblin remains yours to take', Octavian refers to it as confirmed, and Antony did not attack Oblin.
+- Lepidus retook Leptis Magna (T62) and stormed Cyrene (T63); Antony's Saturninus left the city before it fell and is at sea near Paraitonion. Two Lepidan armies stand at Garama. Augila went to the Nasamones. Egypt took Yathrib from Himyar (T65).
+- Octavian's Barbatus won at Oblin (T65); the Nahanarvali became his client and he is at war with nobody at turn 66.
+- Egypt offered Lepidus 2,500 for peace; he asked for 8,000.
+- Regions at turn 66: Octavian 45, Antony 31, Lepidus 19, Egypt 9. 12 standard and 8 action shots recorded.
+
+### Four Romes film: turns 66-70, Octavian attacks Antony (31 Dec 2026, 03:45-03:55)
+
+- Five clean turns (70-106 s), 36 letters (Antony 13, Egypt 12, Octavian 6, Lepidus 5).
+- T66: Lepidus took Garama; Egypt made peace with him the same turn. Antony made peace with the Nahanarvali, Octavian's new client. T68: Egypt took Augila from the Nasamones and opened trade with Lepidus.
+- T69: Octavian broke his treaty with Antony and declared war, after bringing Pacilus, Longinus and Barbatus up to Grinev from T66 under the pact (his own plan; no prompt was changed). T70: he took Grinev. The war also set him against Egypt, Pontus, Cappadocia and Nabatea.
+- Regions at turn 71: Octavian 46 (treasury 0, losing money), Antony 30, Lepidus 20 (treasury 22,322), Egypt 9.
+- 12 standard and 8 action shots recorded (a ninth, of the Illyrian border, had a wrong region key).
+
+### Four Romes film: turns 71-75 (31 Dec 2026, 04:09-04:17)
+
+- Five clean turns (73-121 s), 26 letters (Antony 12, Egypt 8, Octavian 5, Lepidus 1).
+- Octavian beat Censorinus (T73) and took Petrodava (T74); both northern legions of Antony were destroyed. Antony's Ahenobarbus took Piscul (T71) and Zarmizegetusa (T73) behind him. Antony offered peace on present possessions; Octavian asked for both towns back first.
+- Antony's three African armies reached the Cyrene region. Lepidus's fleet stands off Gortyna. Egypt took Gerrha (T75) and made peace with Numidia.
+- Regions at turn 76: Octavian 45, Antony 31, Lepidus 20, Egypt 10. 12 standard and 8 action shots recorded.
+
+### Four Romes film: turns 76-80 (31 Dec 2026, 04:31-04:39)
+
+- Five clean turns (75-132 s), 29 letters (Antony 11, Egypt 9, Lepidus 5, Octavian 4).
+- T77: Lepidus beat Antony's Saturninus near Cyrene; Antony's three armies survived and withdrew to Paraitonion. Egypt and Lepidus signed a non-aggression pact. T78: Octavian retook Piscul. T79: he took Salona. T80: he took Olbia and made peace with Pontus. Lepidus refused Antony's offer of peace without tribute (T80).
+- Regions at turn 81: Octavian 48 (treasury 0), Antony 28 (2,277), Lepidus 20 (72,433), Egypt 10 (16,727).
+- Checked, not bugs: Lepidus's idle gold (the large-treasury rule applies to him since 15,000; the model does not follow it) and his landing at Gortyna (the army moves about 15-20 tiles a turn at sea and stood 14 tiles away at turn 81).
+- 12 standard and 8 action shots recorded.
+
+### Four Romes film: turns 81-85, Codex limit on turn 85, two fixes (31 Dec 2026, 04:45-04:55)
+
+- Turns 81-84 clean, all courts. T81: Egypt took Adummatu. T82: Octavian's Agrippa beat Volusus; Lepidus's landing at Gortyna failed. T83: Octavian took Odessos; Antony's Ahenobarbus beat Longinus. T84: Lepidus destroyed Antony's Scaevola near Cyrene. T85: Lepidus named his price for peace, 20,000.
+- Turn 85: Antony's Codex call hit the usage limit (reset 06:11), so he did nothing. The runner paused at turn 86. Stopped cleanly (5 items restored, hashes unchanged); round 85 is to be replayed from autosave_after_turn_086.save.
+- Cause of the gold lost at such replays (Octavian 1246 -> -3385 at T55, 245 -> -2755 at T50): the native AI orders dismantlings (500 gold each, 7-8 a turn for Octavian) which the writer cancels with refund on a normal turn. A save written inside the AI round already holds them, and without a turn-start list the cancel step was skipped for the first faction. state_writer/scripting.lua now cancels dismantlings of the loaded round. NOT yet tested live.
+- video/film_match.py now also makes own_turn_NNN.save at the start of every observer turn, so a missed turn can be replayed without that side effect. NOT yet tested live.
+- Slums (user note, 31 Dec 2026: harmful, to be removed and replaced): Octavian had 8 `rom_slum_0` at turn 85. The native AI ordered their dismantling every turn and the writer cancelled it every turn, while the briefing showed only the building key. Now the writer cancels a slum's dismantling only while the faction's treasury is negative, and `our_faction.slums` lists the slots with a short note (harmful, 500 gold, 1 turn, then build there). Checked offline on the turn 85 state: the note reaches Octavian's prompt with the right 8 slots, Antony (no slums) gets nothing. NOT yet tested live.
+
+### Four Romes film: round 85 replayed, fixes confirmed live (31 Dec 2026, 06:13-06:17)
+
+- Round 85 replayed from autosave_after_turn_086.save with all courts; Antony answered. Octavian took Pelendava again.
+- Loaded-round fix confirmed: 7 slum dismantlings cancelled at 500 gold each, Octavian's treasury -3332 -> 168 before his turn. The eighth (Virunium) stood because the treasury was no longer negative; he has 7 slums at turn 86.
+- Regions at turn 86: Octavian 50, Antony 26, Lepidus 20, Egypt 11. 12 standard and 8 action shots recorded.
+
+### Four Romes film: turns 86-90 (31 Dec 2026, 06:20-06:46)
+
+- Regions at turn 91: Octavian 52, Antony 24, Lepidus 20, Egypt 11. Octavian took Antheia and Naissos; safe-passage deal for Ahenobarbus kept by both sides; Octavian peace with Cappadocia and Nabatea. 12 standard and 8 action shots at turn 91.
+- own_turn_NNN.save written every turn as intended (87-91).
+- Slums: clearing without gold for a replacement is a loop. In 27 of 29 cases an empty slot of Octavian became a slum within 1-2 turns, and the native clearings took his last gold (2010 -> 10 on turn 90). The writer now lets a slum clearing stand only while at least 1,500 gold is left; the briefing note adds build costs and the 2-turn relapse. Restarted from own_turn_091.save to load it. NOT yet tested live.
+
+### Four Romes film: turns 91-95 (31 Dec 2026, 06:53-07:06)
+
+- Regions at turn 96: Octavian 53, Antony 23, Lepidus 20, Egypt 12. T91 Octavian took Zarmizegetusa and Egypt broke the Blemmyes pact and took Ptolemais Theron; T92 Octavian refused the peace he had said he would weigh; T95 Egypt declared war on Meroe (Axum joined) and besieges it.
+- Resume from own_turn_091.save confirmed: nothing played twice, no gold lost. Slum rule confirmed on turn 91: 4 of 6 clearings cancelled, 1,573 gold left. Octavian stayed below 1,000 gold afterwards, so no slum was replaced yet (10 slums at turn 96).
+- Bug at turn 96: the game's 'Duty Calls' window (an Armenian general died, pick a new one) was not handled; it covered the map picture and the 12 pans and blocked the own-turn save. clear_popups now confirms the suggested general (button_hire); pans moved to replaced_turn_96 and recorded again after a restart.
+
+- Turn 96 after the restart: map picture clean, 12 standard and 7 action shots recorded. The general window fix worked live.
+
+### Four Romes film: turns 96-100 (31 Dec 2026, 08:15-08:23)
+
+- Regions at turn 101: Octavian 52, Antony 24, Lepidus 20, Egypt 12. T96 Antony retook Naissos and held Pulpudeva; T98 Traianus destroyed Agrippa's legion; Egypt took Meroe (T98), lost it to Axum and retook Ptolemais Theron (T100); Lepidus sails two legions and a fleet to Gortyna while both of Antony's African legions stand before Cyrene.
+- Standard and action shots recorded at turn 101.
+
+### Four Romes film: turns 101-105 (31 Dec 2026, 08:33-08:45)
+
+- Regions at turn 106: Octavian 52, Antony 23, Lepidus 21, Egypt 12. T105 Lepidus took Gortyna by sea with two legions and a fleet; armies face each other at Cyrene and around Naissos/Singidun/Pelendava; Egypt prepares to retake Meroe.
+- Standard and action shots recorded at turn 106.
+
+### Four Romes film: turns 106-110 (31 Dec 2026, 08:58-09:08)
+
+- Regions at turn 111: Octavian 51, Antony 24, Lepidus 21, Egypt 14. T106-107 Antony beat Gaius and Longinus and took Singidun; T109 Octavian's peace on present lines accepted (T108 offer refused by Antony's court although his letter accepted it), T110 trade, and Octavian-Egypt peace at Antony's request. Egypt took Aksum (T107) and Meroe (T110). Lepidus sails two legions and a fleet towards Athens; Antony has moved two legions to Greece.
+- The run reached its target (111) and closed cleanly; extended to 121 from own_turn_111.save.
+
+- Turn 111: 12 standard and 8 action shots recorded after the restart.
+
+### Four Romes film: turns 111-115 (31 Dec 2026, 09:22-09:32)
+
+- Regions at turn 116: Octavian 51, Antony 24, Lepidus 21, Egypt 14. T111 Octavian-Egypt trade, Egypt broke its pact with Parthia (five eastern enemies joined) and took Petra; T112 Octavian-Antony non-aggression pact, Lepidus's general Seneca beaten at Sparta (army lost); T113-115 Egypt took Hegra, lost Adummatu and Gerrha, lost and retook Petra; T115 Antony paid Egypt 1,500 gold.
+- Standard and action shots recorded at turn 116.
+
+### Four Romes film: turns 116-120 (31 Dec 2026, 09:38-09:52)
+
+- Regions at turn 121: Octavian 51, Antony 25, Lepidus 20, Egypt 14. T116 Antony's fleet beat Lepidus's fleet off Crete, T117 retook Gortyna, T120 destroyed Lepidus's own army at sea (one unit left). T118 Antony-Numidia peace, T119 Lepidus made Numidia tributary, Egypt-Numidia peace. Egypt traded cities with Parthia (Hegra, Adummatu, Yathrib, Charmuthas).
+- The run reached 121 and closed cleanly. Codex hit its limit while Antony read letters at turn 121 (reset 11:13); his turn 120 had been played.
+
+### Four Romes film finished at turn 121 (31 Dec 2026, 10:00)
+
+- 9 closing shots at turn 121, clean teardown (5 items restored, SHA-256 verified). Final map pictures: `strategic_frames_final/` (121, aligned); `map_timelapse_final.mp4`, `map_timelapse_egypt.mp4`. No unit tests were run.
+
+### After turn 121: refused buildings, idle gold, war text (31 Dec 2026) - offline only, NOT yet tested live
+
+- Refused building orders: the native AI builds before the drafted orders arrive. Turns 85-120: Lepidus 26 refused, 2 accepted; in the slots traced afterwards the native AI had begun a project that turn, often a barracks where he wanted a farm. Now the writer remembers what the native AI began this turn (`cai_projects`), the drafted option is offered again, and `construct_building` cancels the native project with refund and builds the ruler's choice (puts the native one back if that fails). Lua 5.1 syntax check and a small offline check of `offer_cai_slots` passed.
+- Idle gold: Lepidus was not at the army limit (imperium 4: 10 armies in `fame_levels`; he had 8 at turn 121, three with one unit). His notes name food (-7 to -13) as the reason not to build. The large-treasury warning now names filling small armies, new armies below `army_cap`, and food buildings first.
+- Octavian/Antony/Lepidus prompts: Pompey removed, new text that asks for constant war between the Romes. No war is forced in code. Old versions in `video/matches/four_romes_cleopatra_prompts/until_turn_121/`.
+
+### Final war, turns 121-126 (31 Dec 2026, live)
+
+- New prompts worked: all three Romes at war with each other on turn 121, no model errors. Captures between them: Lepidus Narbo, Tolosa, Burdigala, Massilia, Caralis (from Octavian); Antony Pelendava, Odessos (from Octavian); Octavian Narona (from Antony).
+- Building override confirmed live twice: Lepidus's farm replaced rome_military_1 and rome_agriculture_herd_2 of the game's AI at Narbo slot 2.
+- Lepidus queued 53 units in turns 121-125 (none of the turns refused a building).
+- The 12 fixed pans showed empty places. `_battle_shots` in film_match.py now picks each block's captured cities, sieges and attacks; quiet blocks are filled with border cities. Choice checked offline on turns 101, 116, 126.
+
+- Turn 129 (11:48): ROME II was gone during Octavian's turn, after his last commands had been executed. No crash dump, no Windows error record; cause unknown (looks like a normal close). Resumed from own_turn_129.save.
+
+- Turn 131: Lepidus besieges Rome. Cities Octavian 41, Antony 25, Lepidus 28. Automatic battle shots confirmed live (8 recorded, pictures checked); two showed no action, and the siege of Rome was cut by the limit. Sieges now count more and attacks that have not arrived are dropped (offline check only; needs a restart to load).
+
+### Turns 129-136 (31 Dec 2026, live)
+
+- Lepidus took Roma on turn 131 (also Bibracte, Panormus, Genua, Ariminium, Vesonto, Syracuse, Asculum, Beneventum by turn 135). Cities at 136: Lepidus 36, Octavian 33, Antony 25.
+- Claude's 5-hour limit paused the match at turn 132 (12:06 to 12:52); it resumed by itself. Octavian's turn 131 was cut after his main orders.
+- New, first live test follows: still clips of captured/besieged cities after every turn (`_record_event_clips`), and `--clip name:region` which loads a checkpoint and only films, no AI.
+
+- Turn 141: cities Lepidus 41, Antony 28, Octavian 25. No model errors in turns 136-140. Event clips confirmed live after every turn (14 clips), reload clips confirmed for Rome before/after (turns 131/132) with no AI call.
+
+- Turn 146: cities Lepidus 46, Antony 30, Octavian 19. No model errors in turns 141-145, 9 event clips and 8 battle shots recorded. Lepidus reports a food deficit of -17 to -29 and is building food; his gold fell from 63,186 to 10,034 and his field armies from 121 to 61 units.
+
+- Turn 151: cities Lepidus 50, Antony 29, Octavian 17. No model errors in turns 146-150. Lepidus's food stays at about -29 and few units are left in his field armies; being checked.
+
+### Food: the native AI built Lepidus into hunger (31 Dec 2026, found at turn 151; fix offline only so far)
+
+- Lepidus's food went from +31 (turn 136) to -51 (turn 143) and -34 (turn 151). In turns 134-144 the native AI spent about 200,000 of his gold on upgrades, among them about 15 `rome_military_main_2 -> 3`, also `rome_city_civil_3/4` and `rome_city_garrison_3/4`. By `building_effects_junction` a `rome_military_main_3` uses 4 food (level 2: 1), `rome_city_civil_4` and `rome_city_garrison_4` 8. The rulers could not see these numbers.
+- Fix 1: `bridge/recruitment.py building_food` reads the food of each building from the active packs; build options now show the change, e.g. `/food-3`.
+- Fix 2: `cancel_cai_downgrades` cancels (with refund) a building the native AI began this turn if it takes food and the food would be below 0 once everything under construction stands. Same for all LLM rulers.
+- Correction: `field forces` in the entries for turns 141 and 146 leaves out armies standing in cities. All armies by briefing: Lepidus 179 units at turn 136, 177 at 146 (worth 118 by strength), 112 at 151 (worth 71).
+
+### Stopped at turn 156 (31 Dec 2026, 14:22): ChatGPT limit until 16:15
+
+- Cities at 156: Lepidus 49, Antony 31, Octavian 14. Units: Antony 209, Octavian 138, Lepidus 72. Lepidus's food is back at +21 by his own food building (before the food fix was loaded).
+- Antony had no turn 155 (usage limit), so the match has to be resumed from own_turn_155.save, not 156. The five-turn battle shots of turn 156 are recorded when that turn is played again.
+- Not yet tested live: food change in build options, food stop for the native AI.
+
+### Turns 155-161 (31 Dec 2026, live; resumed 16:17 from own_turn_155.save)
+
+- No model errors. Cities at 161: Lepidus 51, Antony 36, Octavian 6 (Budorgis, Pelplin, Olbia, Melgunov, Solokha, Aleria). Units: Antony 250, Lepidus 84, Octavian 48. Lepidus took Calancorum and Salona, Antony Noreia, Petrodava, Grinev, Aquincum, Segestica. Antony's landing at Brundisium was beaten (Traianus).
+- Food change in the build options confirmed live. The food stop for the native AI has not been triggered yet (0 cancellations).
+
+- Turn 166: cities Lepidus 52, Antony 38, Octavian 2 (Pelplin, Aleria). Units: Antony 263, Lepidus 102, Octavian 31. No model errors. Three of Antony's legions face Sura at Budorgis; Octavian's Corvus sails from Aleria for Arretium. Lepidus's embarked army 1360 has not got away from Apollonia for four turns; being checked.
+
+- Turn 171: cities Lepidus 47, Antony 40, Octavian 2. Units: Antony 264, Lepidus 108, Octavian 40. No model errors. Antony took Budorgis (Sura lost), Brundisium, Cosentia and Ctesiphon; Lepidus took Noreia and Segestica; Iberia broke with Lepidus and took Virunium, Treva and Calancorum. Lepidus's embarked army 1360 still stands at (402,354) in front of Apollonia, since turn 161.
+
+- Turn 175 (17:36): Claude's 5-hour limit; Octavian had no turn 174, so the match is resumed from own_turn_174.save. Cities at 175: Lepidus 48, Antony 39, Octavian 3. Antony's army in Italy (Gemellus) is lost, Cosentia is back with Lepidus; Antony's food is at -43.
+- Turn 176 (replayed from 174, no model errors): cities Lepidus 48, Antony 37, Octavian 3. Units: Antony 226 (148 at full strength), Lepidus 130, Octavian 62. Lepidus retook Brundisium, so Antony holds nothing in Italy.
+- Lepidus's embarked army 1360, on a copy of own_turn_174 (observer's turn): move_to to four sea points incl. one adjacent tile, a queued move and a move after replenish_action_points all returned executed, position stayed (402,354); attacks on Apollonia were refused. The control move of another army was not sent (the script skipped it), so the cause is unknown.
+
+- Turn 181: cities Lepidus 50, Antony 33, Octavian 3. Units: Antony 194, Lepidus 156, Octavian 68 (31 at full strength). No model errors. Octavian's general Caepio was beaten at Pelplin by Metellus; Lepidus destroyed Pacilus in Gaul, beat Varro at Singidun, retook Vesonto and Octoduris, and made peace with Iberia. Bergium went Lepidus, then Cherusci. Antony's food is back to +41.
+
+- Turn 186: cities Lepidus 48, Antony 36, Octavian 3 (Aleria, Caralis, Virunium). Units: Antony 243, Lepidus 152, Octavian 59. No model errors. Antony took Istros, Salona, Aquincum, Segestica, Pelplin and Setidava; Lepidus took Treverorum, Dyrrachium and Bergium. Since turn 150 the game had refused 47 of 215 attacks and most of those armies stood still all turn; run_turn.py now sends a refused land army marching towards its target (checked offline on the turn 183 orders). Loaded by the restart here, not yet seen live.
+
+- Turn 187 (18:46): Antony's ChatGPT limit (back 21:19); he had no turn 187, so the match resumes from own_turn_187.save. First live use of the march after a refused attack (Lepidus, turn 187): army 1227 went from (274,490) to (278,494), army 2115 stayed at (288,442) with all its movement.
+- Probe on a copy of own_turn_187 (observer's turn): armies 1227 and 2115 had already spent 93% and 100% of their movement there, so their refusals prove nothing. Army 1360 had all its movement and still did not move, also after enable_movement_for_character.
+- Turn 191 (resumed 21:21 from own_turn_187, no model errors): cities Lepidus 47, Antony 39, Octavian 5. Units: Antony 261, Lepidus 142, Octavian 88. Octavian took Agrigentum, Panormus and Bavay, lost Virunium and Treva. March after a refused attack, turns 187-190: 6 of 25 attacks refused, 5 of those 6 armies marched (24-100% of their movement in the first readback), army 2115 did not move on turn 187. The run is to end at turn 200 at the latest.
+
+- Turn 196: cities Lepidus 41, Antony 40, Octavian 8. Units: Antony 253, Lepidus 160, Octavian 122. No model errors. Octavian holds all Sicily (Syracuse), took Treverorum, Octoduris and Cirta, lost Bavay, and took and lost Vesonto. Lepidus beat two of Antony's armies at Patavium and lost Limonum and Cenabum to Iberia. Last block: ends at turn 201 (turn 200 played).
+
+- Turn 201 (22:11), end of the filmed run as agreed: cities Lepidus 40, Antony 40, Octavian 5 (Aleria, Caralis, Octoduris, Gergovia, Iol). Units: Antony 273, Lepidus 190, Octavian 143. Lepidus retook Sicily and Cirta; Antony took Dyrrachium and Treverorum. No model errors, no limit. Can be resumed from own_turn_201.save.
+
+## 1 January 2027 - Attacks during an open battle, and gold in `offer_peace`
+
+Copies of `own_turn_189.save` of the Four Romes run.
+
+- **Peace gold: works live.** `offer_peace` with gold now goes out as a `propose_deal` peace. Octavian to the Mauri, 3,000:
+  treasuries 6,952 -> 3,952 and 726 -> 3,726, war over. Before, the gold was dropped without a message.
+- **Refused attacks: works live.** ROME II refuses every attack while `pending_battle.is_active`. `submit_batches` now waits for
+  the end of the battle (`settle.battle_over`) and sends the refused attack once more. Lepidus's three attacks of turn 189, sent
+  in his own held turn: army 2245 refused, 0.23-0.25 s wait, then accepted; all three accepted in both runs (originally one).
+  Attacks from the test model's own orders were recovered the same way.
+- **Test trap:** in the observer's turn the game refused all three attacks with no battle open. Test attacks in the faction's own turn.
+- **First run failed after that:** `command.json` stayed locked for over a second (WinError 5, holder unknown) and Lepidus's turn
+  ended with an error. The battle check now asks every 0.1 s and `write_command` retries for about 2 s. The next run was clean.
+- **Restore can fail:** `film_match.py` waits 2 s after closing the game. Once it was still closing, so the saves were not put back.
+  They were restored by hand with `launch_rome2.py --restore`. Not fixed yet.
+
+## 1 January 2027 - Attacks on rebel armies
+
+- **Works live.** Copy of `own_turn_031.save`, Octavian's held turn. `world:faction_list()` has no rebels, so every attack on them ended in
+  a nil target. `find_character_by_cqi` now also looks in the faction that owns a `rebels` region, and `attack_character` counts
+  rebels as enemies (they are in no war list). Army 528 on rebel army 751: the first attack was accepted and the rebels retreated ten
+  tiles; the test model's own second attack destroyed them (decisive victory, 528 kept its 19 units).
+- An unknown target now answers "the target army no longer exists" instead of a Lua error.
+- Limit: rebels are only found while they hold at least one region. The state reader has the same limit, so others are not shown either.
+
+## 1 January 2027 - Ships in port count in the land odds (offline)
+
+- Checked on the 36 recorded port battles of four_romes_50t, same attacker against the garrison: attacks at 1.25x or more that were still
+  lost were 6 without ships, 5 with the crews' value and 3 with the ships' full value. So land odds add the full value of the
+  port's own ships (no upkeep) and of docked fleets the ruler can see. Hidden fleets are not used.
+- Gortyna, turns 80-82, army 35: 2.51x FAVORABLE before, 0.83x RISKY_REINFORCE now. The real attack was lost with the whole army.
+- Small sample, and nearby armies were left out of the comparison. Fleet odds (`_FLEET_STORM_FACTOR`) are unchanged.
+
+## 1 January 2027 - Refused deals name the faction
+
+- `negotiate` returns -2 for every offer the stock AI has answered, accepted or declined, because the game closes the offer itself. The
+  first fix trusted answer 2 alone and failed live: no refusal was recognised. The answer code does not tell yes from no.
+- **Works live.** Copy of `own_turn_031.save`, Octavian's held turn. An unsettled offer with -2 (or 2) and no change in treaties or gold is a
+  refusal: "emp_gaul declined non_aggression_pact". Anything else stays "... not confirmed by the game". A temporary readout of the
+  negotiation-close event agreed on all 20 offers: 13 declined (outcome 2) and 7 accepted (outcome 1).
+- `_collect_deal_outcomes` marks these refusals as `rejected_by_target`, as before. "recipient court declined" now also names the faction.
+
+## 1 January 2027 - Attitudes of stock factions during turns
+
+- `att` shows what the target thinks of us, but the focused export used in turns left out the attitudes of stock factions. Only 7 of 739
+  first prompts of four_romes_50t had any. Saved snapshots are full exports, so offline checks did not show it.
+- Stock factions now export their attitude toward the focus factions only. `no_contact` works for them again too.
+- **Works live.** Copy of `own_turn_031.save`, Octavian's held turn: 60 attitudes, all equal to the full export, 69 pairs not met. The export
+  took 166-309 ms (median about 180), before 157-202 ms. The real prompts of Octavian and Lepidus had the values.
+- When a court answers an offer or letter, `build_briefing(answering=...)` and `proposer_diplomatic_standing` use the court's own attitude, as
+  ATTILA does. Checked offline on turn 112: Octavian answering Armenia sees -60 (his own), before -9. Not tested with a real human offer.
+- Attitudes between AI courts are still not shown.
+- `tests/test_state_writer.py`: the focus-export test expects the new values. The Lua tests need `lupa`; without it they are skipped.
+
+## 1 January 2027 - ATTILA's `diplomacy_policy` for free routine offers
+
+- The Python side was already ported but unused: the ROME II prompt dropped the `diplomacy_policy` line and the DLL never asked. Both added.
+  `stock_offer` in `rome2.cpp` asks the watcher over the pipe (`policy_only`, 250 ms) for free trade, pact and access offers from stock
+  factions. Lua registers those factions by name when the hook starts. Offers between AI courts are left out. No new memory offsets.
+- **Works live.** Copy of `own_turn_031.save`, stock factions made offers to Octavian through the bridge during Lepidus's held turn. Octavian's
+  own model set `auto_accept: trade, auto_reject: access` (the example from the prompt); both access offers were refused by it. With test
+  rules: 6 offers accepted and in force, 5 refused; without rules all 3 were deferred to the model as before. Own attitude -189, -20, -16
+  and -9 was left to the model for pacts and access; trade at -20 was accepted. Offers with gold or an alliance never reached the rules.
+  Each offer took 0.03-0.08 s.
+- Not seen yet: an offer the stock AI started by itself, these are rare (about 14 free ones in 200 turns).
+- Repeated refused offers: same code and a similar rate as in six ATTILA runs, so left as it is.
+
+## 1 January 2027 - Ships cannot end a move in the Ionian Sea (cause unknown, worked around)
+
+- `main_emperor` pathfinding tiles carry a zone id in bytes 6-7. Zone `6310` (5,775 tiles, x 314-437, y 235-315) took no order in
+  four_romes_50t: 89 of 89 blocked (51 fleets, 38 embarked armies). All other sea zones together: 71 blocked of 539. Ground type does
+  not matter, ocean tiles of other zones work.
+- **Live**, copy of `own_turn_161.save`, Antony's held turn, movement refilled before each order. Targets outside the zone: arrived, also
+  two tiles from its edge. Targets 1, 5 and 20 tiles inside: `move_to` answers ok, no movement, also queued, with a second fleet,
+  from the other side and after `reveal_shroud`. In the match, an order from (290,285) to (345,235), beyond the zone, was carried out and the
+  fleet stopped inside at (318,260) when its movement ran out. Stock AI fleets also stopped inside it.
+- Water of path class 2 is closed: no ship stood there in 200 turns (0 of 1,307 positions).
+- **Live, other seas**, copy of `own_turn_186.save`, each region's own fleet in its held turn, three targets per zone: zones 4b10, 7511, 1a10,
+  0410, 2311, 9511, 7111, 0510, 0411 and ff10 arrived 3 of 3. 9a10, 9f11 and 2211 were under way or entered. 6310 stayed 3 of 3. Small zone 8611
+  stayed 1 of 1 but took 4 of 4 orders in the match. Untested: the Caspian (b210, no ship in 200 turns) and the small zones 1910 and 2d11.
+- **Fix**: `ROME2_NO_STOP_ZONES` in `terrain_map.py`. `validate_orders` sends such a move to the nearest stop by water and adds a `note`, shown in
+  `movement_outcomes` and in the next turn's history. If the ship is already there, the order is refused with the same fact.
+  Replay of the 89 blocked orders: 89 redirected.
+- **Live, fix**, normal turn loop with the model's reply replaced by fixed orders. `own_turn_161.save`: fleets 1575 and 1639 moved to (436,268) and
+  (411,249); next turn a target beside the stop was refused with the reason. `own_turn_126.save`: fleet 22 and embarked army 1239 moved. Embarked
+  army 1313 was blocked at (421,285) in the first round and moved in the second. Alone, and with the fleet 2 tiles away, the same tile took it
+  (`fix_test_sea7`), so three orders at the same moment are the likely cause. The turn 127 prompt showed the notes.
+- A crash during testing (`fix_test_seas2`, 17:15): refill and move orders sent 0.2 s after a ship seemed to have stopped. Last order: 1575 to
+  (436,255). Cause not proven. Later runs with longer pauses had no crash. An order to a sea very far away was refused without movement.
+
+## 1 January 2027 - Strategist income and disband_army
+
+- In four_romes_50t 13 of 244 strategic reviews had `net_income`. The finance probe runs at turn start and the live refresh after orders built a
+  briefing without it. `restore_briefing_context` now keeps `income`, `expenses` and `net_income` (totals of the last finished round).
+- One sentence in the strategist prompt says which orders exist. `disband_army` is back in the order examples with one neutral sentence and no reminder.
+  Two prompt checks in `tests/test_faction_ai.py` that required it to be hidden now expect it.
+- **Live**, copies of `own_turn_161.save`, cheap model. Fixed orders (`fix_test_25`): Lepidus disbanded fleet 30 and army 1819, 1 unit each. On turn 162
+  both forces and both generals were gone, and the history said "disbanded army" with no lost-army entry. Real model turn (`fix_test_25b`):
+  after two live refreshes the review had income 24,240, expenses 15,122 and net 9,118, and its economy advice used +9,118.
+- Both reviews seen had no tax or edict advice, which is too few to call it gone. The model did not choose `disband_army` by itself in the two turns it played.
+
+
+## 2027-01-01 - The stock AI no longer combines a ruler's weak units (in-game)
+- Four Romes match: the stock AI combined weak units of the rulers' armies 53 times without an order, for example
+  Antony's 20 units at 32% into 9 at 83% on turn 36. The history then called it "battered".
+- First attempt failed live (`video/fix_test_27`): redirecting the merge command (82D5DF) changed nothing, the counter
+  stayed 0 and five armies were combined down to 9-11 units. The stock AI does not use that command.
+- The stock AI plans a merge at BC55D0 if a unit needs more than one turn to replenish (86DE00, called only at BC5653).
+  That call is now redirected together with the diplomacy hook: units of a watched court report no wait.
+- Live on the same save (`video/fix_test_27b`, turns 36-39, no model calls): all six armies kept 20 units and went
+  from 32-50% to 81-99% in two turns. `merges_refused` in `debug_hooks` rose to 401 (it counts unit checks).
+  The Iastae, played by the stock AI alone, still combined 19 units into 17. Backup restored and verified.
+- `merge_units` is no longer shown to the rulers. The validator still accepts it.
+- Offline replay of the 200 turns: 22 hunger notes, 13 "now leads" notes, no "battered" note without a real loss.
+
+## 2027-01-01 - Real reasons for refused recruits (in-game), slow front agents (offline)
+- "unit unavailable in local recruitment pool" (42 of about 2,630 recruit orders in the Four Romes match) hid several
+  reasons. `recruit_unit` now names them. Seen live (`video/fix_test_29`, `29b`, `29c`, no model calls): army already has
+  20 units; not available where the army is now; not enough gold with price and rest; none left for hire here.
+- Engine code 32768 came both times when units plus units in training reached 20 (17+3, 16+4). It now reads "army has 20
+  units with those in training". That wording and "recruitment queue is full" were not seen live.
+- Code 1 came all four times for a mercenary whose stock had just been used up.
+- Mercenaries join with and without muster, and a newly raised army can hire them on the same turn. So the 8 refusals of
+  one-unit armies (turns 10 and 102) stay unexplained.
+- `ask_front_agents`: a front agent that fails now changes nothing and the other answers count. Only if all fail does the
+  drafting session check everything. Shown offline with stand-in agents, not seen in a live turn. Backups restored.
+
+## 2027-01-01 - Refused siege equipment (match logs, offline)
+- All 15 refusals came from `maintain_siege`: its prompt example had `"equipment":"auto"`, which also sent a build order.
+  The stock AI had filled the queue by then: more items than ordered in all 8 sieges with a later view.
+- Now `maintain_siege` only maintains and `build_siege_equipment` only builds (the siege is kept with it). A new siege
+  still orders its first item. Checked offline on the sent actions, not in a live siege.
+
+## 2027-01-01 - Upkeep of every recruit, food of quiet-city upgrades (in-game)
+- 40% of recruit options in the Four Romes match had no upkeep: `db_units` holds only units that some army on the map
+  already has. The recruit probe now sends upkeep and turns itself.
+- `top_interior_upgrades` now has `food_change`, as `build_options` already did.
+- Live prompts on turn 161 (`video/fix_test_24`, no model calls): 104 recruit options, none without upkeep
+  (`Rom_Onager:406g/1t/upk120`). 15 of 16 quiet upgrades show a food change; the other changes none or is not known.
+  Backup restored.
+
+## 2027-01-01 - Armies "blocked" beside enemy cities; orders paired with the wrong answers
+- `MAX_CITY_STAGING_TILES` 11 -> 14. The ATTILA value left armies at 11-14 tiles "blocked" instead of `staged`, although the
+  game lets them no closer. Match replay (offline): 32 of 47 marches blocked within 14 tiles of the city become `staged`.
+- **Live**, scripted orders, no model calls. `own_turn_166`, army 2083 at 12.2 tiles from Ctesiphon: 3 of 3 steps closer refused,
+  sideways and away carried out. Army 1315 attacked, 2083 lost strength too (2000 -> 1852), city taken (`video/fix_test_11_166`).
+  The Budorgis armies in that run do not count: probably in camp stance.
+- **Live**, normal turn code (`video/fix_test_11b`): 2083 reported `staged`, attack by 1315 with `support_cqis` [2083] accepted.
+  This time it became a siege, not a battle; the reason for the difference is unknown.
+- Cyrene, `own_turn_116`: steps to 19.4 tiles carried out, to 17.3 and 15.3 refused. Not covered by the new limit.
+- Army 1360 at Apollonia, `own_turn_181`: moves refused, attack carried out (and lost).
+- Wrong "moved" reports (turns 197, 198): first recruits of a raised army came back as an answer without a batch, so later
+  answers shifted by one. `submit_batches` now adds that batch, and an empty answer for a skipped siege batch. Checked with
+  stand-in answers only, not in the game.
+- Is it the sea? (offline, movement map) 32 marches blocked over 14 tiles from their city could be matched to an order: all start and
+  end on land, 27 have no sea on the straight line, and crossing into another map zone is not blocked more often. Cyrene is solid land
+  and has no fixed limit: in the match (434,214), 13.4 tiles away, was reached on turn 84, while (435,216) and (435,218) were refused.
+  Cause unknown. 1360 was embarked, 3.6 tiles from Apollonia and 5.4 from an enemy fleet in port; probably held there, not proven.
+
+## 2027-01-01 - Slums: empty slots shown, demolitions no longer ordered twice
+- Four Romes match: 220 slums cleared in LLM cities, 167 came back, most within two turns (Octavian 130 of 144). 62 of 71 slum demolitions
+  ordered by rulers were refused as "busy"; 60 of those slums were gone a turn later, so the game's AI was clearing them.
+- The `slums` block is replaced by `empty_slots`: up to two fitting buildings per city with an empty slot, and what a slum costs.
+  Upgrades no longer push an empty slot out of a city's options. `dismantle_building` on a building already being demolished
+  answers ok, "already being demolished".
+- **Live**, `own_turn_106`, Octavian, no model calls: 13 cities listed in about 1,400 characters (`video/fix_test_21`). The same demolition
+  sent twice more: ok both times (`video/fix_test_21b`). There the first demolition was ours, not the AI's.
+- Not seen live: a building started from the new list. The one order sent failed, by the numbers for lack of gold (about 977, less 500
+  for the demolition, price 776). Order checks do not count the 500 gold.
+
+## 2027-01-01 - Letter history in normal games
+- `COURT_HISTORY_TURNS` 0 -> 8, the value the Four Romes matches used. Not tested in a normal game yet.
+- Treaty answers by interest (`TREATY_INTEREST_FACTIONS`) stay limited to filmed matches until the diplomacy rework.
+
+## 2027-01-01 - Independent code review before the push
+- Fixed, checked offline: a resent attack kept the index of its small batch and counted as never sent; replacing a project of the game's AI
+  was refused although its gold comes back; a small new army could pass for a destroyed one; a just refused empty slot stayed in
+  `empty_slots`. Armies staged 11-14 tiles from a city may try to get closer again: in the match the same army did at 5 of 10 cities.
+- Fixed, not tested: film_match waits for the game to close before it restores the saves; `--clip` needs `--label`; a refused recruit of a
+  besieging army names the siege.
+- **Live** after these fixes (`video/fix_test_review`, turn 166): staging, supported attack and restore work as before.
+- Open until the diplomacy rework: outside filmed matches a court answers another AI court's offer by rules about `attitude`, which is hidden.

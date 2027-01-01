@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 import re
 import threading
@@ -515,6 +516,8 @@ def snapshot_from_briefing(briefing: dict[str, Any]) -> dict[str, Any]:
             "army_value": int(army.get("army_value") or 0),
             "avg_strength_pct": float(army.get("avg_strength_pct") or 0.0),
             "region": army.get("region_name") or army.get("region_key") or "at sea",
+            "x": army.get("x"),
+            "y": army.get("y"),
         }
     regions = {
         str(r["key"]): str(r.get("name") or r["key"])
@@ -533,6 +536,7 @@ def snapshot_from_briefing(briefing: dict[str, Any]) -> dict[str, Any]:
     return {
         "turn": int(briefing.get("turn") or 0),
         "treasury": int(our.get("treasury") or 0) if isinstance(our.get("treasury"), (int, float)) else None,
+        "food": our.get("food"),
         "armies": armies,
         "regions": regions,
         "at_war_with": list(our.get("at_war_with") or []),
@@ -835,6 +839,19 @@ def _lost_army_text(turn: int, army: dict[str, Any], state: dict[str, Any] | Non
     )
 
 
+def _new_leader(army: dict[str, Any], new_armies: list[dict[str, Any]]) -> str | None:
+    """A replaced general gives the army a new force number: the same troops then stand there under another name."""
+    units = int(army.get("unit_count") or 0)
+    if units < 5 or army.get("x") is None:  # a small new army may just have been raised there
+        return None
+    return next((
+        str(new.get("name")) for new in new_armies
+        if new.get("x") is not None and int(new.get("unit_count") or 0) >= 5
+        and abs(int(new.get("unit_count") or 0) - units) <= 3
+        and math.dist((army["x"], army["y"]), (new["x"], new["y"])) <= 8
+    ), None)
+
+
 def note_armies_lost_since(memory: dict[str, Any], state: dict[str, Any], faction_key: str) -> None:
     """For a court that answers a letter outside its own turn: armies gone since its last recorded turn."""
     own = next((f for f in state.get("factions") or [] if f.get("key") == faction_key), None)
@@ -842,11 +859,18 @@ def note_armies_lost_since(memory: dict[str, Any], state: dict[str, Any], factio
     if own is None or not isinstance(prev, dict):
         return
     alive = {str(force.get("force_cqi")) for force in own.get("forces") or []}
+    leaders = {c.get("cqi"): c for c in own.get("characters") or []}
+    new_armies = [
+        {**leaders.get(force.get("general_cqi"), {}), "unit_count": len(force.get("units") or [])}
+        for force in own.get("forces") or []
+        if str(force.get("force_cqi")) not in (prev.get("armies") or {}) and (force.get("upkeep") or 0) > 0
+    ]
     planned = _transfer_or_disband_cqis(memory)
     memory["milestones"] = list(memory.get("milestones") or []) + [
         _lost_army_text(int(state.get("turn") or 0), army, state, int(prev.get("turn") or 0))
         for force_cqi, army in (prev.get("armies") or {}).items()
         if force_cqi not in alive and army.get("cqi") not in planned and int(army.get("unit_count") or 0) >= 2
+        and _new_leader(army, new_armies) is None
     ]
 
 
@@ -942,6 +966,9 @@ def record_turn_observations(
     # 3. Armies wiped out or heavily battered
     prev_armies = prev.get("armies") or {}
     cur_armies = cur.get("armies") or {}
+    new_armies = [army for fid, army in cur_armies.items() if fid not in prev_armies]
+    hungry = any(isinstance(snap.get("food"), (int, float)) and snap["food"] < 0 for snap in (prev, cur))
+    starved: list[str] = []
     for fid, pa in prev_armies.items():
         cqi = pa.get("cqi")
         if cqi in planned_roster_cqis:
@@ -951,20 +978,36 @@ def record_turn_observations(
         ca = cur_armies.get(fid)
         if ca is None:
             if p_units >= 2:
+                leader = _new_leader(pa, new_armies)
                 _append_milestone(
                     milestones,
-                    _lost_army_text(turn, pa, state, prev_turn),
+                    f"T{turn}: {leader} now leads {pa.get('name')}'s army" if leader
+                    else _lost_army_text(turn, pa, state, prev_turn),
                     max_milestones=max_milestones,
                 )
             continue
         c_units = int(ca.get("unit_count") or 0)
         c_val = int(ca.get("army_value") or 0)
         val_drop = p_val > 0 and c_val <= int(p_val * 0.55)
-        unit_drop = p_units >= 4 and c_units <= p_units - 3
+        # The value follows the strength of the units: fewer units with the same value were only combined.
+        unit_drop = p_units >= 4 and c_units <= p_units - 3 and (not p_val or c_val < p_val * 0.9)
+        # Hunger takes about 20% of an army per turn.
+        if (hungry and p_val and c_units == p_units and 0.75 <= c_val / p_val <= 0.85
+                and not _last_battle_text(state or {}, ca.get("cqi"), prev_turn)):
+            starved.append(str(ca.get("name")))
         if val_drop or unit_drop:
             _append_milestone(
                 milestones,
                 f"T{turn}: {ca.get('name')}'s army battered ({p_units}->{c_units} units) near {ca.get('region')}",
+                max_milestones=max_milestones,
+            )
+
+    if starved:
+        cur["starving"] = True
+        if not prev.get("starving"):  # once per food shortage
+            _append_milestone(
+                milestones,
+                f"T{turn}: Food shortage cost these armies about 20% of their strength: {', '.join(starved)}",
                 max_milestones=max_milestones,
             )
 

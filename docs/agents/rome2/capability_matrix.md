@@ -35,6 +35,12 @@ Save: disposable `llm_test_Arverni_test.save` (`main_rome`, human `rom_arverni`,
 | Fresh campaign start | partial | Fresh Rome 10/10, Gaul 12/12 and Augustus 12/12. Two rival courts each |
 | Launcher and F9 | pass | Packaged app installed, launched, attached, watched and cleaned up. Overlay above the live game with focus return, chat answered by two courts. F9 itself was not pressed |
 
+| Long match, 200 turns | pass | `video/four_romes_50t`, 30-31 December. Three LLM courts on all 200 turns, resumed many times from saves. One unexplained game exit (T129) |
+| Fleet storms a walled port | pass | Caralis, 30 December. Both fleets fought and lost. Odds use crew value; the 0.4 storm factor comes from one battle |
+| Replace a stock AI building | pass | Narbo slot 2, T121-125. Native project cancelled with refund, the court's farm built |
+| Food change in build options | pass | Shown to the courts live. The food stop for the stock AI has never triggered |
+| March after a refused attack | partial | T188-200: 8 of 11 armies moved. Land armies only |
+| Choice after a won siege | missing | Occupy, loot, sack, raze, liberate or subject is decided by the game |
 
 ### ATTILA campaign comparison, December 23 follow-up
 

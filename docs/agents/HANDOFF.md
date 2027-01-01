@@ -44,6 +44,33 @@ invent results; verify by readback and log real outcomes.
    (`bridge/ui_tool.py`, `bridge/ui_actions.py`) with verified flows for recruitment, research, events, AI
    offers to the player, pre-battle autoresolve and battle results (human faction UI only).
 
+## Resume here (January 1, 2027 - after the 200-turn filmed match)
+
+The longest run so far: `video/four_romes_50t`, Imperator Augustus, turns 1-200, LLM courts for Octavian (Claude Opus),
+Antony (GPT Astra), Lepidus (Gemini Neon) and, for a time, Pompey and Egypt. Diary: `docs/agents/experiment-log.md`
+from "30 December 2026 - Four Romes". How to film a long match: `video/AI_VS_AI_MATCH_RUNBOOK.md` section 6.
+New engine facts: the landmines in `docs/agents/rome2/architecture.md`.
+
+**All code changes from this run are uncommitted** (check `git status` and do not reset). None was ported to ATTILA.
+
+**Fixed and seen live:** raising armies, fleets storming ports, treaties between LLM courts, letters with known
+treaties and longer history, buildings of the court replacing those of the stock AI, food shown in build options,
+gold lost on loading, the "Duty Calls" window, camera on the action.
+Partly: armies marching after a refused attack (8 of 11 in turns 188-200).
+
+**Open, most important first.** Details with turns and army ids are in the user's file
+`TODO_PRE_TEST_AUDIT.md` on the Desktop. Counts are from `turn-audit.jsonl`, turns 1-200.
+1. Armies and fleets get stuck off Apollonia, for example army 1360 at (402,354), turns 161-190. Cause unknown.
+2. 156 of 900 attacks were refused or failed. The court is not told beforehand that a target is out of reach.
+3. 399 movement results are `blocked` although the order was accepted.
+4. `SET_CAMP` was refused 129 of 248 times, `dismantle_building` 82 of 163 times.
+5. `attack_character` raises a Lua error when the target army no longer exists (9 times).
+6. The food stop for the stock AI has never triggered, so it is unproven.
+7. Front agents hardly run: every new letter switches them off (317 times).
+8. A usage limit makes a court lose its turn.
+9. 273 of 379 offers to stock factions ended in "declined or settlement unconfirmed"; fixed 1 January 2027, a refusal now reads "<faction> declined <terms>".
+10. ROME II closed by itself once, on turn 129. Cause unknown.
+
 ## Resume here (December 28 — v0.2.0 ATTILA Parity Complete)
 
 Full ATTILA parity has been ported to ROME II and live-verified (release `v0.2.0`, `ROME_II_LLM_AI_v0.2.0.zip`).

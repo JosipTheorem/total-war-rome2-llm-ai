@@ -30,6 +30,7 @@ def clear_popups(log: list[dict[str, Any]], turn: int) -> list[str]:
         for extra_btn in (
             "events/button_tick",
             "events/button_accept",
+            "events/event_appoint_new_general/button_hire",  # our own general died: take the suggested one
             "advice_interface/button_close",
         ):
             try:

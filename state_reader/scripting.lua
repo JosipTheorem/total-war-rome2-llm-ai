@@ -843,7 +843,7 @@ local function dump_state(req_id, opts)
 
         local war_list, ally_list = arr({}), arr({})
         local trade_list = is_focus and arr({}) or nil
-        local attitudes = is_focus and {} or nil
+        local attitudes = {}
         local cai_stances = full and {} or nil
         for j = 1, #active_ifaces do
             if i ~= j then
@@ -851,15 +851,16 @@ local function dump_state(req_id, opts)
                 local okey = other:name()
                 if try_m(f, "at_war_with", other) then war_list[#war_list + 1] = okey end
                 if try_m(f, "allied_with", other) then ally_list[#ally_list + 1] = okey end
+                -- The other factions report only what they think of the focus factions.
+                if has_faction_attitude and (is_focus or focus_set[okey]) then
+                    local att = try(twase.faction_attitude, f, other)
+                    -- During AI turns the game answers 0 for many pairs; then keep the last real value.
+                    local pair = key .. ">" .. okey
+                    if att ~= nil and att ~= 0 then known_attitudes[pair] = att end
+                    if att ~= nil then attitudes[okey] = known_attitudes[pair] or att end
+                end
                 if is_focus then
                     if try_m(f, "is_trading_with", other) then trade_list[#trade_list + 1] = okey end
-                    if has_faction_attitude then
-                        local att = try(twase.faction_attitude, f, other)
-                        -- During AI turns the game answers 0 for many pairs; then keep the last real value.
-                        local pair = key .. ">" .. okey
-                        if att ~= nil and att ~= 0 then known_attitudes[pair] = att end
-                        if att ~= nil then attitudes[okey] = known_attitudes[pair] or att end
-                    end
                     if full and not_null(cai) then
                         local st = try_m(cai, "strategic_stance_between_factions", key, okey)
                         if st ~= nil and st ~= 0 then cai_stances[okey] = st end
