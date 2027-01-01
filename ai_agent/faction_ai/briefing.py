@@ -1478,7 +1478,7 @@ def _attitudes_toward_us(
         if isinstance(f, dict) and f.get("key") and f["key"] not in config.LLM_CONTROLLED_FACTIONS
         and isinstance(f.get("attitudes"), dict) and f["attitudes"].get(key) is not None
     }
-    if answering and answering not in config.LLM_CONTROLLED_FACTIONS:
+    if answering:
         attitudes[answering] = (own.get("attitudes") or {}).get(answering)
     return attitudes
 

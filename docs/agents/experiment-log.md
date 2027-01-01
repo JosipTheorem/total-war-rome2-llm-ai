@@ -1906,4 +1906,5 @@ Copies of `own_turn_189.save` of the Four Romes run.
 - Fixed, not tested: film_match waits for the game to close before it restores the saves; `--clip` needs `--label`; a refused recruit of a
   besieging army names the siege.
 - **Live** after these fixes (`video/fix_test_review`, turn 166): staging, supported attack and restore work as before.
-- Open until the diplomacy rework: outside filmed matches a court answers another AI court's offer by rules about `attitude`, which is hidden.
+- A court that answers another AI court's offer or letter sees its own attitude to it again, as in ATTILA: the treaty rules refer to it.
+  In its own turn attitudes of other AI courts stay hidden. Checked offline on turn 100.
